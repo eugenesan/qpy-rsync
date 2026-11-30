@@ -271,6 +271,7 @@ Qt view extension when Qt 6 is available.
 | [`docs/roadmap.md`](docs/roadmap.md) | the milestones, their validation and the plan |
 | [`docs/installation.md`](docs/installation.md) | the installation, the development setup and the SSH prerequisites |
 | [`docs/debugging.md`](docs/debugging.md) | the diagnostics of a run |
+| [`docs/qt-backport-queue.md`](docs/qt-backport-queue.md) | Qt fixes and features queued for backport |
 | [`CHANGELOG.md`](CHANGELOG.md) | the history of every change |
 
 ## Safety status
