@@ -37,6 +37,7 @@ _SUMMARY_PREFIXES = (
     "sent ",
     "received ",
     "Speedup is",
+    "total size is ",
     "sending incremental file list",
 )
 
