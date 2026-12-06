@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Testing
+
+- Added a separate X11-requiring UI/correctness procedure under
+  `tools/ui-check/`: realistic UTF-8 fixture generator, isolated XDG runner,
+  result verifier and a guided checklist. It ports the non-fuzzy parts of the
+  rsync/qt-rsync manual testing plans; the hermetic pytest suite is unchanged.
+
 ### Backports from qt-rsync
 
 - Excluded-directory decision rules now collapse to one `P`/`-` wildcard pair

@@ -1,5 +1,9 @@
 # Guided synchronization smoke tests
 
+For realistic UTF-8 fixtures, isolated XDG settings and UI/correctness checks
+on an X11 display, see `tools/ui-check/README.md`. That procedure is separate
+from this fixed-fixture smoke suite and is not part of the hermetic tests.
+
 The guided runner tests real synchronization only inside `/tmp/qpy-rsync-smoke`.
 It recreates the fixture before every case, launches the normal GUI with startup
 arguments, prints exact manual steps, collects filesystem inventories and logs,
