@@ -246,3 +246,34 @@ def test_metadata_only_changes_do_not_prune_unchanged_ancestors(
     assert "outer" in paths
     assert "outer/sub/keep.txt" in paths
     assert "outer/sub" not in paths
+
+
+def test_debug_reports_unchanged_filter_counts(tmp_path: Path, monkeypatch) -> None:
+    from qpy_rsync.backend import diagnostics
+
+    profile = _profile(tmp_path)
+    entries = {
+        "folder": InventoryEntry(ObjectKind.DIRECTORY, 0, "d"),
+        "folder/changed": InventoryEntry(ObjectKind.FILE, 1, "c"),
+        "folder/keep": InventoryEntry(ObjectKind.FILE, 2, "k"),
+    }
+    from qpy_rsync.core.changes import Change
+    changed = [
+        Change("folder/changed", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f"),
+    ]
+    monkeypatch.setattr(
+        "qpy_rsync.backend.inventory.inventory_paths",
+        lambda endpoint, prof=None, progress=None: dict(entries),
+    )
+    lines: list[str] = []
+    monkeypatch.setattr("qpy_rsync.backend.inventory.debug", lines.append)
+    diagnostics.set_debug_enabled(True)
+    try:
+        gather_inventory(profile, changed, destination_paths=entries, source_paths=entries)
+    finally:
+        diagnostics.set_debug_enabled(False)
+    assert len(lines) == 1
+    assert "unchanged filter:" in lines[0]
+    assert "ancestor=1" in lines[0]
+    assert "kept=1" in lines[0]
+    assert "folder/keep" in lines[0]

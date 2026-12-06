@@ -3181,3 +3181,34 @@ def test_showing_unchanged_expands_folded_folders(tmp_path, monkeypatch) -> None
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def test_debug_reports_unchanged_rows_loaded_and_visible(tmp_path, monkeypatch) -> None:
+    from qpy_rsync.backend import diagnostics
+    from qpy_rsync.core.changes import Change, ChangeAction, ObjectKind
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    monkeypatch.setattr(window.comparison, "set_action_filter", lambda *a, **k: None)
+    monkeypatch.setattr(window, "_set_comparison_changes", lambda *_a: None)
+    changes = [Change("keep.txt", ChangeAction.NO_CHANGE, ObjectKind.FILE, "=")]
+    monkeypatch.setattr(
+        window.comparison, "visible_changes", lambda: changes, raising=False
+    )
+    lines: list[str] = []
+    monkeypatch.setattr("qpy_rsync.gui.main_window.debug", lines.append)
+    diagnostics.set_debug_enabled(True)
+    try:
+        window._populate_unchanged(changes, 1)
+    finally:
+        diagnostics.set_debug_enabled(False)
+    assert any(
+        "unchanged rows: 1 loaded, 1 visible" in line for line in lines
+    )
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()

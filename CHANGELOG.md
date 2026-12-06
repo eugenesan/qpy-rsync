@@ -30,6 +30,8 @@
   the `-> target` stored separately), metadata-only changes no longer prune
   untouched ancestors, and showing unchanged expands folded folders in both
   the Python and native-hybrid views (Qt `df3675b` / `bdbd998`, C17).
+- With diagnostics enabled, the session log now records unchanged-filter prune
+  counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 
 ## 0.4.1 — 2026-11-27
 

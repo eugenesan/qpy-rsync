@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
-from qpy_rsync.backend.diagnostics import timed
+from qpy_rsync.backend.diagnostics import debug, timed
 from qpy_rsync.core.endpoints import Endpoint
 from qpy_rsync.core.changes import Change, ChangeAction, ObjectKind
 from qpy_rsync.core.models import SyncProfile
@@ -184,16 +184,32 @@ def gather_inventory(
     if progress is not None:
         progress("Matching", 0)
     unchanged: list[Change] = []
+    pruned_changed = pruned_ancestor = pruned_missing = 0
+    pruned_examples: list[str] = []
+    kept_examples: list[str] = []
     with timed("inventory.matching", paths=len(destination_paths)):
       shared = source_paths.keys() & destination_paths.keys()
       total = len(shared)
       for count, path in enumerate(sorted(shared)):
           if progress is not None and count % 50000 == 0:
               progress("Matching", count)
-          if path in changed_paths or path in ancestor_paths:
+          if path in changed_paths:
+              pruned_changed += 1
+              if len(pruned_examples) < 8:
+                  pruned_examples.append(path)
+              continue
+          if path in ancestor_paths:
+              pruned_ancestor += 1
+              if len(pruned_examples) < 8:
+                  pruned_examples.append(path)
+              continue
+          if path not in destination_paths:
+              pruned_missing += 1
               continue
           source = source_paths[path]
           destination = destination_paths[path]
+          if len(kept_examples) < 8:
+              kept_examples.append(path)
           unchanged.append(
               Change(
                   path,
@@ -207,6 +223,13 @@ def gather_inventory(
                   destination_time=destination.modified_time,
               )
           )
+    debug(
+        "unchanged filter: "
+        f"changed={pruned_changed} ancestor={pruned_ancestor} "
+        f"not-in-destination={pruned_missing} kept={len(unchanged)}; "
+        f"pruned: {', '.join(pruned_examples)}; "
+        f"kept: {', '.join(kept_examples)}"
+    )
     metadata = {
         path: (entry.size, entry.modified_time)
         for path, entry in destination_paths.items()

@@ -69,7 +69,9 @@ from qpy_rsync.backend.destination_sizes import (
 )
 from qpy_rsync.backend.diagnostics import (
     clean_qt_noise,
+    debug,
     debug_timing,
+    enabled as diagnostics_enabled,
     native_timing,
     set_debug_enabled,
     set_timing_enabled,
@@ -4958,6 +4960,28 @@ class MainWindow(QMainWindow):
             self._set_comparison_changes(changes)
         finally:
             QApplication.restoreOverrideCursor()
+        if diagnostics_enabled():
+            no_change = [
+                change.path for change in changes
+                if change.action is ChangeAction.NO_CHANGE
+            ]
+            visible_getter = getattr(self.comparison, "visible_changes", None)
+            visible_paths = (
+                {change.path for change in visible_getter()}
+                if visible_getter is not None else None
+            )
+            if visible_paths is None:
+                # The native view exposes a row count but not Change objects;
+                # it has just been expanded, so every row is visible.
+                visible = len(no_change)
+                hidden: list[str] = []
+            else:
+                visible = sum(path in visible_paths for path in no_change)
+                hidden = [path for path in no_change if path not in visible_paths][:8]
+            debug(
+                f"unchanged rows: {len(no_change)} loaded, {visible} visible; "
+                f"hidden: {', '.join(hidden)}"
+            )
         self._showing_unchanged = True
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(100)
