@@ -3498,3 +3498,30 @@ def test_clear_log_writes_a_fresh_header(tmp_path, monkeypatch) -> None:
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def test_tab_cycles_panes_and_search_restores_its_origin() -> None:
+    from PySide6.QtGui import QShortcut
+
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window.show()
+    application.processEvents()
+    keys = {
+        shortcut.key().toString()
+        for shortcut in window.findChildren(QShortcut)
+    }
+    assert "Tab" in keys
+    assert "Shift+Tab" in keys
+
+    window._focus_named_pane("source")
+    window._on_search_text_changed("needle")
+    window._focus_named_pane("destination")
+    window._restore_search_focus()
+    assert window.comparison.source.hasFocus()
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()

@@ -1359,6 +1359,12 @@ class FlatComparisonView(QWidget):
         """The items of the comparison that the filters show."""
         return self.model.visible_changes()
 
+    def selected_path(self, pane: int = 0) -> str:
+        """The path selected in one of the three panes."""
+        tree = (self.source, self.action, self.destination)[pane]
+        row = tree.currentIndex().row()
+        return str(self.model.row_path(row) or "")
+
     def _expand_ancestors(self, path: str) -> bool:
         """Unfold the parents of a path so that the row can be selected."""
         if not path.strip("/"):

@@ -389,8 +389,11 @@ class NativeHybridView:
     def search(self, text: str) -> list[int]:
         return list(self._native.search_text(text))
 
-    def selected_path(self) -> str:
-        return str(self._native.selected_path())
+    def selected_path(self, pane: int = 0) -> str:
+        if pane == 0:
+            return str(self._native.selected_path())
+        row = getattr(self._native, f"current_row_{pane}", None)
+        return str(self._native.path_of_row(int(row))) if row is not None else ""
 
     def selected_paths(self) -> list[str]:
         """All paths selected in the native comparison lists."""

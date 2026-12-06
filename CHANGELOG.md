@@ -58,6 +58,9 @@
 - The synchronization review dialog can do a dry run instead, and can enable
   raw rsync logging for that one run; Clear Log writes a fresh header naming
   the profile, program and build (Qt `5ed0707`, queue item C29).
+- Tab / Shift+Tab cycle Source → Decisions → Destination, and Esc in the
+  search field restores the pane and row where the search began (Qt `524e787`
+  / `c50603f`, queue item C30).
 - With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 

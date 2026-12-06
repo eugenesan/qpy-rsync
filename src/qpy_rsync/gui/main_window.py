@@ -4885,6 +4885,56 @@ class MainWindow(QMainWindow):
             return None
         return tables[0], tables[1], tables[2]
 
+    def _cycle_pane(self, direction: int) -> None:
+        """Tab/Shift+Tab cycle Source -> Decisions -> Destination (C30)."""
+        from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit
+
+        focus = QApplication.focusWidget()
+        if isinstance(
+            focus, (QLineEdit, QPlainTextEdit, QAbstractSpinBox, QComboBox)
+        ):
+            return
+        panes = ("source", "action", "destination")
+        current = -1
+        for index, name in enumerate(panes):
+            widget = self.comparison.source if name == "source" else (
+                self.comparison.action if name == "action" else self.comparison.destination
+            )
+            if focus is widget:
+                current = index
+                break
+        self._focus_named_pane(panes[(current + direction) % len(panes)])
+
+    def _on_search_text_changed(self, text: str) -> None:
+        if not text.strip() or getattr(self, "_search_origin_valid", False):
+            return
+        focus = QApplication.focusWidget()
+        names = ("source", "action", "destination")
+        self._search_origin_pane = 1
+        for index, name in enumerate(names):
+            widget = getattr(self.comparison, name, None)
+            if focus is widget:
+                self._search_origin_pane = index
+                break
+        try:
+            self._search_origin_path = self.comparison.selected_path(
+                self._search_origin_pane
+            )
+        except (TypeError, AttributeError):
+            self._search_origin_path = ""
+        self._search_origin_valid = True
+
+    def _restore_search_focus(self) -> None:
+        if not getattr(self, "_search_origin_valid", False):
+            return
+        self._search_origin_valid = False
+        path = getattr(self, "_search_origin_path", "")
+        if path:
+            self.comparison.select_path(path)
+        self._focus_named_pane(
+            ("source", "action", "destination")[getattr(self, "_search_origin_pane", 0)]
+        )
+
     def _focus_named_pane(self, name: str) -> None:
         """Focus a comparison pane in whichever view is active."""
         if name == "overview":
@@ -4934,6 +4984,9 @@ class MainWindow(QMainWindow):
         self._add_shortcut("Ctrl+F", self.comparison.focus_search)
         self._add_shortcut("Ctrl+G", self.comparison.find_next)
         self._add_shortcut("Ctrl+Shift+G", self.comparison.find_previous)
+        self._add_shortcut("Tab", lambda: self._cycle_pane(1))
+        self._add_shortcut("Shift+Tab", lambda: self._cycle_pane(-1))
+        self.comparison.search_edit.textChanged.connect(self._on_search_text_changed)
         for key, name in (
             ("Ctrl+W", "overview"),
             ("Ctrl+S", "source"),
@@ -5005,8 +5058,10 @@ class MainWindow(QMainWindow):
                 and int(event.key()) == int(Qt.Key.Key_Escape)
             ):
                 if watched is self.comparison.search_edit:
-                    # Esc clears the search and its result highlight.
+                    # Esc clears the search, restores the pane and row where
+                    # it began, and returns the keyboard there (Qt C30).
                     watched.clear()
+                    self._restore_search_focus()
                     return True
                 if watched in (self.source_edit, self.destination_edit):
                     # End editing without consuming the key, so the main
