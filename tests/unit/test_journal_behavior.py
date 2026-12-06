@@ -205,7 +205,7 @@ def test_compare_diagnostic_reports_real_timings(monkeypatch) -> None:
     service = CompareService()
     diagnostics: list[str] = []
     service.on_diagnostic = diagnostics.append
-    clock = iter([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+    clock = iter([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
     monkeypatch.setattr(compare_service, "perf_counter", lambda: next(clock))
     service._stdout_chunk(
         ">f+++++++++|qpy-rsync|8|qpy-rsync|2024/01/01|qpy-rsync|file.txt\r"
@@ -220,4 +220,5 @@ def test_compare_diagnostic_reports_real_timings(monkeypatch) -> None:
     assert match is not None
     assert match.group(1) == "1.00"
     assert match.group(2) == "1.00"
-    assert match.group(3) == "5.00"
+    # Two extra clock reads now record first-output diagnostics.
+    assert match.group(3) == "7.00"
