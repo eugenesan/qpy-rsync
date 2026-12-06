@@ -3159,3 +3159,25 @@ def test_profile_load_diagnostic_is_journalled(tmp_path, monkeypatch) -> None:
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def test_showing_unchanged_expands_folded_folders(tmp_path, monkeypatch) -> None:
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    calls: list[str] = []
+    monkeypatch.setattr(
+        window.comparison, "expand_all", lambda: calls.append("expand")
+    )
+    monkeypatch.setattr(
+        window.comparison, "set_action_filter", lambda *a, **k: calls.append("filter")
+    )
+    monkeypatch.setattr(window, "_set_comparison_changes", lambda *_a: calls.append("changes"))
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window._populate_unchanged([], 0)
+    assert calls[0] == "expand"
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()

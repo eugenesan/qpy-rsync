@@ -21,6 +21,9 @@ class InventoryEntry:
     kind: ObjectKind
     size: int | None = None
     modified_time: str | None = None
+    # rsync lists symlinks as "link -> target". The key is the link name; the
+    # target is kept so an unchanged row can show it like an itemized row.
+    link_target: str | None = None
 
 
 def _parse_size(text: str) -> int | None:
@@ -69,16 +72,29 @@ def inventory_paths(
             if len(parts) < 5:
                 continue
             mode = parts[0]
-            if mode[0] not in "-dlcps":
+            if mode[0] not in "-dlcpsDL":
                 # "sending ..." / "sent ..." summary lines.
                 continue
             path = parts[4].rstrip("/")
-            if not path or path == ".":
+            if not path or path in (".", "./"):
+                continue
+            kind = ObjectKind.FILE
+            link_target: str | None = None
+            if mode[0] in "lL":
+                kind = ObjectKind.SYMLINK
+                arrow = path.find(" -> ")
+                if arrow >= 0:
+                    link_target = path[arrow + 4 :]
+                    path = path[:arrow]
+            elif mode[0] in "dD":
+                kind = ObjectKind.DIRECTORY
+            if not path:
                 continue
             paths[path] = InventoryEntry(
-                kind=ObjectKind.DIRECTORY if mode[0] == "d" else ObjectKind.FILE,
+                kind=kind,
                 size=_parse_size(parts[1]),
                 modified_time=f"{parts[2]}-{parts[3]}",
+                link_target=link_target,
             )
             if progress is not None and len(paths) % 500 == 0:
                 progress(len(paths))
@@ -119,8 +135,13 @@ def gather_inventory(
     """
     changed_paths = {change.path.rstrip("/") for change in changed}
     ancestor_paths = set()
-    for changed_path in changed_paths:
-        parts = changed_path.split("/")
+    for change in changed:
+        # A timestamp-only change (or an already-unchanged row) says nothing
+        # about the tree below it and must not hide untouched ancestors from
+        # Show Unchanged.
+        if change.action in (ChangeAction.UPDATE_METADATA, ChangeAction.NO_CHANGE):
+            continue
+        parts = change.path.rstrip("/").split("/")
         for index in range(1, len(parts)):
             ancestor_paths.add("/".join(parts[:index]))
     source_progress = (
@@ -181,6 +202,7 @@ def gather_inventory(
                   "=",
                   size=source.size,
                   modified_time=source.modified_time,
+                  link_target=source.link_target,
                   destination_size=destination.size,
                   destination_time=destination.modified_time,
               )

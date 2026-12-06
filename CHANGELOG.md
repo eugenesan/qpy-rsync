@@ -26,6 +26,10 @@
 - Loading a profile with an unsupported schema version or unparseable JSON now
   journals a one-line diagnostic. Profiles are still not converted or re-saved
   implicitly (Qt `b9ceaaf`, queue item C11).
+- Unchanged-item matching: symlink listing paths are keyed by link name (with
+  the `-> target` stored separately), metadata-only changes no longer prune
+  untouched ancestors, and showing unchanged expands folded folders in both
+  the Python and native-hybrid views (Qt `df3675b` / `bdbd998`, C17).
 
 ## 0.4.1 — 2026-11-27
 

@@ -4946,6 +4946,8 @@ class MainWindow(QMainWindow):
         self.status_edit.repaint()
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
+            # Unchanged items under a folded folder must be visible too.
+            self.comparison.expand_all()
             # The filter is set before the rows are built, so the unchanged
             # items are shown right away.
             self.comparison.set_action_filter(

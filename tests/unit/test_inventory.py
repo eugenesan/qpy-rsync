@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from qpy_rsync.backend.inventory import InventoryEntry, inventory_paths, unchanged_changes
+from qpy_rsync.backend.inventory import (
+    InventoryEntry, gather_inventory, inventory_paths, unchanged_changes
+)
 from qpy_rsync.core.changes import ChangeAction, ObjectKind
 from qpy_rsync.core.enums import EndpointKind, FilterRuleType
 from qpy_rsync.core.models import Endpoint, FilterRule, SyncProfile
@@ -178,3 +180,69 @@ def test_inventory_reuses_cached_destination_and_lists_source_only(tmp_path, mon
     assert seen == [profile.source]
     assert [change.path for change in result.unchanged] == ["same.txt"]
     assert result.destination_metadata["gone.txt"][0] == 30
+
+
+def test_inventory_paths_normalize_symlink_targets(tmp_path: Path) -> None:
+    for base in ("src", "dst"):
+        directory = tmp_path / base
+        directory.mkdir()
+        (directory / "target.txt").write_text("data", encoding="utf-8")
+        (directory / "link").symlink_to("target.txt")
+    profile = _profile(tmp_path)
+    listing = inventory_paths(profile.source, profile)
+    assert "link" in listing
+    assert "link -> target.txt" not in listing
+    assert listing["link"].kind is ObjectKind.SYMLINK
+
+    result = gather_inventory(profile, [])
+    links = [change for change in result.unchanged if change.path == "link"]
+    assert len(links) == 1
+    assert links[0].kind is ObjectKind.SYMLINK
+
+
+def test_inventory_parses_arrow_style_symlink_names(monkeypatch) -> None:
+    import io
+    import subprocess
+
+    lines = (
+        "lrwxrwxrwx             10 2026/12/06 13:53:13 link -> ../outside\n"
+        "drwxrwxr-x             80 2026/12/06 13:53:13 .\n"
+    )
+
+    class FakeProcess:
+        stdout = io.StringIO(lines)
+
+        def wait(self) -> int:
+            return 0
+
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: FakeProcess())
+    listing = inventory_paths(Endpoint(EndpointKind.LOCAL, "/src/"))
+    assert list(listing) == ["link"]
+    assert listing["link"].kind is ObjectKind.SYMLINK
+    assert listing["link"].link_target == "../outside"
+
+
+def test_metadata_only_changes_do_not_prune_unchanged_ancestors(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from qpy_rsync.core.changes import Change
+
+    profile = _profile(tmp_path)
+    entries = {
+        "outer": InventoryEntry(ObjectKind.DIRECTORY, 0, "d"),
+        "outer/sub": InventoryEntry(ObjectKind.DIRECTORY, 0, "d"),
+        "outer/sub/keep.txt": InventoryEntry(ObjectKind.FILE, 2, "k"),
+    }
+    monkeypatch.setattr(
+        "qpy_rsync.backend.inventory.inventory_paths",
+        lambda endpoint, prof=None, progress=None: dict(entries),
+    )
+    changed = [
+        Change("outer/sub", ChangeAction.UPDATE_METADATA, ObjectKind.DIRECTORY, ".d...p....."),
+    ]
+    result = gather_inventory(profile, changed, destination_paths=entries, source_paths=entries)
+    paths = [change.path for change in result.unchanged]
+    # "outer" is an ancestor of a metadata-only change and must stay visible.
+    assert "outer" in paths
+    assert "outer/sub/keep.txt" in paths
+    assert "outer/sub" not in paths
