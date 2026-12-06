@@ -50,6 +50,9 @@
 - A journal header shows `Journal of profile: <name> [modified]` with both log
   and profile paths in its tooltip; the Edit Profile tooltip names the profile
   (Qt `b60ffbe` / `2a6b805`, queue item C16).
+- The journal header has buttons for beginning / previous operation / next
+  operation / end. Commands are yellow and journal timestamps show whole
+  seconds (Qt `ce72c85` etc., queue item C25).
 - With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 

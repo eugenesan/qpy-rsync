@@ -1104,7 +1104,7 @@ def test_journal_lines_get_timestamps_and_severity_colors() -> None:
 
     document = window.log.document()
     lines = [document.findBlockByNumber(row).text() for row in range(document.blockCount())]
-    assert all(re.match(r"^\d{2}:\d{2}:\d{2}\.\d{2} ", line) for line in lines)
+    assert all(re.match(r"^\d{2}:\d{2}:\d{2} ", line) for line in lines)
     assert lines[0].endswith("app message")
     assert lines[1].endswith("warning message")
 
@@ -3430,6 +3430,51 @@ def test_journal_header_names_the_profile_and_shows_file_paths(
     assert str(path) in header.toolTip()
     assert str(window._log_file_path) in header.toolTip()
     assert window.profile_edit_button.toolTip().startswith("Edit profile: chosen")
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()
+
+
+def test_journal_navigation_buttons_jump_between_operations() -> None:
+    from PySide6.QtWidgets import QToolButton
+
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window.log.clear()
+    window._append_log("first line")
+    window._append_log("$ rsync --dry-run one")
+    window._append_log("detail one")
+    window._append_log("$ rsync second")
+    window._append_log("detail two")
+
+    def named(name):
+        return next(
+            button for button in window.findChildren(QToolButton)
+            if button.objectName() == name
+        )
+
+    named("journal-prev-operation").click()
+    assert "detail one" in window.log.textCursor().block().previous().text()
+    named("journal-next-operation").click()
+    assert "$ rsync second" in window.log.textCursor().block().text()
+    named("journal-start").click()
+    assert window.log.textCursor().blockNumber() == 0
+    named("journal-end").click()
+    assert "detail two" in window.log.textCursor().block().text()
+
+    document = window.log.document()
+    block = document.findBlockByNumber(1)
+    iterator = block.begin()
+    colors = []
+    while not iterator.atEnd():
+        fragment = iterator.fragment()
+        if fragment.isValid():
+            colors.append(fragment.charFormat().foreground().color().name())
+        iterator += 1
+    assert "#d97706" in colors
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()

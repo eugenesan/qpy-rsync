@@ -909,7 +909,42 @@ class MainWindow(QMainWindow):
             "QLabel { background: transparent; color: palette(text); "
             "border: none; padding: 0; }"
         )
-        log_layout_column.addWidget(self.journal_header)
+        header_bar = QWidget(log_column)
+        header_bar.setObjectName("journal-header-bar")
+        header_bar.setFixedHeight(20)
+        header_bar.setStyleSheet(
+            "QWidget#journal-header-bar { background: palette(button); "
+            "border-bottom: 1px solid palette(mid); }"
+        )
+        header_row = QHBoxLayout(header_bar)
+        header_row.setContentsMargins(4, 0, 2, 0)
+        header_row.setSpacing(1)
+        header_row.addWidget(self.journal_header, 1)
+        from PySide6.QtWidgets import QStyle
+
+        for name, tip, pixmap, slot in (
+            ("journal-start", "Jump to the beginning of the journal",
+             QStyle.StandardPixmap.SP_MediaSkipBackward, self._jump_journal_to_start),
+            ("journal-prev-operation", "Jump to the previous operation",
+             QStyle.StandardPixmap.SP_ArrowUp,
+             lambda: self._jump_journal_to_operation(-1)),
+            ("journal-next-operation", "Jump to the next operation",
+             QStyle.StandardPixmap.SP_ArrowDown,
+             lambda: self._jump_journal_to_operation(1)),
+            ("journal-end", "Jump to the end of the journal",
+             QStyle.StandardPixmap.SP_MediaSkipForward, self._jump_journal_to_end),
+        ):
+            button = QToolButton(header_bar)
+            button.setObjectName(name)
+            button.setAccessibleName(tip)
+            button.setToolTip(tip)
+            button.setAutoRaise(True)
+            button.setIcon(QApplication.style().standardIcon(pixmap))
+            button.setIconSize(QSize(14, 14))
+            button.setFixedSize(20, 20)
+            button.clicked.connect(slot)
+            header_row.addWidget(button)
+        log_layout_column.addWidget(header_bar)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(5000)
@@ -2474,6 +2509,51 @@ class MainWindow(QMainWindow):
                     )
                     break
         return True
+
+    def _journal_scroll_to(self, cursor: QTextCursor) -> None:
+        block = cursor.block()
+        rect = self.log.document().documentLayout().blockBoundingRect(block)
+        self.log.setTextCursor(cursor)
+        bar = self.log.verticalScrollBar()
+        if bar is not None:
+            bar.setValue(max(0, int(rect.top()) - 4))
+
+    def _jump_journal_to_start(self) -> None:
+        cursor = self.log.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.Start)
+        self.log.setTextCursor(cursor)
+        bar = self.log.verticalScrollBar()
+        if bar is not None:
+            bar.setValue(bar.minimum())
+
+    def _jump_journal_to_end(self) -> None:
+        cursor = self.log.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        self.log.setTextCursor(cursor)
+        bar = self.log.verticalScrollBar()
+        if bar is not None:
+            bar.setValue(bar.maximum())
+
+    def _jump_journal_to_operation(self, direction: int) -> None:
+        if direction == 0:
+            return
+        document = self.log.document()
+        current = self.log.textCursor().blockNumber()
+        target = -1
+        rows = range(current - 1, -1, -1) if direction < 0 else range(
+            current + 1, document.blockCount()
+        )
+        for row in rows:
+            text = document.findBlockByNumber(row).text()
+            # Operations start with "$ " after an optional HH:MM:SS stamp.
+            if re.match(r"^(?:\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+)?\$ ", text):
+                target = row
+                break
+        if target < 0:
+            return
+        cursor = QTextCursor(document.findBlockByNumber(target))
+        cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
+        self._journal_scroll_to(cursor)
 
     def _refresh_profile_marker(self) -> None:
         loaded = self._profile_path is not None
@@ -6060,7 +6140,7 @@ class MainWindow(QMainWindow):
         normalized = text.rstrip("\r\n")
         if not normalized:
             return
-        fallback_stamp = datetime.now().strftime("%H:%M:%S.%f")[:-4]
+        fallback_stamp = datetime.now().strftime("%H:%M:%S")
         for line in normalized.replace("\r", "\n").splitlines() or [""]:
             stamp, content = self._split_timestamp(line)
             self._log_buffer.append((
@@ -6149,8 +6229,15 @@ class MainWindow(QMainWindow):
                 formats[key] = content_format
             if index:
                 cursor.insertBlock()
-            cursor.insertText(f"{timestamp} ", time_format)
-            cursor.insertText(line, content_format)
+            # The journal shows whole seconds; the session log keeps the
+            # full timestamp written above.
+            shown = timestamp[:8] if re.match(r"^\d{2}:\d{2}:\d{2}", timestamp) else timestamp
+            cursor.insertText(f"{shown} ", time_format)
+            command_format = content_format
+            if line.startswith("$ "):
+                command_format = QTextCharFormat()
+                command_format.setForeground(QColor("#D97706"))
+            cursor.insertText(line, command_format)
         self.log.setTextCursor(cursor)
         self.log.ensureCursorVisible()
 
