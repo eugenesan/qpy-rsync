@@ -19,7 +19,7 @@ Baseline for this list:
 |---|---|---|---|---|---|
 | C8 | High | Open | Remote runs must not require askpass/display | `backend/Command.cpp` `askpassEnvironment` | `backend/ssh_askpass.py` raises when no helper/display and forces `SSH_ASKPASS_REQUIRE=force` |
 | C1 | High | Open | Journal rsync's final `total size is … speedup is …` line | `core/Parser.cpp` `kSummaryPrefixes` | `backend/sync_progress.py` `_SUMMARY_PREFIXES` lacks the lowercase prefix |
-| C14 | Medium | Open | Raw rsync log independent of session journal | `ui/MainWindow.cpp` `refreshDiagnosticsSettings` | `gui/main_window.py` `_write_session_log` returns early when logging is disabled |
+| C14 | Medium | Verified no gap | Raw rsync log independent of session journal | `ui/MainWindow.cpp` `refreshDiagnosticsSettings` | queue claim was outdated: Qt also gates raw logging on `logging/enabled` |
 | C4 | Medium | Open | Exit "Save profile" prompt: Cancel and no double confirmation | `ui/MainWindow.cpp` `askSaveProfile` | `gui/main_window.py` exit prompt has only Save / Save As / Don't Save |
 | C3 | Medium | Open | Configurable journal-size warning (default 1024 MB) | `ui/SettingsDialog.cpp` `logging/size_warning_mb` | `gui/main_window.py` `_check_log_size` hardcodes 1 GB |
 | C6 | Medium | Open | "Comparing… building file list" + first-read/first-record diagnostics | `ui/MainWindow.cpp` `countCompareRecords`, `readStdout` | `gui/main_window.py` shows a plain "Comparing..." and has no one-time timing lines |
@@ -80,15 +80,17 @@ journal by `services/sync_service.py`.
 
 Scope: add the prefix and one case in `tests/unit/test_sync_progress_parser.py`.
 
-### C14 — Raw rsync log independent of the journal (Medium)
+### C14 — Raw rsync log (Medium, verified no gap)
 
-Qt: `rawRsyncLogging = !noLogFileForLaunch && logging/rsync_output` — not
-gated on `logging/enabled`; `--no-log-file` disables both logs.
+The earlier claim that Qt's raw log is independent of the session journal was
+**incorrect**. At Qt `a2ddbc3`, `refreshDiagnosticsSettings()` computes
+`rsyncLogEnabledBySettings = !noLogFileForLaunch && logging/enabled &&
+logging/rsync_output`; ADR-015 documents the same gate. qpy's
+`_write_session_log()` returning early when logging is disabled is therefore
+equivalent. The review dialog may temporarily enable raw logging for one run
+in both implementations (Qt `restoreRawRsyncLogging`, qpy's per-run flag).
 
-qpy: `_write_session_log()` returns when logging is disabled, so "Log raw
-rsync output" cannot be used on its own.
-
-Scope: adjust `_write_session_log`, the Advanced tooltip and one test.
+No code change. Keep this entry for provenance only.
 
 ### C4 — Exit Save prompt (Medium)
 
@@ -428,6 +430,9 @@ qpy:
 - **Shell-quoted displayed commands.** Qt's `ProcessSpec::shellCommand()` is
   matched by qpy's `shlex.join(argv)` in the journal, hover preview, sync
   confirmation and CLI `--show-command`. No action.
+- **Raw rsync log gating (C14).** Both implementations require
+  `logging/enabled` in addition to `logging/rsync_output`; the outdated queue
+  claim was corrected above.
 - **Folding navigation / visible columns / Collapse All.** qpy's
   `flat_comparison_view.py` `_pane_column()`/`select_path()` and the native
   hybrid reset path already preserve visible-column focus and never fold the
