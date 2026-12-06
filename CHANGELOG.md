@@ -34,6 +34,10 @@
   or built-in defaults. The restored recent profile is neither locked nor
   modified, and the CLI session is discarded on exit unless promoted with
   Save As (Qt `df3675b`, queue item C19).
+- Switching profiles now discards the previous temporary profile, its lock and
+  its logs after the new profile is locked. A failed lock leaves the active
+  session untouched; Save As still promotes the temp logs (Qt `bdbd998` /
+  `7733855`, queue item C20).
 - With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 

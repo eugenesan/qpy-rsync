@@ -2651,12 +2651,40 @@ class MainWindow(QMainWindow):
         )
         return temp
 
+    def _discard_temp_artifacts(
+        self, temp: Path | None, log_paths: tuple[Path, Path]
+    ) -> None:
+        """Remove one temporary profile, its lock and its renamed logs."""
+        self._flush_log()
+        self._close_session_log()
+        self._close_rsync_log()
+        for path in log_paths:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        if temp is not None:
+            try:
+                temp.unlink(missing_ok=True)
+                FileLock(temp).lock_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
     def _prepare_profile_path(
-        self, profile: object, path: Path, *, startup: bool = False
+        self, profile: object, path: Path, *, startup: bool = False,
+        discard_temp: bool = True,
     ) -> Path | None:
-        """Lock a profile; on contention ask what to do at startup."""
+        """Lock a profile; on contention ask what to do at startup.
+
+        The previous temporary profile is deleted only after the new target
+        has been locked (or its temporary copy made). A failed lock therefore
+        leaves the active CLI/temp session intact.
+        """
         import secrets
 
+        was_temp = self._temp_profile
+        old_temp = self._temp_profile_path
+        old_logs = self._temp_log_paths
         self._release_profile_lock()
         lock = FileLock(path, timeout=0)
         try:
@@ -2664,7 +2692,10 @@ class MainWindow(QMainWindow):
         except LockBusy:
             suggested = f"{(path.stem or 'profile')}~tmp{secrets.token_hex(3)}"
             if not startup or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
-                return self._make_temp_profile(profile, path, suggested)
+                target = self._make_temp_profile(profile, path, suggested)
+                if was_temp and discard_temp:
+                    self._discard_temp_artifacts(old_temp, old_logs)
+                return target
             choice, acquired, name = self._choose_locked_profile_option(
                 path, suggested
             )
@@ -2672,16 +2703,23 @@ class MainWindow(QMainWindow):
                 self._startup_abort = True
                 return None
             if choice == "temp":
-                return self._make_temp_profile(profile, path, name)
+                target = self._make_temp_profile(profile, path, name)
+                if was_temp and discard_temp:
+                    self._discard_temp_artifacts(old_temp, old_logs)
+                return target
             self._profile_lock = acquired  # type: ignore[assignment]
             self._temp_profile = False
             self._temp_profile_path = None
             self._temp_log_paths = ()
+            if was_temp and discard_temp:
+                self._discard_temp_artifacts(old_temp, old_logs)
             return path
         self._profile_lock = lock
         self._temp_profile = False
         self._temp_profile_path = None
         self._temp_log_paths = ()
+        if was_temp and discard_temp:
+            self._discard_temp_artifacts(old_temp, old_logs)
         return path
 
     def _finalize_temp_profile(self, target: Path) -> None:
@@ -2714,21 +2752,7 @@ class MainWindow(QMainWindow):
         """Remove a temporary profile and its logs when it was not saved."""
         if not self._temp_profile:
             return
-        self._flush_log()
-        self._close_session_log()
-        self._close_rsync_log()
-        temp = self._temp_profile_path
-        for path in self._temp_log_paths:
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
-        if temp is not None:
-            try:
-                temp.unlink(missing_ok=True)
-                FileLock(temp).lock_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+        self._discard_temp_artifacts(self._temp_profile_path, self._temp_log_paths)
         self._profile_lock = None
         self._temp_profile = False
         self._temp_profile_path = None
@@ -2872,7 +2896,11 @@ class MainWindow(QMainWindow):
         was_temp = self._temp_profile
         old_temp_path = self._temp_profile_path
         old_log_paths = self._temp_log_paths
-        target = self._prepare_profile_path(self._profile(), Path(path))
+        # Save As promotes the temp profile: _finalize_temp_profile below
+        # renames its logs, so do not discard those artifacts here.
+        target = self._prepare_profile_path(
+            self._profile(), Path(path), discard_temp=False
+        )
         if target is None:
             return False
         save_profile(target, self._profile())

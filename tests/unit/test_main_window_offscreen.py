@@ -3251,3 +3251,42 @@ def test_dir_pair_uses_isolated_temporary_profile(tmp_path, monkeypatch) -> None
     window.close()
     application.processEvents()
     assert not temp.exists()
+
+
+def test_switching_profiles_discards_the_old_temp_profile(tmp_path, monkeypatch) -> None:
+    from qpy_rsync.app import StartupOptions
+    from qpy_rsync.core.enums import EndpointKind
+    from qpy_rsync.core.models import Endpoint, SyncProfile
+    from qpy_rsync.storage.profile_store import save_profile
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow(
+        StartupOptions("/cli-source/", "/cli-destination/", None, None, False)
+    )
+    temp = window._temp_profile_path
+    assert temp is not None and temp.exists()
+    lock_path = temp.with_name(temp.name + ".lock")
+    assert lock_path.exists()
+    old_temp = temp
+
+    other = tmp_path / "other.json"
+    save_profile(
+        other,
+        SyncProfile(
+            "other",
+            Endpoint(EndpointKind.LOCAL, "/other-src/"),
+            Endpoint(EndpointKind.LOCAL, "/other-dst/"),
+        ),
+    )
+    monkeypatch.setattr(window, "_confirm_discard_profile", lambda: True)
+    window._open_recent_profile(other)
+    assert not old_temp.exists()
+    assert not lock_path.exists()
+    assert window._profile_path == other
+    assert not window._temp_profile
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()
