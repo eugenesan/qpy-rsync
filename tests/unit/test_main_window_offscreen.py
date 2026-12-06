@@ -3212,3 +3212,42 @@ def test_debug_reports_unchanged_rows_loaded_and_visible(tmp_path, monkeypatch) 
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def test_dir_pair_uses_isolated_temporary_profile(tmp_path, monkeypatch) -> None:
+    from qpy_rsync.app import StartupOptions
+    from qpy_rsync.storage.settings import app_settings, profiles_directory
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    settings = app_settings()
+    recent = profiles_directory() / "recent.json"
+    from qpy_rsync.core.enums import EndpointKind
+    from qpy_rsync.core.models import Endpoint, SyncProfile
+    from qpy_rsync.storage.profile_store import save_profile
+
+    saved = SyncProfile(
+        "recent",
+        Endpoint(EndpointKind.LOCAL, "/remembered-source/"),
+        Endpoint(EndpointKind.LOCAL, "/remembered-destination/"),
+    )
+    save_profile(recent, saved)
+    settings.setValue("profile/current_path", str(recent))
+    settings.sync()
+
+    options = StartupOptions("/cli-source/", "/cli-destination/", None, None, False)
+    window = MainWindow(options)
+    window.apply_startup_options(options)
+    assert window.source_edit.text() == "/cli-source/"
+    assert window.destination_edit.text() == "/cli-destination/"
+    assert window._temp_profile
+    assert window._profile_path is not recent
+    assert settings.value("profile/current_path") == str(recent)
+    assert "temporary profile" in window.log.toPlainText()
+    temp = window._temp_profile_path
+    assert temp is not None and temp.exists()
+    window.close()
+    application.processEvents()
+    assert not temp.exists()

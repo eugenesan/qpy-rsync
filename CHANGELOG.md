@@ -30,7 +30,11 @@
   the `-> target` stored separately), metadata-only changes no longer prune
   untouched ancestors, and showing unchanged expands folded folders in both
   the Python and native-hybrid views (Qt `df3675b` / `bdbd998`, C17).
-- With diagnostics enabled, the session log now records unchanged-filter prune
+- `--dir-pair` now uses an isolated temporary profile based on `default.json`
+  or built-in defaults. The restored recent profile is neither locked nor
+  modified, and the CLI session is discarded on exit unless promoted with
+  Save As (Qt `df3675b`, queue item C19).
+- With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 
 ## 0.4.1 — 2026-11-27

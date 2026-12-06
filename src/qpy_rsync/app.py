@@ -250,7 +250,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             icon = QIcon(str(icon_path))
     if not icon.isNull():
         app.setWindowIcon(icon)
-    window = MainWindow()
+    window = MainWindow(options)
     if getattr(window, "_startup_abort", False):
         # The user chose to quit when the profile was locked; nothing was
         # loaded, locked or written. Tear the window down before returning so

@@ -296,8 +296,15 @@ if TYPE_CHECKING:
 
 
 class MainWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, startup_options: "StartupOptions | None" = None) -> None:
         super().__init__()
+        # Command-line locations get a private profile based on defaults; the
+        # restored recent profile is neither locked nor modified (Qt C19).
+        self._cli_temp_profile = bool(
+            startup_options is not None
+            and startup_options.source is not None
+            and startup_options.destination is not None
+        )
         self.setWindowTitle("qpy-rsync")
         self.resize(1100, 700)
         self._service = CompareService(self)
@@ -523,7 +530,7 @@ class MainWindow(QMainWindow):
         if self._hybrid_enabled:
             self._enable_hybrid_view()
         self._restore_window_state()
-        profile_loaded = self._restore_recent_profile()
+        profile_loaded = False if self._cli_temp_profile else self._restore_recent_profile()
         if not profile_loaded:
             self._restore_backup()
         self._restore_logging_settings()
@@ -532,6 +539,8 @@ class MainWindow(QMainWindow):
                 f"Profile loaded automatically: {self._profile_name()}",
                 severity="info",
             )
+        if self._cli_temp_profile and startup_options is not None:
+            self._open_startup_temporary_profile(startup_options)
         filter_directories = app_settings().value(
             "comparison/filter-directories", False, type=bool
         )
@@ -2577,6 +2586,32 @@ class MainWindow(QMainWindow):
         if code == 1:
             return ("temp", None, dialog.edit.text().strip())
         return ("quit", None, "")
+
+    def _open_startup_temporary_profile(self, options: "StartupOptions") -> None:
+        """Use an isolated temp profile for CLI locations, never the recent one."""
+        from qpy_rsync.core.endpoints import parse_endpoint
+
+        source = parse_endpoint(str(options.source))
+        destination = parse_endpoint(str(options.destination))
+        original = profiles_directory() / "default.json"
+        if original.is_file():
+            try:
+                profile = load_profile(original)
+            except (OSError, ValueError, KeyError, TypeError):
+                profile = SyncProfile("default", source, destination)
+        else:
+            profile = SyncProfile("default", source, destination)
+        profile.source = source
+        profile.destination = destination
+        target = self._make_temp_profile(profile, original, "default~tmp")
+        if target is None:
+            return
+        self._apply_profile(profile)
+        self._remember_profile_path(target)
+        self._append_log(
+            f"Command-line locations use temporary profile {target.name}."
+        )
+        self._set_status(f"Using temporary profile: {target.name}")
 
     def _make_temp_profile(self, profile: object, path: Path, name: str) -> Path:
         """Create a private copy with a user-chosen name and lock it."""
@@ -6366,17 +6401,22 @@ class MainWindow(QMainWindow):
         self.comparison.save_view_state()
         try:
             if self._temp_profile:
-                answer = QMessageBox.question(
-                    self,
-                    "Save temporary profile?",
-                    "This instance used a temporary profile because the "
-                    "original was open elsewhere. Save it under a new name?",
-                )
-                if answer == QMessageBox.StandardButton.Yes:
-                    self._save_profile()
-                else:
-                    # An unsaved temporary profile and its logs leave no trace.
+                if self._cli_temp_profile:
+                    # A CLI/temporary session is never offered for saving on
+                    # exit; Save As is the explicit promotion path.
                     self._discard_temp_profile()
+                else:
+                    answer = QMessageBox.question(
+                        self,
+                        "Save temporary profile?",
+                        "This instance used a temporary profile because the "
+                        "original was open elsewhere. Save it under a new name?",
+                    )
+                    if answer == QMessageBox.StandardButton.Yes:
+                        self._save_profile()
+                    else:
+                        # An unsaved temporary profile and its logs leave no trace.
+                        self._discard_temp_profile()
         except Exception:  # noqa: BLE001
             pass
         self._release_profile_lock()
