@@ -307,6 +307,9 @@ class MainWindow(QMainWindow):
             and startup_options.source is not None
             and startup_options.destination is not None
         )
+        self._startup_debug = bool(
+            startup_options is not None and getattr(startup_options, "debug", False)
+        )
         self.setWindowTitle("qpy-rsync")
         self.resize(1100, 700)
         self._service = CompareService(self)
@@ -477,11 +480,12 @@ class MainWindow(QMainWindow):
         self._timing_logging = settings.value(
             "logging/timing", False, type=bool
         )
-        self._debug_logging = settings.value(
-            "logging/debug", False, type=bool
+        # One diagnostics knob; --debug only overrides it for this launch.
+        self._debug_for_launch = bool(
+            getattr(self, "_startup_debug", False)
         )
-        set_debug_enabled(self._debug_logging)
-        set_timing_enabled(self._timing_logging)
+        set_debug_enabled(self._timing_logging or self._debug_for_launch)
+        set_timing_enabled(self._timing_logging or self._debug_for_launch)
         self._metadata_two_pass = settings.value(
             "advanced/dest_metadata_two_pass", False, type=bool
         )
@@ -2249,7 +2253,6 @@ class MainWindow(QMainWindow):
             inventory_preload=self._inventory_preload,
             python_view=self._legacy_python,
             timing_logging=self._timing_logging,
-            debug_logging=self._debug_logging,
             size_warning_mb=self._log_size_warning_mb,
             rsync_program=current_rsync_program(),
         )
@@ -2278,9 +2281,7 @@ class MainWindow(QMainWindow):
             self._rsync_output_logging = dialog.rsync_output_logging()
             settings.setValue("logging/rsync_output", self._rsync_output_logging)
             self._timing_logging = dialog.timing_logging()
-            self._debug_logging = dialog.debug_logging()
             settings.setValue("logging/timing", self._timing_logging)
-            settings.setValue("logging/debug", self._debug_logging)
             self._log_size_warning_mb = dialog.size_warning_mb()
             settings.setValue("logging/size_warning_mb", self._log_size_warning_mb)
             try:
@@ -2288,8 +2289,8 @@ class MainWindow(QMainWindow):
                 settings.setValue("advanced/rsync_program", current_rsync_program())
             except ValueError as exc:
                 self._set_status(str(exc), "error")
-            set_debug_enabled(self._debug_logging)
-            set_timing_enabled(self._timing_logging)
+            set_debug_enabled(self._timing_logging or self._debug_for_launch)
+            set_timing_enabled(self._timing_logging or self._debug_for_launch)
             if self._hybrid_view is not None:
                 self._hybrid_view.set_profiling(self._timing_logging)
             self._metadata_two_pass = dialog.metadata_two_pass()
@@ -4689,7 +4690,7 @@ class MainWindow(QMainWindow):
         self.progress_bar.setVisible(True)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        self._set_progress_status("Comparing...")
+        self._set_progress_status("Comparing... building file list")
         self._set_state("Comparing...")
         self._append_log("STATE comparing")
 

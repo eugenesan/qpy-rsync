@@ -131,3 +131,12 @@ def test_rsync_path_startup_option() -> None:
     assert qt_args == ["-style", "Fusion"]
     equals, _ = parse_startup_options(["--rsync-path=/opt/bin/rsync"])
     assert equals.rsync_program == "/opt/bin/rsync"
+
+
+def test_debug_flag_is_one_launch_only() -> None:
+    options, _ = parse_startup_options(
+        ["--dir-pair", "/src/", "/dst/", "--debug"]
+    )
+    assert options.debug is True
+    plain, _ = parse_startup_options(["--dir-pair", "/src/", "/dst/"])
+    assert plain.debug is False

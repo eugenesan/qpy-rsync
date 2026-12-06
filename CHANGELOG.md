@@ -63,6 +63,9 @@
   / `c50603f`, queue item C30).
 - Holding Shift for 400 ms shows the focused row's tooltip; other keys or
   pointer activity cancel it (Qt `25587fa` / `6790365`, queue item C28).
+- Diagnostics use one Advanced checkbox (`logging/timing`) plus a per-launch
+  `--debug` flag. The old `logging/debug` setting is no longer read or
+  written; environment variables remain as aliases (Qt `a71f233`, C5).
 - Context menus follow Qt's key map (P/F/R/O/D/Del/X/C/E/Esc, Enter opens),
   tools can be allowed on directories and get up to nine direct shortcuts with
   an overflow menu, and the diff tool accepts local folders (Qt `524e787` /

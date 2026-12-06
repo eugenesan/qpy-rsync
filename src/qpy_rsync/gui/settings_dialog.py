@@ -64,7 +64,6 @@ class SettingsDialog(QDialog):
         inventory_preload: bool = False,
         python_view: bool = False,
         timing_logging: bool = False,
-        debug_logging: bool = False,
         size_warning_mb: int = 1024,
         rsync_program: str = "rsync",
     ) -> None:
@@ -245,34 +244,22 @@ class SettingsDialog(QDialog):
         )
         advanced_layout.addWidget(self.python_view_checkbox)
         self.timing_logging_checkbox = QCheckBox(
-            "Include timing diagnostics in the session log", advanced
+            "Include diagnostics in the session log", advanced
         )
         self.timing_logging_checkbox.setChecked(bool(timing_logging))
         self.timing_logging_checkbox.setToolTip(
             "Off by default. When enabled, plan, model, sort and native-view "
-            "timings are written to the session log and standard error. Use "
-            "this when reporting a performance problem: reproduce it, then "
-            "attach the session log from "
+            "timings plus rsync/SSH command arguments, exit codes and "
+            "diagnostic samples are written to the session log and standard "
+            "error. Use this when reporting a performance problem or a "
+            "failure that needs command details: reproduce it, then attach "
+            "the session log from "
             "$XDG_CACHE_HOME/qpy-rsync/app-<profile>.log.\n\n"
-            "Volume is low (a few lines per operation), so it is safe to "
-            "leave on. Applies immediately; no restart needed."
+            "Volume is normally low (a few lines per operation), but a large "
+            "tree with this on can add many lines. Applies immediately; no "
+            "restart needed."
         )
         advanced_layout.addWidget(self.timing_logging_checkbox)
-        self.debug_logging_checkbox = QCheckBox(
-            "Include rsync debug diagnostics in the session log", advanced
-        )
-        self.debug_logging_checkbox.setChecked(bool(debug_logging))
-        self.debug_logging_checkbox.setToolTip(
-            "Off by default. When enabled, logs rsync/SSH command arguments, "
-            "process exit codes, compare summaries and samples of stdout and "
-            "stderr. Use for failures that timing data alone cannot explain, "
-            "and attach the session log when reporting a bug. Enabling this "
-            "also turns on timing diagnostics.\n\n"
-            "Warning: much more verbose than timing diagnostics. Large trees "
-            "or progress output can add many lines with file names, so turn "
-            "it off when you are done. Applies immediately."
-        )
-        advanced_layout.addWidget(self.debug_logging_checkbox)
         advanced_layout.addSpacing(24)
         advanced_hint = QLabel(
             "Verification checks are diagnostics, not gates: the "
@@ -366,9 +353,6 @@ class SettingsDialog(QDialog):
 
     def timing_logging(self) -> bool:
         return self.timing_logging_checkbox.isChecked()
-
-    def debug_logging(self) -> bool:
-        return self.debug_logging_checkbox.isChecked()
 
     def detect_inherited_conflicts(self) -> bool:
         return self.inherited_checkbox.isChecked()
@@ -489,7 +473,6 @@ class SettingsDialog(QDialog):
             self.inventory_preload_checkbox.setChecked(False)
             self.python_view_checkbox.setChecked(False)
             self.timing_logging_checkbox.setChecked(False)
-            self.debug_logging_checkbox.setChecked(False)
             self.rsync_program_edit.setText("rsync")
             self.size_warning_spin.setValue(1024)
 

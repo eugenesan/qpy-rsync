@@ -51,18 +51,13 @@ def test_settings_dialog_exposes_timing_checkbox() -> None:
     dialog = SettingsDialog(
         holder, holder=holder, log_panel=QWidget(holder), backup_panel=QWidget(holder),
         timing_logging=True,
-        debug_logging=True,
     )
     assert dialog.timing_logging() is True
-    assert dialog.debug_logging() is True
     timing_tip = dialog.timing_logging_checkbox.toolTip()
-    debug_tip = dialog.debug_logging_checkbox.toolTip()
     assert "performance" in timing_tip and "session log" in timing_tip
-    assert "Warning" in debug_tip and "verbose" in debug_tip
+    assert "command arguments" in timing_tip
     dialog.timing_logging_checkbox.setChecked(False)
-    dialog.debug_logging_checkbox.setChecked(False)
     assert dialog.timing_logging() is False
-    assert dialog.debug_logging() is False
     dialog.close()
     application.processEvents()
 
@@ -74,14 +69,12 @@ def test_timing_setting_is_loaded_and_applied() -> None:
     settings = app_settings()
     settings.clear()
     settings.setValue("logging/timing", True)
-    settings.setValue("logging/debug", True)
     settings.sync()
     try:
         window = MainWindow()
         assert window._timing_logging is True
-        assert window._debug_logging is True
         assert diagnostics.timing_enabled()
-        assert diagnostics.enabled()
+        assert diagnostics.enabled()  # one knob enables all diagnostics
     finally:
         diagnostics.set_timing_enabled(False)
         diagnostics.set_debug_enabled(False)
