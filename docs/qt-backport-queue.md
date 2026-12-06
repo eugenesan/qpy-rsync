@@ -11,40 +11,40 @@ the qpy commit that closed them.
 
 Baseline for this list:
 - qt-rsync `master` at `a2ddbc3` (release `0.4.1` plus the directory-tooltip fix)
-- qpy-rsync `main` at `85a1ac3` (release `0.4.1`; documentation-only since `a77134f`)
+- qpy-rsync `main` at `3b6b752` (plus this documentation commit) (release `0.4.1` plus the backports below)
 
 ## Queue
 
 | ID | Priority | Status | Item | Qt source | qpy gap |
 |---|---|---|---|---|---|
-| C8 | High | Open | Remote runs must not require askpass/display | `backend/Command.cpp` `askpassEnvironment` | `backend/ssh_askpass.py` raises when no helper/display and forces `SSH_ASKPASS_REQUIRE=force` |
-| C1 | High | Open | Journal rsync's final `total size is … speedup is …` line | `core/Parser.cpp` `kSummaryPrefixes` | `backend/sync_progress.py` `_SUMMARY_PREFIXES` lacks the lowercase prefix |
-| C14 | Medium | Verified no gap | Raw rsync log independent of session journal | `ui/MainWindow.cpp` `refreshDiagnosticsSettings` | queue claim was outdated: Qt also gates raw logging on `logging/enabled` |
-| C4 | Medium | Open | Exit "Save profile" prompt: Cancel and no double confirmation | `ui/MainWindow.cpp` `askSaveProfile` | `gui/main_window.py` exit prompt has only Save / Save As / Don't Save |
-| C3 | Medium | Open | Configurable journal-size warning (default 1024 MB) | `ui/SettingsDialog.cpp` `logging/size_warning_mb` | `gui/main_window.py` `_check_log_size` hardcodes 1 GB |
-| C6 | Medium | Open | "Comparing… building file list" + first-read/first-record diagnostics | `ui/MainWindow.cpp` `countCompareRecords`, `readStdout` | `gui/main_window.py` shows a plain "Comparing..." and has no one-time timing lines |
-| C5 | Medium | Open | One diagnostics knob plus `--debug`, retire `logging/debug` and env gates | `app/StartupOptions.cpp`, `ui/SettingsDialog.cpp` | two settings plus `QPY_RSYNC_DEBUG/TIMING/PROFILE/PERF_LOG` gates |
-| C7 | Medium | Open | `--rsync-path` + `advanced/rsync_program` (local rsync executable) | `core/Command.cpp` `resolveRsyncProgram` | `backend/rsync_command.py` hardcodes `rsync`; no CLI or setting |
-| C11 | Low-Med | Open | Journal a diagnostic for unsupported profile schema / unparseable JSON | `core/Storage.cpp` `profileFromJson` diagnostic | `storage/profile_store.py` defaults silently; only a modal on parse failure |
-| C2 | Low | Open | `FileLock` destructor releases the lock on abnormal teardown | `core/Storage.h` `~FileLock` | `storage/instance_lock.py` has `release()` but no `__del__` |
+| C8 | High | Done (c4a58c3) | Remote runs must not require askpass/display | `backend/Command.cpp` `askpassEnvironment` | `backend/ssh_askpass.py` raises when no helper/display and forces `SSH_ASKPASS_REQUIRE=force` |
+| C1 | High | Done (061ba3c) | Journal rsync's final `total size is … speedup is …` line | `core/Parser.cpp` `kSummaryPrefixes` | `backend/sync_progress.py` `_SUMMARY_PREFIXES` lacks the lowercase prefix |
+| C14 | Medium | Done (fba1690) | Raw rsync log independent of session journal | `ui/MainWindow.cpp` `refreshDiagnosticsSettings` | queue claim was outdated: Qt also gates raw logging on `logging/enabled` |
+| C4 | Medium | Done (09aad27) | Exit "Save profile" prompt: Cancel and no double confirmation | `ui/MainWindow.cpp` `askSaveProfile` | `gui/main_window.py` exit prompt has only Save / Save As / Don't Save |
+| C3 | Medium | Done (5d3ac86) | Configurable journal-size warning (default 1024 MB) | `ui/SettingsDialog.cpp` `logging/size_warning_mb` | `gui/main_window.py` `_check_log_size` hardcodes 1 GB |
+| C6 | Medium | Done (b6b8ab3) | "Comparing… building file list" + first-read/first-record diagnostics | `ui/MainWindow.cpp` `countCompareRecords`, `readStdout` | `gui/main_window.py` shows a plain "Comparing..." and has no one-time timing lines |
+| C5 | Medium | Done (b1faffc) | One diagnostics knob plus `--debug`, retire `logging/debug` and env gates | `app/StartupOptions.cpp`, `ui/SettingsDialog.cpp` | two settings plus `QPY_RSYNC_DEBUG/TIMING/PROFILE/PERF_LOG` gates |
+| C7 | Medium | Done (ac20b05) | `--rsync-path` + `advanced/rsync_program` (local rsync executable) | `core/Command.cpp` `resolveRsyncProgram` | `backend/rsync_command.py` hardcodes `rsync`; no CLI or setting |
+| C11 | Low-Med | Done (b90997e) | Journal a diagnostic for unsupported profile schema / unparseable JSON | `core/Storage.cpp` `profileFromJson` diagnostic | `storage/profile_store.py` defaults silently; only a modal on parse failure |
+| C2 | Low | Done (4daf387) | `FileLock` destructor releases the lock on abnormal teardown | `core/Storage.h` `~FileLock` | `storage/instance_lock.py` has `release()` but no `__del__` |
 | C9 | Low-Med | Open | Log naming `<profile>-journal.log` / `<profile>-rsync.log`; drop `logging/file` and `--log-file` | `core/Paths.cpp`, `ui/SettingsDialog.cpp`, `app/StartupOptions.cpp` | `app-*.log` / `rsync-*.log`, editable log path and `--log-file` remain |
 | C10 | Low | Open | One `<temp>/qt-rsync.<PID>/` root for rules, spools, diff staging and reports | `core/Paths.cpp`, `ui/MainWindow.cpp` | random-suffix `tempfile` files, no PID root, no mismatch report files |
-| C15 | Medium | Open | Toolbar: Profiles left of Filters, Edit Profile button, Log left of Settings, backup actions in Profiles menu | `ui/MainWindow.cpp` `4d6439a` | `gui/main_window.py` keeps Filters → Profiles, has no Edit button, standalone Backup button |
-| C16 | Low-Med | Open | Journal header `Journal of profile: <name> [modified]` with file-path tooltip; profile-aware Edit tooltip | `ui/MainWindow.cpp` `b60ffbe`, `2a6b805` | no journal header; profile marker only on Profiles button |
-| C17 | Medium | Open | Unchanged matching: symlink `link -> target` normalization, skip metadata-only changes when pruning ancestors, expand folds when Show Unchanged turns on | `core/Parser.cpp`, `ui/MainWindow.cpp` `df3675b`, `bdbd998` | `backend/inventory.py` keys by decorated path and prunes from all changes; folds retained |
-| C18 | Low | Open | `--debug` diagnostics for unchanged filter (prune counts/paths) and loaded-vs-visible NoChange rows | `ui/MainWindow.cpp` `bdbd998`, `747843e` | no equivalent debug lines |
-| C19 | Medium | Open (candidate) | `--dir-pair` isolated temp profile based on default settings | `ui/MainWindow.cpp` `df3675b` | `gui/main_window.py` rebaselines the restored recent profile |
-| C20 | Low | Open | Discard temp profile on profile switch, but only after the new profile is locked | `ui/MainWindow.cpp` `bdbd998`, `7733855` | temp JSON/lock/logs linger after switching |
-| C21 | High | Open | Collapse excluded-directory decision rules to one wildcard per top-level folder | `core/Plan.cpp` `decisionFilterLines` | `backend/decision_filters.py` still writes `P`/`-` per excluded descendant; a large excluded folder creates a huge rule list |
+| C15 | Medium | Done (abfb8a4) | Toolbar: Profiles left of Filters, Edit Profile button, Log left of Settings, backup actions in Profiles menu | `ui/MainWindow.cpp` `4d6439a` | `gui/main_window.py` keeps Filters → Profiles, has no Edit button, standalone Backup button |
+| C16 | Low-Med | Done (4ecccd2) | Journal header `Journal of profile: <name> [modified]` with file-path tooltip; profile-aware Edit tooltip | `ui/MainWindow.cpp` `b60ffbe`, `2a6b805` | no journal header; profile marker only on Profiles button |
+| C17 | Medium | Done (ebd69c3) | Unchanged matching: symlink `link -> target` normalization, skip metadata-only changes when pruning ancestors, expand folds when Show Unchanged turns on | `core/Parser.cpp`, `ui/MainWindow.cpp` `df3675b`, `bdbd998` | `backend/inventory.py` keys by decorated path and prunes from all changes; folds retained |
+| C18 | Low | Done (b657c52) | `--debug` diagnostics for unchanged filter (prune counts/paths) and loaded-vs-visible NoChange rows | `ui/MainWindow.cpp` `bdbd998`, `747843e` | no equivalent debug lines |
+| C19 | Medium | Done (8122b33) | `--dir-pair` isolated temp profile based on default settings | `ui/MainWindow.cpp` `df3675b` | `gui/main_window.py` rebaselines the restored recent profile |
+| C20 | Low | Done (4481989) | Discard temp profile on profile switch, but only after the new profile is locked | `ui/MainWindow.cpp` `bdbd998`, `7733855` | temp JSON/lock/logs linger after switching |
+| C21 | High | Done (317afbc) | Collapse excluded-directory decision rules to one wildcard per top-level folder | `core/Plan.cpp` `decisionFilterLines` | `backend/decision_filters.py` still writes `P`/`-` per excluded descendant; a large excluded folder creates a huge rule list |
 | C22 | Medium | Open (optional patched rsync) | Per-profile `--fuzzy-tree` / Both, capability probe, startup version/capability journal, tree-basis advisory aggregate and blocks stat | `core/Command.cpp`, `core/RsyncCapabilities.cpp`, `core/Parser.cpp`, `ui/ProfileEditorDialog.cpp` | profile has only a `fuzzy` boolean; `qpy_rsync` passes only `--fuzzy`, has no probe/fallback or tree-basis parsing |
-| C23 | Medium | Open | External-tool journal capture and terminal-window launch | `core/ExternalTools.*`, `ui/MainWindow.cpp` `launchTool` | `services/external_tools.py` stores only name/command/options/enabled and launches detached; no output capture or terminal |
-| C24 | Medium | Open | Settings **Defaults** resets only the current tab; completion sounds off by default | `ui/SettingsDialog.cpp` `resetGeneral`/`resetLogging`/...; `sound/enabled` | `_reset_defaults()` resets all settings and turns sound on; `sound/enabled` defaults to true |
-| C25 | Low-Med | Open | Journal operation navigation buttons, yellow command starts, seconds-only faded timestamps | `ui/MainWindow.cpp` journal header/`appendJournalLine` | no journal header buttons; timestamp/severity styling differs |
-| C26 | Low | Open | **Open File in a Directory** through the freedesktop FileManager1 D-Bus service | `ui/MainWindow.cpp` reveal helper | qpy opens the containing directory directly; no reveal-file call |
-| C27 | Low | Open | Context menu/diff-tool parity: Enter/Alt+Enter menu, P/F/R/O/D/Del/X/C/E keys, directory flags, fixed diff row that can diff folders | `ui/ComparisonView.cpp`, `ui/SettingsDialog.cpp` | qpy has its own context menu and separate diff command, not the fixed Tools row/directory semantics |
-| C28 | Low | Open | Hold Shift for 400 ms to show the focused row’s tooltip | `ui/ComparisonView.cpp` event filter/timers | no keyboard-held tooltip equivalent |
-| C29 | Low | Open | Review-dialog dry-run instead of synchronizing, per-run raw-log review, and a fresh journal header after Clear Log | `ui/SyncDialog.cpp`, `ui/MainWindow.cpp` | no review dry-run/per-run log option; clear log does not write a fresh header |
-| C30 | Low | Open (verify) | Tab/Shift+Tab pane cycling and search-origin focus restore | `ui/ComparisonView.cpp`, `ui/MainWindow.cpp` | qpy has search shortcuts and native focus preservation; verify before porting the Tab cycle |
+| C23 | Medium | Done (64e2c22) | External-tool journal capture and terminal-window launch | `core/ExternalTools.*`, `ui/MainWindow.cpp` `launchTool` | `services/external_tools.py` stores only name/command/options/enabled and launches detached; no output capture or terminal |
+| C24 | Medium | Done (46e7c9f) | Settings **Defaults** resets only the current tab; completion sounds off by default | `ui/SettingsDialog.cpp` `resetGeneral`/`resetLogging`/...; `sound/enabled` | `_reset_defaults()` resets all settings and turns sound on; `sound/enabled` defaults to true |
+| C25 | Low-Med | Done (72402b8) | Journal operation navigation buttons, yellow command starts, seconds-only faded timestamps | `ui/MainWindow.cpp` journal header/`appendJournalLine` | no journal header buttons; timestamp/severity styling differs |
+| C26 | Low | Done (67c0dcc) | **Open File in a Directory** through the freedesktop FileManager1 D-Bus service | `ui/MainWindow.cpp` reveal helper | qpy opens the containing directory directly; no reveal-file call |
+| C27 | Low | Done (9ee30c2) | Context menu/diff-tool parity: Enter/Alt+Enter menu, P/F/R/O/D/Del/X/C/E keys, directory flags, fixed diff row that can diff folders | `ui/ComparisonView.cpp`, `ui/SettingsDialog.cpp` | qpy has its own context menu and separate diff command, not the fixed Tools row/directory semantics |
+| C28 | Low | Done (95948db) | Hold Shift for 400 ms to show the focused row’s tooltip | `ui/ComparisonView.cpp` event filter/timers | no keyboard-held tooltip equivalent |
+| C29 | Low | Done (085f6d5) | Review-dialog dry-run instead of synchronizing, per-run raw-log review, and a fresh journal header after Clear Log | `ui/SyncDialog.cpp`, `ui/MainWindow.cpp` | no review dry-run/per-run log option; clear log does not write a fresh header |
+| C30 | Low | Done (fba47f2) | Tab/Shift+Tab pane cycling and search-origin focus restore | `ui/ComparisonView.cpp`, `ui/MainWindow.cpp` | qpy has search shortcuts and native focus preservation; verify before porting the Tab cycle |
 
 Items C12/C13 below are recorded as intentional divergences, not open work.
 
@@ -454,10 +454,14 @@ qpy:
 - **Overview Visual/Sync modes.** Qt-only. Large scope.
 - **Qt 6.4 minimum.** Not applicable to PySide6.
 
-## Suggested order
+## Status
 
-1. C21, C8, C1, C14 — large-run hang and functional blockers/tiny wins.
-2. C4, C22, C23, C24, C3, C6, C5, C7, C11.
-3. C25, C26, C27, C28, C29, C2, C9, C10, C20 — UI parity/hygiene.
-4. C15, C16, C30 — verify before porting; lower value.
-5. C12/C13-style features — only on explicit request.
+All queue items except the optional patched-rsync feature (C22) and the two
+low-value hygiene items (C9, C10) were backported in one batch on 2026-12-06;
+each row above names the commit that closed it. C14 was an outdated claim,
+corrected above. The full suite passes in both view modes: 570 tests with
+native-hybrid views and 570 with the legacy Python views.
+
+Remaining open work (only on explicit request): C9 log naming/CLI removal,
+C10 PID temp root, C22 patched-rsync `--fuzzy-tree` support, and the
+intentional divergences C12/C13.

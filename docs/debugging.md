@@ -1,9 +1,11 @@
 # Debugging
 
-Enable console diagnostics when launching the GUI:
+Enable diagnostics for one launch with the CLI flag, or persistently with
+the single Advanced checkbox:
 
 ```bash
-QPY_RSYNC_DEBUG=1 qpy-rsync 2>&1 | tee qpy-rsync-debug.log
+qpy-rsync --debug 2>&1 | tee qpy-rsync-debug.log
+QPY_RSYNC_DEBUG=1 qpy-rsync 2>&1 | tee qpy-rsync-debug.log  # compatibility alias
 ```
 
 The report includes:
@@ -15,10 +17,11 @@ The report includes:
 
 The output may contain local paths and remote host names. Review it before sharing. It does not intentionally print passwords or private keys.
 
-For interactive UI timings, enable **Settings > Advanced > Include timing
-diagnostics in the session log** (the debug option implies it). No restart or
-environment variable is needed: the setting is applied at startup and as soon
-as the Settings dialog is accepted. Python and native phase lines are written
+For interactive UI timings and command details, enable **Settings > Advanced >
+Include diagnostics in the session log** (`logging/timing`), or pass `--debug`
+for one launch without saving the setting. No restart or environment variable
+is needed: the setting is applied at startup and as soon as the Settings dialog
+is accepted. The old `logging/debug` key is no longer read or written. Python and native phase lines are written
 to the main session log alongside the journal entries, with an ISO timestamp,
 a phase name and elapsed milliseconds, for example:
 
