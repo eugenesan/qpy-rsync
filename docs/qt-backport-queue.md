@@ -10,8 +10,8 @@ a decision is made not to port it. Keep IDs stable; mark completed items with
 the qpy commit that closed them.
 
 Baseline for this list:
-- qt-rsync `master` at `ab68abb` (release `0.3.2`)
-- qpy-rsync `main` at `717ed3f` (release `0.4.1`; documentation-only since `a77134f`)
+- qt-rsync `master` at `a2ddbc3` (release `0.4.1` plus the directory-tooltip fix)
+- qpy-rsync `main` at `85a1ac3` (release `0.4.1`; documentation-only since `a77134f`)
 
 ## Queue
 
@@ -35,6 +35,16 @@ Baseline for this list:
 | C18 | Low | Open | `--debug` diagnostics for unchanged filter (prune counts/paths) and loaded-vs-visible NoChange rows | `ui/MainWindow.cpp` `bdbd998`, `747843e` | no equivalent debug lines |
 | C19 | Medium | Open (candidate) | `--dir-pair` isolated temp profile based on default settings | `ui/MainWindow.cpp` `df3675b` | `gui/main_window.py` rebaselines the restored recent profile |
 | C20 | Low | Open | Discard temp profile on profile switch, but only after the new profile is locked | `ui/MainWindow.cpp` `bdbd998`, `7733855` | temp JSON/lock/logs linger after switching |
+| C21 | High | Open | Collapse excluded-directory decision rules to one wildcard per top-level folder | `core/Plan.cpp` `decisionFilterLines` | `backend/decision_filters.py` still writes `P`/`-` per excluded descendant; a large excluded folder creates a huge rule list |
+| C22 | Medium | Open (optional patched rsync) | Per-profile `--fuzzy-tree` / Both, capability probe, startup version/capability journal, tree-basis advisory aggregate and blocks stat | `core/Command.cpp`, `core/RsyncCapabilities.cpp`, `core/Parser.cpp`, `ui/ProfileEditorDialog.cpp` | profile has only a `fuzzy` boolean; `qpy_rsync` passes only `--fuzzy`, has no probe/fallback or tree-basis parsing |
+| C23 | Medium | Open | External-tool journal capture and terminal-window launch | `core/ExternalTools.*`, `ui/MainWindow.cpp` `launchTool` | `services/external_tools.py` stores only name/command/options/enabled and launches detached; no output capture or terminal |
+| C24 | Medium | Open | Settings **Defaults** resets only the current tab; completion sounds off by default | `ui/SettingsDialog.cpp` `resetGeneral`/`resetLogging`/...; `sound/enabled` | `_reset_defaults()` resets all settings and turns sound on; `sound/enabled` defaults to true |
+| C25 | Low-Med | Open | Journal operation navigation buttons, yellow command starts, seconds-only faded timestamps | `ui/MainWindow.cpp` journal header/`appendJournalLine` | no journal header buttons; timestamp/severity styling differs |
+| C26 | Low | Open | **Open File in a Directory** through the freedesktop FileManager1 D-Bus service | `ui/MainWindow.cpp` reveal helper | qpy opens the containing directory directly; no reveal-file call |
+| C27 | Low | Open | Context menu/diff-tool parity: Enter/Alt+Enter menu, P/F/R/O/D/Del/X/C/E keys, directory flags, fixed diff row that can diff folders | `ui/ComparisonView.cpp`, `ui/SettingsDialog.cpp` | qpy has its own context menu and separate diff command, not the fixed Tools row/directory semantics |
+| C28 | Low | Open | Hold Shift for 400 ms to show the focused row’s tooltip | `ui/ComparisonView.cpp` event filter/timers | no keyboard-held tooltip equivalent |
+| C29 | Low | Open | Review-dialog dry-run instead of synchronizing, per-run raw-log review, and a fresh journal header after Clear Log | `ui/SyncDialog.cpp`, `ui/MainWindow.cpp` | no review dry-run/per-run log option; clear log does not write a fresh header |
+| C30 | Low | Open (verify) | Tab/Shift+Tab pane cycling and search-origin focus restore | `ui/ComparisonView.cpp`, `ui/MainWindow.cpp` | qpy has search shortcuts and native focus preservation; verify before porting the Tab cycle |
 
 Items C12/C13 below are recorded as intentional divergences, not open work.
 
@@ -261,11 +271,157 @@ does not destroy the active temp session.
 qpy `_prepare_profile_path()` (`gui/main_window.py:2580-2615`) clears temp
 bookkeeping without deleting the artifacts. Scope: profile-switch helper, test.
 
-### Re-verification notes
+### C21 — Collapse excluded-directory decision rules (High)
+
+Qt (`src/core/Plan.cpp`, `decisionFilterLines`): identifies the top-level
+excluded directories, emits one `P /dir/***` and one `- /dir/***` for each,
+and skips the per-descendant rules. Included overrides underneath still get
+their `+` traversal/include rules first, so rsync’s first-match behaviour is
+unchanged. This removed the huge filter files that made large runs hang.
+Qt commit `7a59c29`; test `excludedDirectoryUsesOneWildcardRule`.
+
+qpy (`backend/decision_filters.py:37-65`): still iterates every excluded plan
+item and appends one `P`/`-` pair per descendant. A big excluded folder can
+produce thousands of rules and the same slow rsync run.
+
+Scope: port the top-level-directory calculation and the skip in the final
+loop; keep the existing include-override logic; add the 200-descendant test
+to `tests/unit/test_decision_filters.py`.
+
+### C22 — Per-profile `--fuzzy-tree` / Both (Medium, optional)
+
+Qt: `SyncProfile.transfer` carries `fuzzy` and `fuzzy_tree`; the profile
+editor offers Off, `--fuzzy`, `--fuzzy-tree`, Both. The sync command adds
+`--fuzzy-tree --info=copy1` only when the local capability probe supports it
+(cached `--help` keyed by path/size/mtime), retries once without the flag
+when a remote push reports `unknown option`, and journals the resolved binary,
+`rsync --version`, capability and tree-basis aggregate. Compare/Verify are
+unchanged. Qt commits `3c7d510`, `6ed1495`, `d711e92`, `fb89145`.
+
+qpy: only a `fuzzy` checkbox and `--fuzzy` in `backend/rsync_command.py`;
+no `fuzzy_tree`, no capability probe or remote fallback, and no parser for
+`found/verified tree basis` advisory lines. This is only useful with the
+patched rsync fork; keep it optional.
+
+Scope: profile field + editor combo, command builder flag, capability helper,
+startup journal lines, advisory parser aggregate, and tests. Reuse Qt’s
+`docs/fuzzy-tree-gui-testing.md`.
+
+### C23 — External-tool journal capture and terminal launch (Medium)
+
+Qt: each `ExternalTool` has `journal` and `terminal` flags (plus table
+columns). Journal mode runs the tool with `QProcess`, merges stdout/stderr,
+prefixes each line with the tool name and journals the exit status. Terminal
+mode launches through `x-terminal-emulator`, Konsole, xfce4-terminal,
+gnome-terminal, xterm, kitty or Alacritty. Terminal disables output capture.
+Qt commit `7a59c29`; test `externalToolRunsInTerminal`.
+
+qpy: `services/external_tools.py` stores only `name`, `command`, `options`
+and `enabled`; the GUI starts commands detached with no captured output and
+no terminal wrapper.
+
+Scope: fields and persistence, tools editor/table, main-window launcher;
+reuse qpy’s journal append API for captured lines; tests for journal output
+and a fake terminal.
+
+### C24 — Settings Defaults per tab, sounds off by default (Medium/Low)
+
+Qt: Settings → Defaults resets only the active tab (General, Logging, Tools
+or Advanced); other tabs keep their edits. The General reset clears **Play a
+sound**. Completion/warning sounds default to off in the setting, settings
+reads and the app; an explicit `sound/enabled=true` keeps them on.
+Qt commit `fdf61e8` (folded into 0.4.1).
+
+qpy: one `_reset_defaults()` asks “Reset all settings…?” and only resets the
+sound checkbox (to true) and action colours; `sound/enabled` defaults to
+true.
+
+Scope: per-tab reset methods in `gui/settings_dialog.py`, change the default
+to false in the three settings reads and the dialog, add one default/reset
+test. This is independent of C3/C5.
+
+### C25 — Journal navigation and operation styling (Low-Med)
+
+Qt: journal header buttons jump to beginning, previous operation, next
+operation and end; operations are `$ ` commands. Command starts are yellow,
+timestamps are rounded to seconds and faded, and forward/backward jumps put
+the operation’s first visual line at the top (wrapped commands included).
+Qt commits `ce72c85`, `4327afa`, `7ea0b9a`, `99f1968` (folded into 0.4.1).
+
+qpy: no journal header buttons; command/timestamp styling is different and
+there is no operation navigation.
+
+Scope: header widget + block search, scrollbar positioning via visual line
+numbers, journal format changes, and tests. Port only if qpy’s journal pane is
+still the primary log surface.
+
+### C26 — Reveal a compared file through FileManager1 (Low)
+
+Qt: **Open File in a Directory** uses
+`org.freedesktop.FileManager1.ShowItems` over QtDBus and falls back to
+opening the parent directory. qpy currently opens the containing directory.
+
+Scope: small D-Bus helper with the same fallback; one UI test is optional.
+
+### C27 — Context menu and diff-tool parity (Low)
+
+Qt: the compare-pane menu opens with Enter/Alt+Enter and supports
+P/F/R/O/D/Del/X/C/E/Esc; tools have **Allowed on directories**, up to nine
+direct shortcuts and an overflow submenu. The diff tool is the fixed first
+row of the Tools table, can be disabled/renamed/configured and can diff
+folders. Qt commit `524e787`, `d63f0eb`, `5e786c6`.
+
+qpy: has a context menu and a separate diff command, but not the same key
+map, directory flags or fixed Tools row. Port only if UI parity is wanted;
+this is larger than the other low items.
+
+### C28 — Held-Shift focused tooltip (Low)
+
+Qt: holding Shift for 400 ms shows the focused row’s tooltip; any other key
+or pointer event cancels the pending wait, and it closes on key release after
+10 s. Qt commit `25587fa`, `6790365`.
+
+qpy: no keyboard-held tooltip. Scope: event filter plus two timers, or skip
+as a Qt-only convenience.
+
+### C29 — Review dry run, per-run log review, Clear Log header (Low)
+
+Qt: the review dialog can run the synchronization command with `--dry-run`
+and stop; **Review the rsync log afterwards** temporarily enables raw logging
+for that run; Clear Log writes a fresh journal header with profile, program,
+version and capability. Dry run is inserted after the `setsid --wait` wrapper.
+Qt commit `5ed0707`/`7a59c29` (0.4.x; remote placement fix included).
+
+qpy: no review-dialog dry-run or per-run raw-log option; Clear Log truncates
+without a fresh header. Scope depends on whether qpy keeps its verification
+model (see intentional divergences).
+
+### C30 — Tab pane cycling and search-origin focus (Low, verify)
+
+Qt: Tab/Shift+Tab cycle Source → Decisions → Destination; Ctrl+G/Ctrl+Shift+G
+jump to a match and hand focus to the pane where the search began; Esc in the
+search field restores that pane and row. Qt commit `524e787`, `c50603f`.
+
+qpy already has the search shortcuts and native focus preservation; verify
+whether Tab cycling and the Esc origin restore are missing before adding
+code. Add one offscreen test if ported.
+
+## Re-verification notes
 
 C1 (`total size is ` prefix), C2 (`FileLock.__del__`), C3
 (`logging/size_warning_mb`) and C4 (exit prompt Cancel) were re-checked at Qt
-`ab68abb` / qpy `717ed3f`: all remain open and unchanged.
+`a2ddbc3` / qpy `85a1ac3`: all remain open and unchanged.
+
+The following Qt changes were checked for gaps and are already present in
+qpy:
+- **Profile switch save prompt** — qpy’s `_confirm_discard_profile()` already
+  offers Save / Save As / Ignore / Cancel before Load, recent-profile and
+  Reset; C4 covers only the separate exit prompt.
+- **Directory metadata tooltips** — qpy’s `_tooltip_for()` takes a directory’s
+  `own_change` and destination metadata, so the Qt `a2ddbc3` fix has no qpy
+  gap.
+- **Fuzzy delete-after rule** — qpy already forces `DeleteTiming.AFTER` when
+  `transfer.fuzzy` is set; only the new `--fuzzy-tree` feature (C22) is a gap.
 
 ## Verified not a gap
 
@@ -295,8 +451,8 @@ C1 (`total size is ` prefix), C2 (`FileLock.__del__`), C3
 
 ## Suggested order
 
-1. C8, C1, C14 — functional blockers / tiny wins.
-2. C4, C3, C6, C5, C7, C11.
-3. C2, C9, C10, C20 — hygiene, bundle with a release note about log renames.
-4. C15, C16 — UI parity, only if desired.
+1. C21, C8, C1, C14 — large-run hang and functional blockers/tiny wins.
+2. C4, C22, C23, C24, C3, C6, C5, C7, C11.
+3. C25, C26, C27, C28, C29, C2, C9, C10, C20 — UI parity/hygiene.
+4. C15, C16, C30 — verify before porting; lower value.
 5. C12/C13-style features — only on explicit request.
