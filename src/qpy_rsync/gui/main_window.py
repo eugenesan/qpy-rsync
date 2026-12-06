@@ -2768,14 +2768,21 @@ class MainWindow(QMainWindow):
             return bool(self._save_profile())
         return clicked is discard
 
+    def _journal_profile_diagnostic(self, diagnostic: list[str]) -> None:
+        for message in diagnostic:
+            self._append_log(message)
+
     def _open_recent_profile(self, path: Path) -> None:
         if not self._confirm_discard_profile():
             return
+        diagnostic: list[str] = []
         try:
-            profile = load_profile(path)
+            profile = load_profile(path, diagnostic)
         except (OSError, ValueError, KeyError, TypeError) as exc:
+            self._journal_profile_diagnostic(diagnostic)
             QMessageBox.warning(self, "Load profile", str(exc))
             return
+        self._journal_profile_diagnostic(diagnostic)
         if self._use_profile_path(profile, Path(path)):
             self._apply_profile(profile)
             self._baseline_profile = self._profile()
@@ -2896,7 +2903,13 @@ class MainWindow(QMainWindow):
         )
         if not path:
             return
-        profile = load_profile(Path(path))
+        diagnostic: list[str] = []
+        try:
+            profile = load_profile(Path(path), diagnostic)
+        except (OSError, ValueError, KeyError, TypeError):
+            self._journal_profile_diagnostic(diagnostic)
+            raise
+        self._journal_profile_diagnostic(diagnostic)
         self._apply_profile(profile)
         self._remember_profile_path(Path(path))
         self._save_recent_profile()
@@ -6021,20 +6034,25 @@ class MainWindow(QMainWindow):
         if current:
             path = Path(current).expanduser()
             if path.is_file():
+                diagnostic: list[str] = []
                 try:
-                    profile = load_profile(path)
+                    profile = load_profile(path, diagnostic)
                 except (OSError, ValueError, KeyError, TypeError):
-                    pass
+                    self._journal_profile_diagnostic(diagnostic)
                 else:
+                    self._journal_profile_diagnostic(diagnostic)
                     if self._use_profile_path(profile, path, startup=True):
                         self._apply_profile(profile)
                         return True
         legacy = self._legacy_recent_profile_path()
         if legacy.is_file():
+            diagnostic: list[str] = []
             try:
-                profile = load_profile(legacy)
+                profile = load_profile(legacy, diagnostic)
             except (OSError, ValueError, KeyError, TypeError):
+                self._journal_profile_diagnostic(diagnostic)
                 return False
+            self._journal_profile_diagnostic(diagnostic)
             target = profiles_directory() / "recent.json"
             try:
                 save_profile(target, profile)

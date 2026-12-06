@@ -3134,3 +3134,28 @@ def test_undo_button_follows_decision_history() -> None:
     assert not button.isEnabled()
     assert not window.comparison.model.decisions.has_explicit()
     window.close()
+
+
+def test_profile_load_diagnostic_is_journalled(tmp_path, monkeypatch) -> None:
+    import json
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    path = tmp_path / "old.json"
+    path.write_text(
+        json.dumps({
+            "name": "old",
+            "source": {"kind": "local", "path": "/src/"},
+            "destination": {"kind": "local", "path": "/dst/"},
+            "schema_version": 1,
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(window, "_use_profile_path", lambda *_args: True)
+    window._open_recent_profile(path)
+    assert "schema version 1" in window.log.toPlainText()
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()

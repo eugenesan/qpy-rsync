@@ -2,7 +2,7 @@ from pathlib import Path
 
 from qpy_rsync.core.enums import EndpointKind
 from qpy_rsync.core.models import Endpoint, SyncProfile
-from qpy_rsync.storage.profile_store import load_profile, save_profile
+from qpy_rsync.storage.profile_store import load_profile, profile_from_json, save_profile
 
 
 def test_profile_round_trip(tmp_path: Path) -> None:
@@ -65,3 +65,35 @@ def test_legacy_enabled_mode_keeps_configured_directory(tmp_path: Path) -> None:
     assert loaded.backup.enabled
     assert loaded.backup.directory == "/recovery"
     assert loaded.backup.protect_nested
+
+
+def test_schema_diagnostic_is_returned_without_converting(tmp_path: Path) -> None:
+    import json
+
+    payload = {
+        "name": "old", "source": {"kind": "local", "path": "/a"},
+        "destination": {"kind": "local", "path": "/b"},
+        "schema_version": 1,
+    }
+    diagnostic: list[str] = []
+    profile = profile_from_json(json.dumps(payload), diagnostic)
+    assert profile.schema_version == 1
+    assert any("schema version 1" in message for message in diagnostic)
+
+    diagnostic.clear()
+    profile_from_json(json.dumps({**payload, "schema_version": 3}), diagnostic)
+    assert diagnostic == []
+
+
+def test_parse_diagnostic_is_returned(tmp_path: Path) -> None:
+    import pytest
+
+    path = tmp_path / "broken.json"
+    path.write_text("{not json", encoding="utf-8")
+    diagnostic: list[str] = []
+    with pytest.raises(ValueError):
+        load_profile(path, diagnostic)
+    assert diagnostic == [
+        "Could not parse the profile; using current defaults. "
+        "Use Save As to write a valid profile."
+    ]

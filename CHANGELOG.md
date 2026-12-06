@@ -23,6 +23,9 @@
   (Qt `a02eef3`, queue item C7).
 - Profile locks are also released by `FileLock.__del__`, so abnormal teardown
   cannot leave a stale lock file (Qt `c637581`, queue item C2).
+- Loading a profile with an unsupported schema version or unparseable JSON now
+  journals a one-line diagnostic. Profiles are still not converted or re-saved
+  implicitly (Qt `b9ceaaf`, queue item C11).
 
 ## 0.4.1 — 2026-11-27
 

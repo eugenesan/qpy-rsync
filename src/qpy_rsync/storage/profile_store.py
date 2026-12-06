@@ -55,15 +55,43 @@ def save_profile(path: Path, profile: SyncProfile) -> None:
         raise
 
 
-def profile_from_json(payload: str) -> SyncProfile:
-    return _profile_from_dict(json.loads(payload))
+_PARSE_DIAGNOSTIC = (
+    "Could not parse the profile; using current defaults. "
+    "Use Save As to write a valid profile."
+)
 
 
-def load_profile(path: Path) -> SyncProfile:
-    return profile_from_json(path.read_text(encoding="utf-8"))
+def profile_from_json(payload: str, diagnostic: list[str] | None = None) -> SyncProfile:
+    try:
+        data = json.loads(payload)
+    except (ValueError, TypeError):
+        if diagnostic is not None:
+            diagnostic.append(_PARSE_DIAGNOSTIC)
+        raise
+    if not isinstance(data, dict):
+        if diagnostic is not None:
+            diagnostic.append(_PARSE_DIAGNOSTIC)
+        raise ValueError("Profile JSON must be an object")
+    return _profile_from_dict(data, diagnostic)
 
 
-def _profile_from_dict(raw: dict[str, Any]) -> SyncProfile:
+def load_profile(path: Path, diagnostic: list[str] | None = None) -> SyncProfile:
+    try:
+        payload = path.read_text(encoding="utf-8")
+    except OSError:
+        if diagnostic is not None:
+            diagnostic.append(_PARSE_DIAGNOSTIC)
+        raise
+    return profile_from_json(payload, diagnostic)
+
+
+def _profile_from_dict(raw: dict[str, Any], diagnostic: list[str] | None = None) -> SyncProfile:
+    version = raw.get("schema_version", 1)
+    if version != 3 and diagnostic is not None:
+        diagnostic.append(
+            f"Profile uses schema version {version}; unsupported fields were "
+            "ignored. Use Save or Save As to write the current format."
+        )
     source = Endpoint(kind=EndpointKind(raw["source"]["kind"]), path=raw["source"]["path"], host=raw["source"].get("host"), user=raw["source"].get("user"))
     destination = Endpoint(kind=EndpointKind(raw["destination"]["kind"]), path=raw["destination"]["path"], host=raw["destination"].get("host"), user=raw["destination"].get("user"))
     preservation = PreservationOptions(**raw.get("preservation", {}))
@@ -92,4 +120,4 @@ def _profile_from_dict(raw: dict[str, Any]) -> SyncProfile:
     filter_lines = raw.get("filter_lines", [])
     filter_text = "\n".join(str(line) for line in filter_lines) if filter_lines else ""
     filters = filter_text_to_rules(filter_text)
-    return SyncProfile(name=raw["name"], description=raw.get("description", ""), source=source, destination=destination, profile_id=raw.get("profile_id", ""), schema_version=raw.get("schema_version", 1), conflict_policy=ConflictPolicy(raw.get("conflict_policy", "override")), preservation=preservation, transfer=transfer, backup=backup, filters=filters, filter_text=filter_text, inventory_after_compare=bool(raw.get("inventory_after_compare", False)))
+    return SyncProfile(name=raw["name"], description=raw.get("description", ""), source=source, destination=destination, profile_id=raw.get("profile_id", ""), schema_version=version, conflict_policy=ConflictPolicy(raw.get("conflict_policy", "override")), preservation=preservation, transfer=transfer, backup=backup, filters=filters, filter_text=filter_text, inventory_after_compare=bool(raw.get("inventory_after_compare", False)))
