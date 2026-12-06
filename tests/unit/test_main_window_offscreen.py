@@ -3403,3 +3403,33 @@ def test_toolbar_order_and_profile_backup_entries() -> None:
     assert labels.index("Open backup location") < labels.index("Configure backup dir")
     window.close()
     application.processEvents()
+
+
+def test_journal_header_names_the_profile_and_shows_file_paths(
+    tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtWidgets import QLabel
+    from qpy_rsync.storage.profile_store import save_profile
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    header = window.findChild(QLabel, "journal-header")
+    assert header is not None
+    assert header.text() == "Journal of profile: none"
+    assert "Journal file:" in header.toolTip()
+
+    path = tmp_path / "chosen.json"
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    save_profile(path, window._profile())
+    window._remember_profile_path(path)
+    window._refresh_profile_marker()
+    assert header.text().startswith("Journal of profile: chosen")
+    assert str(path) in header.toolTip()
+    assert str(window._log_file_path) in header.toolTip()
+    assert window.profile_edit_button.toolTip().startswith("Edit profile: chosen")
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()

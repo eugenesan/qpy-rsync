@@ -903,6 +903,13 @@ class MainWindow(QMainWindow):
         )
         self.status_edit.setObjectName("status-edit")
         self._apply_status_style("")
+        self.journal_header = QLabel("Journal of profile: none")
+        self.journal_header.setObjectName("journal-header")
+        self.journal_header.setStyleSheet(
+            "QLabel { background: transparent; color: palette(text); "
+            "border: none; padding: 0; }"
+        )
+        log_layout_column.addWidget(self.journal_header)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(5000)
@@ -1445,6 +1452,7 @@ class MainWindow(QMainWindow):
         self._rsync_log_path = rsync_path
         self._log_size_warned = False
         self.log_file_edit.setText(str(app_path))
+        self._refresh_journal_header()
 
     def _restore_logging_settings(self) -> None:
         settings = app_settings()
@@ -1468,6 +1476,7 @@ class MainWindow(QMainWindow):
         self._log_file_enabled = self.log_file_checkbox.isChecked()
         self._update_log_paths()
         self._update_logging_controls()
+        self._refresh_journal_header()
         if save:
             settings = app_settings()
             settings.setValue("logging/enabled", self._log_file_enabled)
@@ -2475,6 +2484,31 @@ class MainWindow(QMainWindow):
         self.profile_button.setToolTip(
             f"Manage profiles — {name}{state} (F2 save, F3 load, F4 edit)\n"
             f"{_RIGHT_CLICK_HINT}"
+        )
+        self._refresh_journal_header(modified)
+
+    def _refresh_journal_header(self, modified: bool | None = None) -> None:
+        """Name the journal's profile and expose both file paths on hover."""
+        if modified is None:
+            modified = (
+                self._profile_path is not None and self._profile_is_modified()
+            )
+        if self._profile_path is not None:
+            name = self._profile_path.stem or "none"
+        else:
+            try:
+                name = self._profile().name.strip() or "none"
+            except (ValueError, AttributeError):
+                name = "none"
+        model = getattr(self, "comparison", None)
+        stale = bool(getattr(getattr(model, "model", None), "stale", False))
+        marker = " modified" if modified or stale else ""
+        self.journal_header.setText(f"Journal of profile: {name}{marker}")
+        journal = "(disabled)" if not self._log_file_enabled else str(self._log_file_path)
+        profile = str(self._profile_path) if self._profile_path else "(none)"
+        self.journal_header.setToolTip(f"Journal file: {journal}\nProfile file: {profile}")
+        self.profile_edit_button.setToolTip(
+            f"Edit profile: {name}\n\nShortcut: F4"
         )
 
     def _recent_profile_paths(self) -> list[Path]:

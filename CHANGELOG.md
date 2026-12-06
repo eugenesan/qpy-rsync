@@ -47,6 +47,9 @@
 - Toolbar parity: Profiles (with a new Edit Profile button) now sits left of
   Filters, the Log menu sits immediately left of Settings, and backup actions
   live in the Profiles menu (Qt `4d6439a`, queue item C15).
+- A journal header shows `Journal of profile: <name> [modified]` with both log
+  and profile paths in its tooltip; the Edit Profile tooltip names the profile
+  (Qt `b60ffbe` / `2a6b805`, queue item C16).
 - With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 
