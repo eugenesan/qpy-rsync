@@ -235,6 +235,7 @@ from qpy_rsync.services.diff_tool_service import (
 )
 from qpy_rsync.services.external_tools import (
     ExternalTool,
+    build_terminal_invocation,
     ExternalToolError,
     ToolContext,
     build_tool_command,
@@ -4460,6 +4461,45 @@ class MainWindow(QMainWindow):
         working_directory = context.picked_directory
         if working_directory and not Path(working_directory).is_dir():
             working_directory = ""
+        if tool.terminal:
+            terminal = build_terminal_invocation(argv)
+            if terminal is None:
+                self._set_status(
+                    "No terminal emulator found. Install x-terminal-emulator, "
+                    "konsole, xfce4-terminal, gnome-terminal or xterm.",
+                    "error",
+                )
+                return
+            try:
+                subprocess.Popen(
+                    terminal, cwd=working_directory or None, start_new_session=True
+                )
+            except OSError as exc:
+                self._set_status(f"Could not start terminal: {exc}", "error")
+                return
+            self._set_state(f"Started {tool.name} in a terminal.", "success")
+            return
+        if tool.journal:
+            try:
+                result = subprocess.run(
+                    argv,
+                    cwd=working_directory or None,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            except OSError as exc:
+                self._set_status(f"Could not start {tool.name}: {exc}", "error")
+                self._set_state(f"{tool.name} could not start", "error")
+                return
+            for line in (result.stdout + result.stderr).splitlines():
+                if line.strip():
+                    self._append_log(f"{tool.name}: {line.strip()}")
+            self._append_log(
+                f"{tool.name} finished (normal, exit {result.returncode})"
+            )
+            self._set_state(f"{tool.name} finished.", "success")
+            return
         try:
             subprocess.Popen(
                 argv,

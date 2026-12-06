@@ -53,7 +53,7 @@ _KNOWN = {name[1:] for name, _text in PLACEHOLDER_HELP if name != "%%"}
 # gives N, and tool i (1-based) uses ``tools/external/i/<field>``.
 TOOLS_KEY = "tools/external"
 TOOLS_COUNT_KEY = f"{TOOLS_KEY}/count"
-TOOL_FIELDS = ("name", "command", "options", "enabled")
+TOOL_FIELDS = ("name", "command", "options", "enabled", "journal", "terminal")
 DIFF_COMMAND_KEY = "tools/diff-command"
 
 
@@ -103,6 +103,10 @@ class ExternalTool:
     command: str
     options: str = ""
     enabled: bool = True
+    # Send the tool's combined output to the session journal, and/or run it
+    # inside a terminal emulator instead of detached with no console.
+    journal: bool = False
+    terminal: bool = False
 
 
 @dataclass(slots=True, frozen=True)
@@ -282,8 +286,13 @@ def load_tools(store: SettingsStore | None = None) -> list[ExternalTool]:
             continue
         options = str(settings.value(_tool_key(index, "options"), "") or "")
         enabled = _as_bool(settings.value(_tool_key(index, "enabled"), True))
+        journal = _as_bool(settings.value(_tool_key(index, "journal"), False))
+        terminal = _as_bool(settings.value(_tool_key(index, "terminal"), False))
         tools.append(
-            ExternalTool(name=name, command=command, options=options, enabled=enabled)
+            ExternalTool(
+                name=name, command=command, options=options, enabled=enabled,
+                journal=journal, terminal=terminal,
+            )
         )
     return tools
 
@@ -306,6 +315,8 @@ def save_tools(
         settings.setValue(_tool_key(index, "command"), tool.command)
         settings.setValue(_tool_key(index, "options"), tool.options)
         settings.setValue(_tool_key(index, "enabled"), tool.enabled)
+        settings.setValue(_tool_key(index, "journal"), tool.journal)
+        settings.setValue(_tool_key(index, "terminal"), tool.terminal)
     settings.sync()
 
 
@@ -324,3 +335,29 @@ def save_diff_command(command: str, store: SettingsStore | None = None) -> None:
     settings: SettingsStore = store if store is not None else app_settings()
     settings.setValue(DIFF_COMMAND_KEY, command)
     settings.sync()
+
+
+# A terminal candidate is (executable, option that introduces the command).
+# The command is passed as separate argv items after the option.
+TERMINAL_CANDIDATES: tuple[tuple[str, str], ...] = (
+    ("x-terminal-emulator", "-e"),
+    ("konsole", "-e"),
+    ("xfce4-terminal", "-x"),
+    ("gnome-terminal", "--"),
+    ("xterm", "-e"),
+    ("kitty", "--"),
+    ("alacritty", "-e"),
+)
+
+
+def build_terminal_invocation(argv: list[str]) -> list[str] | None:
+    """Wrap a tool command so it runs in an available terminal emulator."""
+    from shutil import which
+
+    if not argv:
+        return None
+    for executable, option in TERMINAL_CANDIDATES:
+        found = which(executable)
+        if found:
+            return [found, option, *argv]
+    return None

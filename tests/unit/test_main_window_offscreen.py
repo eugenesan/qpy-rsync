@@ -790,6 +790,7 @@ def test_turning_inventory_on_runs_it_for_the_current_comparison(tmp_path) -> No
 def test_loading_a_profile_restores_the_ssh_authority() -> None:
     from qpy_rsync.core.enums import EndpointKind
     from qpy_rsync.core.models import Endpoint, SyncProfile
+    from qpy_rsync.services.external_tools import ExternalTool
 
     application = app()
     app_settings().clear()
@@ -3300,6 +3301,75 @@ def test_completion_sounds_are_off_by_default(tmp_path, monkeypatch) -> None:
     window.source_edit.setText("/src/")
     window.destination_edit.setText("/dst/")
     assert window._sound_enabled is False
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()
+
+
+def test_external_tool_journal_mode_captures_output(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from qpy_rsync.core.enums import EndpointKind
+    from qpy_rsync.core.models import Endpoint, SyncProfile
+    from qpy_rsync.services.external_tools import ExternalTool
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window._active_profile = SyncProfile(
+        "p",
+        Endpoint(EndpointKind.LOCAL, "/src/"),
+        Endpoint(EndpointKind.LOCAL, "/dst/"),
+    )
+    tool = ExternalTool("script", "script %a", journal=True)
+    window._external_tools = [tool]
+    monkeypatch.setattr(
+        "qpy_rsync.gui.main_window.subprocess.run",
+        lambda *a, **k: SimpleNamespace(stdout="one\n", stderr="two\n", returncode=3),
+    )
+    journal = []
+    monkeypatch.setattr(window, "_append_log", journal.append)
+    window._run_external_tool("script", "item", "source", False)
+    assert "script: one" in journal
+    assert "script: two" in journal
+    assert "script finished (normal, exit 3)" in journal
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()
+
+
+def test_external_tool_terminal_mode_wraps_the_command(tmp_path, monkeypatch) -> None:
+    from qpy_rsync.core.enums import EndpointKind
+    from qpy_rsync.core.models import Endpoint, SyncProfile
+    from qpy_rsync.services.external_tools import ExternalTool
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window._active_profile = SyncProfile(
+        "p",
+        Endpoint(EndpointKind.LOCAL, "/src/"),
+        Endpoint(EndpointKind.LOCAL, "/dst/"),
+    )
+    window._external_tools = [ExternalTool("shell", "shell %a", terminal=True)]
+    monkeypatch.setattr(window, "_append_log", lambda *_a, **_k: None)
+    started: list[list[str]] = []
+    monkeypatch.setattr(
+        "qpy_rsync.gui.main_window.subprocess.Popen",
+        lambda argv, **k: started.append(argv),
+    )
+    monkeypatch.setattr(
+        "qpy_rsync.gui.main_window.build_terminal_invocation",
+        lambda argv: ["/usr/bin/xterm", "-e", *argv],
+    )
+    window._run_external_tool("shell", "item", "source", False)
+    assert started[0][:2] == ["/usr/bin/xterm", "-e"]
+    assert started[0][2] == "shell"
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()

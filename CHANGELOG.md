@@ -40,6 +40,10 @@
   `7733855`, queue item C20).
 - Settings → Defaults restores only the visible tab, and completion sounds
   are off by default (Qt `fdf61e8`, queue item C24).
+- External tools have **Journal** and **Terminal** options. Journal mode
+  captures the tool's combined output and exit status into the session log;
+  terminal mode wraps the command in the first available terminal emulator
+  (Qt `7a59c29`, queue item C23).
 - With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 

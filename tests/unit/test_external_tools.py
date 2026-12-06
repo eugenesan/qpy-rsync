@@ -10,6 +10,7 @@ from qpy_rsync.services.external_tools import (
     ExternalTool,
     ExternalToolError,
     ToolContext,
+    build_terminal_invocation,
     build_tool_command,
     item_context,
     load_diff_command,
@@ -204,3 +205,39 @@ def test_removing_a_tool_drops_its_plain_keys(tmp_path) -> None:
     assert load_tools(store) == []
     assert store.value("tools/external/count") == 0
     assert not store.contains("tools/external/1/name")
+
+
+def test_journal_and_terminal_flags_round_trip(tmp_path, monkeypatch) -> None:
+    from qpy_rsync.storage.settings import app_settings
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    app_settings().clear()
+    tools = [
+        ExternalTool("script", "script %a", journal=True),
+        ExternalTool("shell", "shell %a", terminal=True),
+    ]
+    save_tools(tools)
+    loaded = load_tools()
+    assert [(tool.journal, tool.terminal) for tool in loaded] == [
+        (True, False), (False, True)
+    ]
+
+
+def test_terminal_invocation_uses_the_first_available_emulator(monkeypatch) -> None:
+    import shutil
+
+    calls: list[str] = []
+    original_which = shutil.which
+
+    def fake_which(name: str):
+        calls.append(name)
+        return "/usr/bin/" + name if name == "xterm" else None
+
+    monkeypatch.setattr(shutil, "which", fake_which)
+    assert build_terminal_invocation(["mytool", "arg"]) == [
+        "/usr/bin/xterm", "-e", "mytool", "arg"
+    ]
+    assert calls == [
+        "x-terminal-emulator", "konsole", "xfce4-terminal",
+        "gnome-terminal", "xterm",
+    ]
