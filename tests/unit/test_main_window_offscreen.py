@@ -3290,3 +3290,16 @@ def test_switching_profiles_discards_the_old_temp_profile(tmp_path, monkeypatch)
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def test_completion_sounds_are_off_by_default(tmp_path, monkeypatch) -> None:
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    assert window._sound_enabled is False
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()

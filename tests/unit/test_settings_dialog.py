@@ -134,3 +134,29 @@ def test_rsync_program_setting_is_read_back() -> None:
     edit.setText("rsync-next")
     assert dialog.rsync_program() == "rsync-next"
     dialog.close()
+
+
+def test_defaults_button_resets_only_the_current_tab(monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.Yes),
+    )
+    dialog, _holder, _log, _backup = _dialog(rsync_program="/custom/rsync")
+    dialog.sound_checkbox.setChecked(True)
+    dialog.rsync_program_edit.setText("/custom/rsync")
+    dialog.size_warning_spin.setValue(64)
+
+    dialog.tabs.setCurrentIndex(0)  # General
+    dialog._reset_defaults()
+    assert not dialog.sound_checkbox.isChecked()
+    assert dialog.rsync_program_edit.text() == "/custom/rsync"
+    assert dialog.size_warning_spin.value() == 64
+
+    dialog.tabs.setCurrentIndex(3)  # Advanced
+    dialog._reset_defaults()
+    assert dialog.rsync_program_edit.text() == "rsync"
+    assert dialog.size_warning_spin.value() == 1024
+    dialog.close()

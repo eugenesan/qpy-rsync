@@ -38,6 +38,8 @@
   its logs after the new profile is locked. A failed lock leaves the active
   session untouched; Save As still promotes the temp logs (Qt `bdbd998` /
   `7733855`, queue item C20).
+- Settings → Defaults restores only the visible tab, and completion sounds
+  are off by default (Qt `fdf61e8`, queue item C24).
 - With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 

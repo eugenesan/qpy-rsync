@@ -401,7 +401,7 @@ class MainWindow(QMainWindow):
         self._verify_state = "idle"
         self._filters: list[FilterRule] = []
         self._filters_text: str = ""
-        self._sound_enabled = True
+        self._sound_enabled = False
         self._backup = BackupOptions()
         self._hovered_action = "compare"
         # The command preview is a transient, marked journal entry. Specs are
@@ -549,7 +549,7 @@ class MainWindow(QMainWindow):
         self.action_filters.directory_filter_box.blockSignals(False)
         self.comparison.set_filter_directories(filter_directories)
         self._sound_enabled = app_settings().value(
-            "sound/enabled", True, type=bool
+            "sound/enabled", False, type=bool
         )
         self._update_verification_visibility()
         self._update_startup_status()

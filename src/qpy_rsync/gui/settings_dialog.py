@@ -51,7 +51,7 @@ class SettingsDialog(QDialog):
         holder: QWidget,
         log_panel: QWidget,
         backup_panel: QWidget,
-        sound_enabled: bool = True,
+        sound_enabled: bool = False,
         section: str = "general",
         tools: list[ExternalTool] | None = None,
         diff_command: str = "",
@@ -302,6 +302,10 @@ class SettingsDialog(QDialog):
 
         button_row = QHBoxLayout()
         defaults_button = QPushButton("Defaults", self)
+        defaults_button.setToolTip(
+            "Restore the built-in values of the current tab only. Other tabs "
+            "keep their edits; OK applies, Cancel discards."
+        )
         defaults_button.clicked.connect(self._reset_defaults)
         button_row.addWidget(defaults_button)
         button_row.addStretch(1)
@@ -452,17 +456,42 @@ class SettingsDialog(QDialog):
             marked.setCheckState(Qt.CheckState.Checked)
 
     def _reset_defaults(self) -> None:
+        """Reset only the tab that is currently visible (Qt C24)."""
         from PySide6.QtWidgets import QMessageBox
 
+        section = SECTIONS[self.tabs.currentIndex()]
         answer = QMessageBox.question(
             self,
             "Restore defaults",
-            "Reset all settings to their default values?",
+            f"Restore the default values of the {self.tabs.tabText(self.tabs.currentIndex())} tab?",
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        self.sound_checkbox.setChecked(True)
-        self.set_action_colours(None)
+        if section == "general":
+            self.sound_checkbox.setChecked(False)
+            self.set_action_colours(None)
+        elif section == "logging":
+            from PySide6.QtWidgets import QCheckBox
+
+            for box in self._log_panel.findChildren(QCheckBox):
+                box.setChecked(True)
+        elif section == "tools":
+            from qpy_rsync.services.external_tools import ExternalTool
+
+            self.tools_panel.set_tools([ExternalTool("Diff Tool", "diff")])
+            self.tools_panel.set_diff_command("diff")
+        elif section == "advanced":
+            self.verification_checkbox.setChecked(False)
+            self.verification_rsync_checkbox.setChecked(False)
+            self.inherited_checkbox.setChecked(False)
+            self.rsync_output_checkbox.setChecked(False)
+            self.metadata_two_pass_checkbox.setChecked(False)
+            self.inventory_preload_checkbox.setChecked(False)
+            self.python_view_checkbox.setChecked(False)
+            self.timing_logging_checkbox.setChecked(False)
+            self.debug_logging_checkbox.setChecked(False)
+            self.rsync_program_edit.setText("rsync")
+            self.size_warning_spin.setValue(1024)
 
     def external_tools(self) -> list[ExternalTool]:
         """The tools the page describes."""
