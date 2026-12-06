@@ -42,7 +42,7 @@ def test_compare_inventories_destination_only_objects_without_enabling_sync_dele
     assert not any(argument.startswith("--delete-") for argument in sync.arguments)
 
 
-def test_remote_compare_forces_configured_askpass(monkeypatch, tmp_path) -> None:
+def test_remote_compare_passes_configured_askpass_through(monkeypatch, tmp_path) -> None:
     helper = tmp_path / "askpass"
     helper.write_text("#!/bin/sh\nexit 0\n")
     helper.chmod(0o700)
@@ -53,7 +53,22 @@ def test_remote_compare_forces_configured_askpass(monkeypatch, tmp_path) -> None
     item.destination = Endpoint(EndpointKind.SSH, "/backup/", host="nas", user="alice")
     spec = build_compare_spec(item)
     assert spec.environment["SSH_ASKPASS"] == str(helper)
-    assert spec.environment["SSH_ASKPASS_REQUIRE"] == "force"
+    assert "SSH_ASKPASS_REQUIRE" not in spec.environment
+
+
+def test_remote_compare_works_without_helper_or_display(monkeypatch) -> None:
+    monkeypatch.delenv("SSH_ASKPASS", raising=False)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    item = profile()
+    item.destination = Endpoint(EndpointKind.SSH, "/backup/", host="nas", user="alice")
+    spec = build_compare_spec(item)
+    assert "SSH_ASKPASS" not in spec.environment
+    assert "SSH_ASKPASS_REQUIRE" not in spec.environment
+    assert set(spec.environment) <= {
+        "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+        "DESKTOP_STARTUP_ID",
+    }
 
 
 def test_remote_compare_restores_display_and_uses_setsid(monkeypatch, tmp_path) -> None:

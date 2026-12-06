@@ -293,44 +293,23 @@ Remote to remote is refused.
 
 ### 5.3 SSH authentication
 
-qpy-rsync delegates authentication to OpenSSH. For remote comparisons it sets:
+qpy-rsync delegates authentication to OpenSSH. Remote operations do **not**
+require a graphical session or an askpass helper: key-only and ssh-agent
+authentication work headlessly. For a remote comparison the child environment
+passes through only:
 
-```text
-SSH_ASKPASS=/path/to/discovered/helper
-SSH_ASKPASS_REQUIRE=force
-```
+- `SSH_ASKPASS` when it names an executable file (a leading `~/` is expanded);
+- non-empty `DISPLAY`, `XAUTHORITY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`,
+  `DBUS_SESSION_BUS_ADDRESS` and `DESKTOP_STARTUP_ID`.
 
-`SSH_ASKPASS_REQUIRE=force` needs OpenSSH 8.4 or later and makes SSH use the
-graphical helper for password and key-passphrase requests even when terminal
-detection would choose a TTY.
+We never search `PATH` for a helper, never set `SSH_ASKPASS_REQUIRE=force`
+(it would make ssh prompt for unrelated keys as well), and never export
+`QT_QPA_PLATFORM` (that selects this app's plugin, not ssh's). A user-provided
+`ksshaskpass` is therefore used only when explicitly configured through
+`SSH_ASKPASS`, and an absent helper or display never blocks the run.
 
-The helper is discovered in this order:
-
-1. the executable path already set in `SSH_ASKPASS`
-2. `ksshaskpass`
-3. `ssh-askpass`
-4. `ssh-askpass-gnome`
-5. `gnome-ssh-askpass`
-
-For KDE Plasma, install the distribution's `ksshaskpass` package; it can
-integrate with KWallet. Key-based authentication through an unlocked agent
-remains preferable, because it avoids repeated prompts.
-
-The askpass child receives the inherited desktop session explicitly, so the
-helper can open a window:
-
-```text
-DISPLAY
-XAUTHORITY
-DBUS_SESSION_BUS_ADDRESS
-XDG_RUNTIME_DIR
-WAYLAND_DISPLAY
-QT_QPA_PLATFORM        (wayland, when the session provides it)
-```
-
-If no helper is found, the remote operation is blocked with an installation
-message instead of letting rsync hang. A changed host key stays a hard
-failure; qpy-rsync never bypasses OpenSSH host-key verification.
+A changed host key stays a hard failure; qpy-rsync never bypasses OpenSSH
+host-key verification.
 
 ## 6. Filters
 

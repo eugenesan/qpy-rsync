@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Backports from qt-rsync
+
+- Excluded-directory decision rules now collapse to one `P`/`-` wildcard pair
+  per top-level folder, so a large excluded tree no longer produces thousands
+  of rsync filter patterns (Qt `7a59c29`, queue item C21).
+- Remote comparisons and synchronizations no longer require an askpass helper
+  or a graphical display. A configured `SSH_ASKPASS` and session variables are
+  passed through, but `PATH` is not searched and `SSH_ASKPASS_REQUIRE` is not
+  forced (Qt `b9ceaaf`, queue item C8).
+
 ## 0.4.1 — 2026-11-27
 
 ### Fixed

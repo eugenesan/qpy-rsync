@@ -3,13 +3,14 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from shutil import which
 
-_CANDIDATES = (
-    "ksshaskpass",
-    "ssh-askpass",
-    "ssh-askpass-gnome",
-    "gnome-ssh-askpass",
+_SESSION_VARIABLES = (
+    "DISPLAY",
+    "XAUTHORITY",
+    "WAYLAND_DISPLAY",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "DESKTOP_STARTUP_ID",
 )
 
 
@@ -20,53 +21,38 @@ class AskpassConfiguration:
 
 
 def discover_askpass(environment: dict[str, str] | None = None) -> AskpassConfiguration | None:
+    """The user-provided askpass helper, if it is an executable file.
+
+    We deliberately do not search ``PATH``: an installed helper may belong to
+    a different desktop session, and key-only or ssh-agent authentication must
+    keep working without one.
+    """
     env = os.environ if environment is None else environment
     configured = env.get("SSH_ASKPASS", "").strip()
-    if configured:
-        path = Path(configured).expanduser()
-        if path.is_file() and os.access(path, os.X_OK):
-            return AskpassConfiguration(str(path), "SSH_ASKPASS")
-    for name in _CANDIDATES:
-        executable = which(name, path=env.get("PATH"))
-        if executable:
-            return AskpassConfiguration(executable, "PATH")
+    if not configured:
+        return None
+    path = Path(configured).expanduser()
+    if path.is_file() and os.access(path, os.X_OK):
+        return AskpassConfiguration(str(path), "SSH_ASKPASS")
     return None
 
 
 def askpass_environment(environment: dict[str, str] | None = None) -> dict[str, str]:
-    """Return explicit environment entries required by graphical SSH askpass."""
+    """Pass through configured askpass and session variables, never force a prompt.
+
+    Remote runs work headlessly with an unlocked key or ssh-agent: neither a
+    helper nor a graphical session is required. We never set
+    ``SSH_ASKPASS_REQUIRE=force`` (it would make ssh prompt for unrelated keys)
+    and never export ``QT_QPA_PLATFORM`` (that selects this app's plugin, not
+    ssh's).
+    """
     env = os.environ if environment is None else environment
+    result: dict[str, str] = {}
     config = discover_askpass(env)
-    if config is None:
-        raise ValueError(
-            "No SSH askpass helper was found. On KDE Plasma install ksshaskpass, "
-            "or set SSH_ASKPASS to an executable askpass program."
-        )
-
-    result = {
-        "SSH_ASKPASS": config.executable,
-        "SSH_ASKPASS_REQUIRE": "force",
-    }
-
-    for name in (
-        "DISPLAY",
-        "XAUTHORITY",
-        "WAYLAND_DISPLAY",
-        "XDG_RUNTIME_DIR",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "DESKTOP_STARTUP_ID",
-    ):
+    if config is not None:
+        result["SSH_ASKPASS"] = config.executable
+    for name in _SESSION_VARIABLES:
         value = env.get(name, "").strip()
         if value:
             result[name] = value
-
-    if not result.get("DISPLAY") and not result.get("WAYLAND_DISPLAY"):
-        raise ValueError(
-            "SSH askpass is installed, but no graphical session endpoint was found "
-            "(neither WAYLAND_DISPLAY nor DISPLAY is set). Launch qpy-rsync from "
-            "the Plasma desktop session or configure SSH key authentication."
-        )
-
-    # Do not export QT_QPA_PLATFORM. The system askpass helper must select its
-    # own platform plugin from the sanitized system runtime environment.
     return result
