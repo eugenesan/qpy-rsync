@@ -438,6 +438,13 @@ class MainWindow(QMainWindow):
         self._rsync_log_handle = None
         self._log_size_warned = False
         self._log_size_warning_mb = 1024
+        self._native_tooltip_hold = QTimer(self)
+        self._native_tooltip_hold.setSingleShot(True)
+        self._native_tooltip_hold.setInterval(400)
+        self._native_tooltip_hold.timeout.connect(self._show_native_focused_tooltip)
+        self._native_tooltip_expire = QTimer(self)
+        self._native_tooltip_expire.setSingleShot(True)
+        self._native_tooltip_expire.timeout.connect(self._hide_native_tooltip)
         self._rsync_pending: list[str] = []
         self._last_phase_started: float | None = None
         self._rsync_started_at: dict[str, float] = {}
@@ -4874,7 +4881,7 @@ class MainWindow(QMainWindow):
 
     def _native_pane_widgets(self) -> tuple | None:
         """The native Source, Action and Destination views, left to right."""
-        if self._hybrid_view is None:
+        if getattr(self, "_hybrid_view", None) is None:
             return None
         from PySide6.QtWidgets import QTableView
 
@@ -5047,10 +5054,70 @@ class MainWindow(QMainWindow):
                 self.comparison.show_context_menu_for_current(tree)
                 return
 
+    def _filter_native_tooltip_keys(self, event_type, event) -> None:
+        if event_type not in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            if event_type in (
+                QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+                QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseMove,
+                QEvent.Type.Wheel, QEvent.Type.FocusOut,
+            ):
+                self._hide_native_tooltip()
+            return
+        key = getattr(event, "key", lambda: None)()
+        repeat = bool(getattr(event, "isAutoRepeat", lambda: False)())
+        if key == Qt.Key.Key_Shift and not repeat:
+            if event_type == QEvent.Type.KeyPress:
+                self._hide_native_tooltip()
+                self._native_tooltip_hold.start()
+            return
+        if key == Qt.Key.Key_Shift and repeat:
+            return
+        self._hide_native_tooltip()
+
+    def _show_native_focused_tooltip(self) -> None:
+        from PySide6.QtWidgets import QToolTip
+
+        if self._hybrid_view is None:
+            return
+        panes = self._native_pane_widgets()
+        if panes is None:
+            return
+        focus = QApplication.focusWidget()
+        if focus not in panes:
+            return
+        pane = panes.index(focus)
+        index = focus.currentIndex()
+        if not index.isValid():
+            return
+        text = self._hybrid_view.tooltip_for_pane(
+            pane, index.row(), index.column()
+        )
+        if not text:
+            return
+        rect = focus.visualRect(index)
+        if rect.isEmpty():
+            return
+        QToolTip.showText(
+            focus.viewport().mapToGlobal(rect.center()), text, focus,
+            QRect(), 10000,
+        )
+        self._native_tooltip_expire.start(10000)
+
+    def _hide_native_tooltip(self) -> None:
+        from PySide6.QtWidgets import QToolTip
+
+        self._native_tooltip_hold.stop()
+        self._native_tooltip_expire.stop()
+        QToolTip.hideText()
+
     def eventFilter(self, watched: object, event: object) -> bool:  # noqa: N802
         try:
             if event is None:
                 return super().eventFilter(watched, event)
+            native_panes = self._native_pane_widgets()
+            if native_panes is not None and watched in native_panes:
+                self._filter_native_tooltip_keys(event.type(), event)
+                return False
             if event.type() in (QEvent.Type.Enter, QEvent.Type.HoverEnter):
                 action = watched.property("previewAction") if hasattr(watched, "property") else None
                 if action:
@@ -5391,6 +5458,8 @@ class MainWindow(QMainWindow):
         shim.restore_requested.connect(self._restore_path)
         shim.filter_requested.connect(self._add_filter_phrase)
         shim.use_as_location_requested.connect(self._use_as_location)
+        for pane in self._native_pane_widgets() or ():
+            pane.installEventFilter(self)
         view.on_decision_changed(self._on_native_decision)
         view.on_selection_changed(self._on_native_selection)
         view.on_context_menu(self._native_context_menu)

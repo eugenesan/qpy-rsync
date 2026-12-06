@@ -139,3 +139,57 @@ def test_excluding_a_symlink_hides_its_row() -> None:
     assert view.decision_for_path("link") == 0
     assert "link" in [view.path_of_row(row) for row in range(view.row_count())]
     view.shutdown()
+
+
+def test_native_bridge_exposes_row_tooltips() -> None:
+    application = QApplication.instance() or QApplication([])
+    change = Change(
+        "held.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE,
+        ">f..t......", size=10, modified_time="2026/11/26-10:00:00",
+        reason="size differs",
+    )
+    view = NativeHybridView()
+    view.set_changes([change])
+    application.processEvents()
+    row = next(
+        index for index in range(view.row_count())
+        if view.path_of_row(index) == "held.txt"
+    )
+    assert "held.txt" in view.tooltip_for_pane(0, row, 0)
+    assert "Source: held.txt" in view.tooltip_for_pane(2, row, 4)
+
+
+def test_main_window_held_shift_starts_native_tooltip_timer(monkeypatch) -> None:
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+
+    from qpy_rsync.gui.main_window import MainWindow
+    from qpy_rsync.storage.settings import app_settings
+
+    application = QApplication.instance() or QApplication([])
+    monkeypatch.setenv("QPY_HYBRID_VIEW", "1")
+    monkeypatch.delenv("QPY_PYTHON_VIEW", raising=False)
+    app_settings().clear()
+    app_settings().setValue("advanced/python_view", False)
+    app_settings().sync()
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    application.processEvents()
+    panes = window._native_pane_widgets()
+    if panes is None:
+        window.close()
+        application.processEvents()
+        pytest.skip("native view not available")
+    event = QKeyEvent(
+        QEvent.Type.KeyPress, Qt.Key.Key_Shift, Qt.KeyboardModifier.ShiftModifier
+    )
+    window.eventFilter(panes[0], event)
+    assert window._native_tooltip_hold.isActive()
+    other = QKeyEvent(
+        QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.ShiftModifier
+    )
+    window.eventFilter(panes[0], other)
+    assert not window._native_tooltip_hold.isActive()
+    window.close()
+    application.processEvents()

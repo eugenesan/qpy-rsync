@@ -402,6 +402,11 @@ class NativeHybridView:
     def path_of_row(self, row: int) -> str:
         return str(self._native.path_of_row(row))
 
+    def tooltip_for_pane(self, pane: int, row: int, column: int = 0) -> str:
+        """The native model's tooltip for one focused cell."""
+        getter = getattr(self._native, "tooltip_of_row", None)
+        return str(getter(pane, row, column)) if getter is not None else ""
+
     def row_count(self) -> int:
         return int(self._native.row_count())
 

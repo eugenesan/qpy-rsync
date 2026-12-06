@@ -1822,6 +1822,14 @@ NB_MODULE(native_hybrid, m) {
                                                        : s.store.paths[id];
   });
 
+  m.def("tooltip_of_row", [](int pane, int row, int column) {
+    Session& s = session();
+    if (pane < 0 || pane >= 3 || s.models[pane] == nullptr) return std::string();
+    const QModelIndex index = s.models[pane]->index(row, column);
+    if (!index.isValid()) return std::string();
+    return s.models[pane]->data(index, Qt::ToolTipRole).toString().toStdString();
+  });
+
   m.def("search_text", [](const std::string& text) {
     Session& s = session();
     if (text.size() > 1 && text.back() == '/') {
