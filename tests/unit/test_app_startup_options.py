@@ -45,12 +45,18 @@ def test_invalid_mode_is_rejected() -> None:
             ["--dir-pair", "/src/", "/dst/", "--mode", "two-way"]
         )
 
-def test_parse_log_file_and_disable_logging() -> None:
-    options, _ = parse_startup_options(["--dir-pair", "/src/", "/dst/", "--log-file", "/tmp/run.log"])
-    assert options.logging_enabled is True
-    assert options.log_file == "/tmp/run.log"
-    disabled, _ = parse_startup_options(["--dir-pair", "/src/", "/dst/", "--no-log-file"])
+def test_no_log_file_disables_logging_for_one_launch() -> None:
+    disabled, _ = parse_startup_options(
+        ["--dir-pair", "/src/", "/dst/", "--no-log-file"]
+    )
     assert disabled.logging_enabled is False
+    default, _ = parse_startup_options(["--dir-pair", "/src/", "/dst/"])
+    assert default.logging_enabled is None
+    from qpy_rsync.app import build_argument_parser
+
+    options = {action.option_strings[0] for action in build_argument_parser()._actions
+               if action.option_strings}
+    assert "--log-file" not in options
 
 
 def test_profiles_directory_is_created(tmp_path, monkeypatch) -> None:

@@ -16,7 +16,6 @@ class StartupOptions:
     backup: str | None = None
     mode: SyncMode | None = None
     compare: bool = False
-    log_file: str | None = None
     logging_enabled: bool | None = None
     rsync_program: str | None = None
     debug: bool = False
@@ -49,16 +48,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="start comparison after the GUI event loop initializes",
     )
-    logging_group = parser.add_mutually_exclusive_group()
-    logging_group.add_argument(
-        "--log-file",
-        metavar="PATH",
-        help="enable session logging and override the XDG state log path",
-    )
-    logging_group.add_argument(
+    parser.add_argument(
         "--no-log-file",
         action="store_true",
-        help="disable persistent session logging for this launch",
+        help="disable the journal and the raw rsync log for this launch",
     )
     parser.add_argument(
         "--debug",
@@ -96,8 +89,7 @@ def parse_startup_options(argv: Sequence[str]) -> tuple[StartupOptions, list[str
             namespace.backup,
             mode,
             namespace.compare,
-            namespace.log_file,
-            False if namespace.no_log_file else (True if namespace.log_file else None),
+            False if namespace.no_log_file else None,
             namespace.rsync_path,
             namespace.debug,
             namespace.version,

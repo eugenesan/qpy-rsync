@@ -446,6 +446,8 @@ class MainWindow(QMainWindow):
         self._native_tooltip_expire.setSingleShot(True)
         self._native_tooltip_expire.timeout.connect(self._hide_native_tooltip)
         self._rsync_pending: list[str] = []
+        self._rsync_run_label = ""
+        self._last_rsync_label = ""
         self._last_phase_started: float | None = None
         self._rsync_started_at: dict[str, float] = {}
         self._log_buffer: list[str] = []
@@ -594,10 +596,10 @@ class MainWindow(QMainWindow):
         layout = QFormLayout(self._log_panel)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.addRow("", self.log_file_checkbox)
-        layout.addRow("Log file", self.log_file_edit)
-        layout.addRow("", self.log_file_browse)
         note = QLabel(
-            "The journal is written to this file. The toolbar button opens it."
+            "The journal and raw rsync log are named after the current "
+            "profile in the XDG cache directory. The toolbar button opens "
+            "the journal."
         )
         note.setWordWrap(True)
         layout.addRow("", note)
@@ -758,7 +760,7 @@ class MainWindow(QMainWindow):
         self.log_file_open = self._external_open_button(
             "log-open-button",
             log_file_icon(),
-            "Open the log file",
+            "Open the journal",
             None,
             menu_button=True,
         )
@@ -1003,10 +1005,8 @@ class MainWindow(QMainWindow):
         self.protect_backup.setChecked(True)
         self._build_backup_panel()
 
-        self.log_file_checkbox = QCheckBox("Enable logging")
+        self.log_file_checkbox = QCheckBox("Enable journal and rsync log")
         self.log_file_checkbox.setChecked(True)
-        self.log_file_edit = QLineEdit(str(self._log_file_path))
-        self.log_file_browse = QPushButton("Browse...")
         self._build_log_panel()
 
         self.setCentralWidget(root)
@@ -1064,10 +1064,7 @@ class MainWindow(QMainWindow):
         self.backup_edit.editingFinished.connect(self._backup_changed)
         self.protect_backup.toggled.connect(self._backup_changed)
         self.log_file_checkbox.toggled.connect(self._logging_settings_changed)
-        self.log_file_edit.editingFinished.connect(self._logging_settings_changed)
-        self.log_file_browse.clicked.connect(self._browse_log_file)
         self.backup_edit.textChanged.connect(self._update_external_open_states)
-        self.log_file_edit.textChanged.connect(self._update_external_open_states)
         self._update_external_open_states()
 
     def apply_startup_options(self, options: "StartupOptions") -> None:
@@ -1093,9 +1090,6 @@ class MainWindow(QMainWindow):
                 self._set_status(str(exc), "error")
         if options.logging_enabled is not None:
             self.log_file_checkbox.setChecked(options.logging_enabled)
-        if options.log_file is not None:
-            self.log_file_edit.setText(options.log_file)
-            self.log_file_checkbox.setChecked(True)
         self._logging_settings_changed(save=False)
         if options.backup is not None:
             self.backup_edit.blockSignals(True)
@@ -1290,7 +1284,7 @@ class MainWindow(QMainWindow):
         return bool(self.backup_edit.text().strip())
 
     def _log_configured(self) -> bool:
-        return bool(self._log_file_enabled and self.log_file_edit.text().strip())
+        return bool(self._log_file_enabled)
 
     def _update_open_button_states(self) -> None:
         for edit, button in (
@@ -1315,7 +1309,7 @@ class MainWindow(QMainWindow):
         log_button = getattr(self, "log_file_open", None)
         if log_button is not None:
             log_button.setEnabled(True)
-            action = "Open the log file" if self._log_configured() else "Configure logging"
+            action = "Open the journal" if self._log_configured() else "Enable logging"
             log_button.setToolTip(f"{action}\n{_RIGHT_CLICK_HINT}\nShortcut: Ctrl+L")
             log_button.setAccessibleName("Open the log file")
 
@@ -1386,8 +1380,7 @@ class MainWindow(QMainWindow):
         if not self._log_configured():
             self._edit_settings("logging")
             return
-        text = self.log_file_edit.text().strip()
-        path = (Path(text).expanduser() if text else self._log_file_path)
+        path = self._log_file_path
         if not path.exists():
             message = f"Log file does not exist:\n{path}"
             self._set_status(message, "warning")
@@ -1483,7 +1476,8 @@ class MainWindow(QMainWindow):
         import re
 
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", self._profile_name()).strip("._") or "default"
-        return self._log_directory() / f"{kind}-{slug}.log"
+        suffix = "journal.log" if kind == "app" else "rsync.log"
+        return self._log_directory() / f"{slug}-{suffix}"
 
     def _update_log_paths(self) -> None:
         """App and rsync logs are kept separately, one pair per profile."""
@@ -1497,7 +1491,6 @@ class MainWindow(QMainWindow):
         self._log_file_path = app_path
         self._rsync_log_path = rsync_path
         self._log_size_warned = False
-        self.log_file_edit.setText(str(app_path))
         self._refresh_journal_header()
 
     def _restore_logging_settings(self) -> None:
@@ -1529,21 +1522,7 @@ class MainWindow(QMainWindow):
             settings.sync()
 
     def _update_logging_controls(self) -> None:
-        enabled = self.log_file_checkbox.isChecked()
-        self.log_file_edit.setEnabled(enabled)
-        self.log_file_browse.setEnabled(enabled)
         self._update_external_open_states()
-
-    def _browse_log_file(self) -> None:
-        selected, _filter = QFileDialog.getSaveFileName(
-            self,
-            "Select session log",
-            str(self._log_file_path),
-            "Log files (*.log);;All files (*)",
-        )
-        if selected:
-            self.log_file_edit.setText(selected)
-            self._logging_settings_changed()
 
     @staticmethod
     def _app_identity() -> str:
@@ -1608,8 +1587,19 @@ class MainWindow(QMainWindow):
             return
         handle = self._open_rsync_log() if rsync else self._open_session_log()
         timestamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
-        for line in text.splitlines() or [""]:
-            handle.write(f"{timestamp} {line}\n")
+        if rsync:
+            # One block header per rsync run; the raw lines stay exactly as
+            # rsync printed them (Qt ADR-015).
+            if self._rsync_run_label != self._last_rsync_label:
+                handle.write(
+                    f"[qt-rsync:{self._rsync_run_label or 'rsync'}] {timestamp}\n"
+                )
+                self._last_rsync_label = self._rsync_run_label
+            for line in text.splitlines() or [""]:
+                handle.write(f"{line}\n")
+        else:
+            for line in text.splitlines() or [""]:
+                handle.write(f"{timestamp} {line}\n")
         # Buffered writes avoid one fsync (and one open/close) per rsync line.
         handle.flush()
         if not rsync:
@@ -2225,6 +2215,7 @@ class MainWindow(QMainWindow):
             self._set_status(f"Could not clear the log files: {exc}", "error")
             return
         self._log_size_warned = False
+        self._last_rsync_label = ""
         name = self._profile_path.stem if self._profile_path else "none"
         self._write_session_log(
             f"Journal cleared — profile: {name}, "
@@ -2631,7 +2622,7 @@ class MainWindow(QMainWindow):
 
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("._") or "default"
         directory = MainWindow._log_directory()
-        return directory / f"app-{slug}.log", directory / f"rsync-{slug}.log"
+        return directory / f"{slug}-journal.log", directory / f"{slug}-rsync.log"
 
     def _choose_locked_profile_option(
         self, path: Path, suggested: str
@@ -6241,6 +6232,9 @@ class MainWindow(QMainWindow):
         QMessageBox.critical(self, "Comparison failed", message)
 
     def _start_rsync_clock(self, label: str) -> None:
+        self._rsync_run_label = (
+            label.lower().replace(" ", "-").replace("(", "").replace(")", "")
+        )
         self._rsync_started_at[label] = (time.monotonic(), datetime.now())
         self._append_log(f"rsync {label} start clock set.")
 

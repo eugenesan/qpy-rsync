@@ -11,6 +11,10 @@
 
 ### Backports from qt-rsync
 
+- Logs are named `<profile>-journal.log` / `<profile>-rsync.log` in the XDG
+  cache directory. The editable log path and `--log-file` are gone; raw rsync
+  output carries one `[qt-rsync:<run>]` block header per run (Qt `cca86ec`,
+  queue item C9).
 - Excluded-directory decision rules now collapse to one `P`/`-` wildcard pair
   per top-level folder, so a large excluded tree no longer produces thousands
   of rsync filter patterns (Qt `7a59c29`, queue item C21).

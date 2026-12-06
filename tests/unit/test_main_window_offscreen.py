@@ -250,9 +250,9 @@ def test_xdg_default_log_and_visible_pane_preserve_history(tmp_path, monkeypatch
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     window = MainWindow()
     window._restore_logging_settings()
-    app_log = tmp_path / "cache" / "qpy-rsync" / "app-default.log"
-    rsync_log = tmp_path / "cache" / "qpy-rsync" / "rsync-default.log"
-    assert window.log_file_edit.text() == str(app_log)
+    app_log = tmp_path / "cache" / "qpy-rsync" / "default-journal.log"
+    rsync_log = tmp_path / "cache" / "qpy-rsync" / "default-rsync.log"
+    assert window._log_file_path == app_log
     window._append_log("app progress first")
     window._append_log("rsync output line", rsync=True)
     assert "app progress first" in window.log.toPlainText()
@@ -292,7 +292,7 @@ def test_sync_terminal_events_are_written_to_diagnostics(tmp_path, monkeypatch) 
     window._sync_error("failed", False)
     assert "STATE synchronization-failed" in window.log.toPlainText()
 
-    content = (tmp_path / "cache" / "qpy-rsync" / "app-default.log").read_text(encoding="utf-8")
+    content = (tmp_path / "cache" / "qpy-rsync" / "default-journal.log").read_text(encoding="utf-8")
     assert "STATE synchronization-completed exit_code=0" in content
     assert "STATE synchronization-cancelled" in content
     assert "STATE synchronization-failed" in content
@@ -899,7 +899,7 @@ def test_external_open_buttons_use_desktop_services(tmp_path, monkeypatch) -> No
     window.source_edit.setText(str(source) + "/")
     window.destination_edit.setText(str(destination) + "/")
     window.backup_edit.setText(str(backup))
-    window.log_file_edit.setText(str(log_file))
+    window._log_file_path = log_file
     application.processEvents()
 
     for button in (
@@ -951,7 +951,7 @@ def test_open_buttons_follow_remote_and_missing_log_file(tmp_path, monkeypatch) 
         lambda *_args, **_kwargs: warnings.append(_args),
     )
     log_file = tmp_path / "new-session.log"
-    window.log_file_edit.setText(str(log_file))
+    window._log_file_path = log_file
     window._open_log_file()
     assert warnings
     assert not log_file.exists()
@@ -1279,7 +1279,6 @@ def test_the_log_and_backup_settings_live_in_the_dialog() -> None:
     window = MainWindow()
     # The configuration rows are no longer laid out in the window itself.
     assert window.backup_edit.isVisible() is False
-    assert window.log_file_edit.isVisible() is False
     # The open buttons and the settings button are in the toolbar.
     assert window.backup_open.isVisible() is False  # the window is not shown
     assert window.settings_button.toolTip() == "Settings"
@@ -2100,14 +2099,14 @@ def test_log_files_follow_the_profile_name(tmp_path, monkeypatch) -> None:
     window.source_edit.setText("/src/")
     window.destination_edit.setText("/dst/")
     assert window._profile_name() == "default"
-    assert window._log_file_path.name == "app-default.log"
-    assert window._rsync_log_path.name == "rsync-default.log"
+    assert window._log_file_path.name == "default-journal.log"
+    assert window._rsync_log_path.name == "default-rsync.log"
     profile_path = tmp_path / "backup.json"
     save_profile(profile_path, window._profile())
     window._remember_profile_path(profile_path)
     assert window._profile_name() == "backup"
-    assert window._log_file_path.name == "app-backup.log"
-    assert window._rsync_log_path.name == "rsync-backup.log"
+    assert window._log_file_path.name == "backup-journal.log"
+    assert window._rsync_log_path.name == "backup-rsync.log"
     window.close()
     application.processEvents()
 

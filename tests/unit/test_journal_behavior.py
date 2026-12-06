@@ -222,3 +222,32 @@ def test_compare_diagnostic_reports_real_timings(monkeypatch) -> None:
     assert match.group(2) == "1.00"
     # Two extra clock reads now record first-output diagnostics.
     assert match.group(3) == "7.00"
+
+
+def test_raw_rsync_log_has_one_block_header_per_run(tmp_path, monkeypatch) -> None:
+    from qpy_rsync.gui.main_window import MainWindow
+    from qpy_rsync.storage.settings import app_settings
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window._rsync_output_logging = True
+    window._log_file_enabled = True
+
+    window._start_rsync_clock("dry run")
+    window._append_log("one|qpy-rsync|record", rsync=True)
+    window._append_log("second|qpy-rsync|record", rsync=True)
+    window._start_rsync_clock("synchronization")
+    window._append_log("third|qpy-rsync|record", rsync=True)
+    window._flush_rsync_pending()
+
+    text = window._rsync_log_path.read_text(encoding="utf-8")
+    assert text.count("[qt-rsync:dry-run]") == 1
+    assert text.count("[qt-rsync:synchronization]") == 1
+    assert "one|qpy-rsync|record\nsecond|qpy-rsync|record" in text
+    assert "third|qpy-rsync|record" in text
+    window.close()
+    application.processEvents()
