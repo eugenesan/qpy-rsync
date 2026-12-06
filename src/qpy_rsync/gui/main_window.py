@@ -207,6 +207,7 @@ from qpy_rsync.core.enums import (
 )
 from qpy_rsync.core.backup_paths import resolve_backup
 from qpy_rsync.core.execution_gate import ExecutionGate, ExecutionGateState
+from qpy_rsync.core.temp_paths import acquire_temp_root, release_temp_root
 from qpy_rsync.core.units import format_size
 from qpy_rsync.core.execution_plan import (
     ExecutionPlan,
@@ -329,6 +330,7 @@ class MainWindow(QMainWindow):
         self._temp_profile_path: Path | None = None
         self._temp_log_paths: tuple[Path, Path] = ()
         self._startup_abort = False
+        self._temp_root = acquire_temp_root()
         self._profile_transfer = TransferOptions()
         self._profile_preservation = PreservationOptions()
         self._profile_conflict = ConflictPolicy.OVERRIDE
@@ -6783,6 +6785,7 @@ class MainWindow(QMainWindow):
         self._release_profile_lock()
         self._flush_log()
         self._close_session_log()
+        release_temp_root()
         super().closeEvent(event)  # type: ignore[arg-type]
         from PySide6.QtWidgets import QApplication
 

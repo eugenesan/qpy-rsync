@@ -7,6 +7,7 @@ import tempfile
 from typing import Iterator
 
 from qpy_rsync.core.changes import ChangeAction, ObjectKind
+from qpy_rsync.core.temp_paths import rules_path, release_temp_root
 from qpy_rsync.core.execution_plan import ExecutionPlan, PlanItem
 
 
@@ -137,10 +138,11 @@ def filter_text(plan: ExecutionPlan) -> str:
 
 @contextmanager
 def temporary_decision_filter(plan: ExecutionPlan) -> Iterator[Path]:
-    descriptor, name = tempfile.mkstemp(prefix="qpy-rsync-plan-", suffix=".rules", text=True)
-    path = Path(name)
+    # rules_path() acquires one reference to the session temp root; the
+    # release in finally balances it. The window keeps its own reference.
+    path = rules_path()
     try:
-        os.fchmod(descriptor, 0o600)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(filter_text(plan))
             handle.flush()
@@ -151,3 +153,4 @@ def temporary_decision_filter(plan: ExecutionPlan) -> Iterator[Path]:
             path.unlink()
         except FileNotFoundError:
             pass
+        release_temp_root()

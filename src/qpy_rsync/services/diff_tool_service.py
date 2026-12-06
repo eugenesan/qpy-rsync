@@ -13,6 +13,7 @@ from qpy_rsync.backend.rsync_command import build_fetch_spec
 from qpy_rsync.core.changes import Change, ChangeAction, ObjectKind
 from qpy_rsync.core.enums import EndpointKind
 from qpy_rsync.core.models import SyncProfile
+from qpy_rsync.core.temp_paths import diff_directory, release_temp_root
 
 _SUPPORTED_TOOLS = ("meld", "kdiff3", "kompare", "vimdiff")
 _COMPARABLE_ACTIONS = {
@@ -150,11 +151,7 @@ def build_diff_request(
         return DiffRequest(resolved_tool, source, destination)
 
     created_staging = staging_dir is None
-    stage = (
-        Path(tempfile.mkdtemp(prefix="qpy-rsync-diff-"))
-        if staging_dir is None
-        else Path(staging_dir).expanduser()
-    )
+    stage = diff_directory() if staging_dir is None else Path(staging_dir).expanduser()
     stage.mkdir(parents=True, exist_ok=True)
     target = stage / Path(change.path).name
     try:
@@ -181,7 +178,11 @@ def build_diff_request(
     except DiffToolError:
         if created_staging:
             shutil.rmtree(stage, ignore_errors=True)
+            release_temp_root()
         raise
+    if created_staging:
+        # The window keeps the root alive until exit; this reference is done.
+        release_temp_root()
     return DiffRequest(
         resolved_tool,
         source,
