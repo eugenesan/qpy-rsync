@@ -2214,7 +2214,11 @@ class MainWindow(QMainWindow):
             self._set_status(f"Could not clear the log files: {exc}", "error")
             return
         self._log_size_warned = False
-        self._write_session_log("The application log was cleared.")
+        name = self._profile_path.stem if self._profile_path else "none"
+        self._write_session_log(
+            f"Journal cleared — profile: {name}, "
+            f"program: {current_rsync_program()}, {self._app_identity()}"
+        )
         self._append_log(
             f"Log files cleared: {self._log_file_path}, {self._rsync_log_path}",
             severity="info",
@@ -4127,7 +4131,12 @@ class MainWindow(QMainWindow):
             checkbox = self._compare_after_checkbox(dialog)
             accepted = bool(dialog.exec())
             self._compare_after_sync = checkbox.isChecked()
+            dry_run = bool(getattr(dialog, "dry_run_requested", lambda: False)())
+            if getattr(dialog, "review_log_requested", lambda: False)():
+                self._restore_raw_logging_after_sync = self._rsync_output_logging
+                self._rsync_output_logging = True
             if not accepted:
+                self._restore_review_logging()
                 self._execution_gate.confirmation_cancelled()
                 self.synchronize_button.setEnabled(True)
                 self.progress_bar.setRange(0, 100)
@@ -4141,6 +4150,7 @@ class MainWindow(QMainWindow):
                     self._active_profile,
                     plan,
                     filter_path=filter_path,
+                    dry_run=dry_run,
                 )
                 started = True
             except ValueError as exc:
@@ -4242,6 +4252,14 @@ class MainWindow(QMainWindow):
         self.protect_backup.setEnabled(not busy and self.protect_backup.isEnabled())
         self._set_operation_controls(busy)
 
+    def _restore_review_logging(self) -> None:
+        """Undo a per-run "Review the rsync log afterwards" opt-in."""
+        previous = getattr(self, "_restore_raw_logging_after_sync", None)
+        if previous is None:
+            return
+        self._restore_raw_logging_after_sync = None
+        self._rsync_output_logging = bool(previous)
+
     def _sync_started(self) -> None:
         self._start_rsync_clock("synchronization")
         self._begin_bulk_logging()
@@ -4271,6 +4289,7 @@ class MainWindow(QMainWindow):
 
     def _sync_finished(self, result: SyncResult) -> None:
         self._cleanup_dialog_filter()
+        self._restore_review_logging()
         if self._closing:
             return
         self._log_rsync_elapsed("synchronization")
@@ -4315,6 +4334,7 @@ class MainWindow(QMainWindow):
     def _sync_error(self, message: str, cancelled: bool = False) -> None:
         self._cancel_requested = False
         self._cleanup_dialog_filter()
+        self._restore_review_logging()
         if self._closing:
             return
         self._log_rsync_elapsed("synchronization")

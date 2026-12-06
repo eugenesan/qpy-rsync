@@ -114,3 +114,20 @@ def test_service_reuses_the_confirmation_filter(tmp_path) -> None:
     runner.on_finished(ProcessResult(0, "ok", ""))
     # The owner of a supplied filter is responsible for removing it.
     assert filter_path.exists()
+
+
+def test_dry_run_is_inserted_after_the_setsid_wrapper() -> None:
+    item = profile()
+    item.destination = Endpoint(EndpointKind.SSH, "/backup/", host="nas")
+    runner = FakeRunner()
+    service = SyncService(runner=runner)
+    spec = service.synchronize(item, plan(item), dry_run=True)
+    assert spec.program == "setsid"
+    assert spec.arguments[:3] == ("--wait", "rsync", "--dry-run")
+
+
+def test_local_dry_run_puts_the_flag_first() -> None:
+    runner = FakeRunner()
+    service = SyncService(runner=runner)
+    spec = service.synchronize(profile(), plan(profile()), dry_run=True)
+    assert spec.arguments[0] == "--dry-run"

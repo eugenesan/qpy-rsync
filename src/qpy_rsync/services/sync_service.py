@@ -111,6 +111,7 @@ class SyncService:
         plan: ExecutionPlan,
         *,
         filter_path: Path | None = None,
+        dry_run: bool = False,
     ) -> ProcessSpec:
         enforce_execution_boundary(profile)
         if plan.profile_fingerprint != profile_fingerprint(profile):
@@ -135,6 +136,13 @@ class SyncService:
         spec = build_sync_spec(
             effective_profile, filter_file=filter_path or self._filter_path
         )
+        if dry_run:
+            # Insert after the setsid --wait wrapper, so the remote rsync
+            # receives --dry-run rather than setsid or the shell.
+            arguments = list(spec.arguments)
+            position = 2 if arguments[:1] == ["--wait"] else 0
+            arguments.insert(position, "--dry-run")
+            spec = ProcessSpec(spec.program, tuple(arguments), spec.environment)
         try:
             self.on_spec(spec)
             self._runner.start(spec)

@@ -3478,3 +3478,23 @@ def test_journal_navigation_buttons_jump_between_operations() -> None:
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def test_clear_log_writes_a_fresh_header(tmp_path, monkeypatch) -> None:
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window._log_file_path.parent.mkdir(parents=True, exist_ok=True)
+    window._log_file_path.write_text("old line\n", encoding="utf-8")
+    window._clear_log()
+    text = window._log_file_path.read_text(encoding="utf-8")
+    assert "Journal cleared" in text
+    assert "profile: none" in text
+    assert "program: rsync" in text
+    assert "old line" not in text
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()

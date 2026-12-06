@@ -240,3 +240,22 @@ def test_confirmation_mentions_verification_only_when_it_ran() -> None:
     assert "verified second dry run" in dialog.details.text()
     dialog.close()
     application.processEvents()
+
+
+def test_review_options_default_to_off() -> None:
+    application = app()
+    item = profile()
+    plan = build_execution_plan(
+        item,
+        [Change("new", ChangeAction.CREATE, ObjectKind.FILE, ">f+++++++++")],
+        ChangeDecisions(),
+    )
+    dialog = SyncConfirmationDialog(item, plan)
+    assert dialog.dry_run_requested() is False
+    assert dialog.review_log_requested() is False
+    dialog.dry_run_checkbox.setChecked(True)
+    dialog.review_log_checkbox.setChecked(True)
+    assert dialog.dry_run_requested() is True
+    assert dialog.review_log_requested() is True
+    dialog.close()
+    application.processEvents()

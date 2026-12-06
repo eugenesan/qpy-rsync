@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QGridLayout,
@@ -47,7 +48,6 @@ class ConfirmationSummary:
     backup: str
     nested_protection: str
     fingerprint: str
-
 
 def confirmation_summary(profile: SyncProfile, plan: ExecutionPlan) -> ConfirmationSummary:
     backup = backup_summary(profile)
@@ -324,6 +324,22 @@ class SyncConfirmationDialog(QDialog):
         self.details.setFont(details_font)
         layout.addWidget(self.details)
 
+        self.dry_run_checkbox = QCheckBox("Dry run instead of synchronizing", self)
+        self.dry_run_checkbox.setObjectName("confirmation-dry-run")
+        self.dry_run_checkbox.setToolTip(
+            "Run the synchronization command with --dry-run and stop there. "
+            "The decision rules and counts are exactly the ones shown above."
+        )
+        layout.addWidget(self.dry_run_checkbox)
+        self.review_log_checkbox = QCheckBox("Review the rsync log afterwards", self)
+        self.review_log_checkbox.setObjectName("confirmation-review-log")
+        self.review_log_checkbox.setToolTip(
+            "Temporarily enable raw rsync logging for this run, without "
+            "changing the saved setting, so every itemized record is written "
+            "to the rsync log."
+        )
+        layout.addWidget(self.review_log_checkbox)
+
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -332,3 +348,9 @@ class SyncConfirmationDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
+
+    def dry_run_requested(self) -> bool:
+        return self.dry_run_checkbox.isChecked()
+
+    def review_log_requested(self) -> bool:
+        return self.review_log_checkbox.isChecked()
