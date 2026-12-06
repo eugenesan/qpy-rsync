@@ -344,6 +344,14 @@ def undo_icon() -> QIcon:
     )
 
 
+def profile_edit_icon() -> QIcon:
+    """Edit the current profile, matching the Qt toolbar button."""
+    return _theme_icon(
+        "bookmark-edit-symbolic", "bookmark-edit",
+        fallback=QStyle.StandardPixmap.SP_DialogApplyButton,
+    )
+
+
 def profile_icon(*, loaded: bool = False, modified: bool = False) -> QIcon:
     """The profile icon, with a marker when a profile is loaded or modified."""
     base = _theme_icon(

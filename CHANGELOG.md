@@ -44,6 +44,9 @@
   captures the tool's combined output and exit status into the session log;
   terminal mode wraps the command in the first available terminal emulator
   (Qt `7a59c29`, queue item C23).
+- Toolbar parity: Profiles (with a new Edit Profile button) now sits left of
+  Filters, the Log menu sits immediately left of Settings, and backup actions
+  live in the Profiles menu (Qt `4d6439a`, queue item C15).
 - With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 

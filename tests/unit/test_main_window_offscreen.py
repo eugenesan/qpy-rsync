@@ -3373,3 +3373,33 @@ def test_external_tool_terminal_mode_wraps_the_command(tmp_path, monkeypatch) ->
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def test_toolbar_order_and_profile_backup_entries() -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    names = []
+    layout = window._controls_layout
+    for index in range(layout.count()):
+        widget = layout.itemAt(index).widget()
+        if widget is not None:
+            names.append(widget.accessibleName())
+    assert names.index("Manage Profiles") < names.index("Filters")
+    assert names.index("Edit Profile") == names.index("Manage Profiles") + 1
+    assert "Open the backup directory" not in names
+
+    comparison_layout = window.comparison.controls.layout()
+    comparison_names = [
+        widget.accessibleName()
+        for index in range(comparison_layout.count())
+        if (widget := comparison_layout.itemAt(index).widget()) is not None
+    ]
+    assert comparison_names.index("Open the log file") < comparison_names.index("Settings")
+
+    window.profile_menu.aboutToShow.emit()
+    labels = [action.text() for action in window.profile_menu.actions()]
+    assert labels.index("Open profiles directory") < labels.index("Open backup location")
+    assert labels.index("Open backup location") < labels.index("Configure backup dir")
+    window.close()
+    application.processEvents()

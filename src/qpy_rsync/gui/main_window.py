@@ -274,6 +274,7 @@ from .icons import (
     open_icon,
     pause_icon,
     save_icon,
+    profile_edit_icon,
     profile_icon,
     restore_defaults_icon,
     settings_icon,
@@ -708,6 +709,13 @@ class MainWindow(QMainWindow):
         self.load_profile_button = self.profile_button
         self.save_profile_button = self.profile_button
         self.unload_profile_button = self.profile_button
+        self.profile_edit_button = QToolButton()
+        self.profile_edit_button.setIcon(profile_edit_icon())
+        self.profile_edit_button.setAccessibleName("Edit Profile")
+        self.profile_edit_button.setToolTip(
+            "Edit the current profile\n\nShortcut: F4"
+        )
+        self.profile_edit_button.clicked.connect(self._edit_profile)
         self.layout_menu = QMenu(self)
         self.layout_menu.aboutToShow.connect(self._refresh_layout_button)
         self.layout_actions: dict[str, object] = {}
@@ -759,8 +767,9 @@ class MainWindow(QMainWindow):
             self.synchronize_button,
             self.cancel_button,
             self.pause_button,
-            self.filters_button,
             self.profile_button,
+            self.profile_edit_button,
+            self.filters_button,
             self.layout_button,
             self.backup_open,
             self.log_file_open,
@@ -792,10 +801,9 @@ class MainWindow(QMainWindow):
             self.cancel_button,
             self.pause_button,
             None,
-            self.filters_button,
             self.profile_button,
-            self.backup_open,
-            self.log_file_open,
+            self.profile_edit_button,
+            self.filters_button,
         ):
             if widget is None:
                 # A line between the operations and the rest of the toolbar.
@@ -811,10 +819,15 @@ class MainWindow(QMainWindow):
             comparison_layout.indexOf(self.comparison.menu_button),
             self.layout_button,
         )
-        # Settings sits immediately to the left of the layout button.
+        # Settings sits immediately to the left of the layout button, and
+        # the Log menu immediately to the left of Settings.
         comparison_layout.insertWidget(
             comparison_layout.indexOf(self.layout_button),
             self.settings_button,
+        )
+        comparison_layout.insertWidget(
+            comparison_layout.indexOf(self.settings_button),
+            self.log_file_open,
         )
         layout.addLayout(controls)
         self._controls_layout = controls
@@ -2798,6 +2811,12 @@ class MainWindow(QMainWindow):
         save_as.triggered.connect(self._save_profile)
         open_dir = menu.addAction("Open profiles directory")
         open_dir.triggered.connect(self._open_profiles_directory)
+        backup_open_action = menu.addAction("Open backup location")
+        backup_open_action.triggered.connect(self._open_backup_directory)
+        backup_configure_action = menu.addAction("Configure backup dir")
+        backup_configure_action.triggered.connect(
+            lambda _checked=False: self._edit_profile("backup")
+        )
         reset = menu.addAction("Reset")
         reset.triggered.connect(self._unload_profile)
 
