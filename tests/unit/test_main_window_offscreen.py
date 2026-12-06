@@ -2347,7 +2347,7 @@ def _answer_exit_prompt(application, window, label: str) -> None:
         else:
             assert window._profile_path.name in box.text()
         buttons = [button.text() for button in box.findChildren(QPushButton)]
-        assert set(buttons) == {"Save", "Save As...", "Don't Save"}, buttons
+        assert set(buttons) == {"Save", "Save As...", "Don't Save", "Cancel"}, buttons
         button = next(b for b in box.findChildren(QPushButton) if b.text() == label)
         button.click()
 
@@ -2465,6 +2465,67 @@ def test_exit_prompt_dont_save_leaves_the_profile_untouched(tmp_path, monkeypatc
         window._baseline_profile = window._profile()
         window.close()
         application.processEvents()
+
+
+def test_exit_prompt_cancel_keeps_the_window_open(tmp_path, monkeypatch) -> None:
+    application, window, current, baseline = _modified_profile_window(
+        tmp_path, monkeypatch
+    )
+    saved: list[object] = []
+    monkeypatch.setattr(
+        "qpy_rsync.gui.main_window.save_profile",
+        lambda path, profile: saved.append(path),
+    )
+    try:
+        _answer_exit_prompt(application, window, "Cancel")
+        assert window._save_profile_on_exit_if_modified(current, baseline) is True
+        assert saved == []
+        assert window._baseline_profile is baseline
+    finally:
+        window._baseline_profile = window._profile()
+        window.close()
+        application.processEvents()
+
+
+def test_exit_prompt_dont_save_does_not_cancel(tmp_path, monkeypatch) -> None:
+    application, window, current, baseline = _modified_profile_window(
+        tmp_path, monkeypatch
+    )
+    try:
+        _answer_exit_prompt(application, window, "Don't Save")
+        assert window._save_profile_on_exit_if_modified(current, baseline) is False
+    finally:
+        window._baseline_profile = window._profile()
+        window.close()
+        application.processEvents()
+
+
+def test_close_event_is_ignored_when_exit_prompt_is_cancelled(
+    tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtGui import QCloseEvent
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    monkeypatch.setattr(
+        window, "_save_profile_on_exit_if_modified", lambda *_args: True
+    )
+    shutdown = []
+    monkeypatch.setattr(
+        window, "_shutdown_operations", lambda: shutdown.append(True)
+    )
+    event = QCloseEvent()
+    event.setAccepted(True)
+    window.closeEvent(event)
+    assert not event.isAccepted()
+    assert shutdown == []
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()
 
 
 def test_failed_destination_metadata_clears_the_busy_status() -> None:

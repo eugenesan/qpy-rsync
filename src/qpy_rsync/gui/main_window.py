@@ -6262,6 +6262,16 @@ class MainWindow(QMainWindow):
             pass
 
     def closeEvent(self, event: object) -> None:  # noqa: N802
+        # Ask before any teardown: Cancel must leave processes, the lock and
+        # the session logs exactly as they were, with the window still open.
+        try:
+            if self._save_profile_on_exit_if_modified(
+                self._profile(), getattr(self, "_baseline_profile", None)
+            ):
+                event.ignore()  # type: ignore[attr-defined]
+                return
+        except Exception:  # noqa: BLE001
+            pass
         # Stop the running rsync processes first. They are owned by the window,
         # so a process that is still running would be destroyed with it.
         self._closing = True
@@ -6279,21 +6289,6 @@ class MainWindow(QMainWindow):
         settings.sync()
         self.comparison.save_view_state()
         try:
-            _current = self._profile()
-            _baseline = getattr(self, "_baseline_profile", None)
-
-            def _same_profile(a, b):
-                if a is None or b is None:
-                    return False
-                left = a.to_dict()
-                right = b.to_dict()
-                left.pop("profile_id", None)
-                right.pop("profile_id", None)
-                left.pop("name", None)
-                right.pop("name", None)
-                return left == right
-
-            self._save_profile_on_exit_if_modified(_current, _baseline)
             if self._temp_profile:
                 answer = QMessageBox.question(
                     self,
@@ -6316,7 +6311,8 @@ class MainWindow(QMainWindow):
 
         QApplication.instance().quit()  # type: ignore[union-attr]
 
-    def _save_profile_on_exit_if_modified(self, current, baseline) -> None:
+    def _save_profile_on_exit_if_modified(self, current, baseline) -> bool:
+        """Return True when the user cancelled the exit (keep the app open)."""
         try:
             if (
                 os.environ.get("QT_QPA_PLATFORM") != "offscreen"
@@ -6360,22 +6356,31 @@ class MainWindow(QMainWindow):
                 discard = box.addButton(
                     "Don't Save", QMessageBox.ButtonRole.DestructiveRole
                 )
+                cancel = box.addButton(
+                    "Cancel", QMessageBox.ButtonRole.RejectRole
+                )
                 box.setDefaultButton(discard)
                 box.setEscapeButton(discard)
                 box.exec()
+                # A RejectRole button also makes the window-manager close
+                # dismiss the prompt without abandoning a modal dialog.
                 clicked = box.clickedButton()
+                if clicked is cancel or box.result() == QMessageBox.Rejected:
+                    return True
                 if clicked is save_as or (clicked is save and target is None):
                     # "Save As" (and "Save" with no profile associated) uses
                     # the same Save Profile dialog and bookkeeping as the
                     # profile menu's "Save Profile As..." action.
                     self._save_profile()
-                    return
+                    return False
                 if clicked is not save:
-                    return  # "Don't Save", Esc or closing the dialog.
+                    return False  # "Don't Save", Esc or closing the dialog.
                 save_profile(target, self._profile())
                 self._remember_profile_path(target)
                 self._baseline_profile = self._profile()
                 self._save_recent_profile()
                 self._append_log(f"Profile saved: {target}")
+                return False
         except Exception:  # noqa: BLE001
             pass
+        return False

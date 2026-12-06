@@ -11,6 +11,9 @@
   or a graphical display. A configured `SSH_ASKPASS` and session variables are
   passed through, but `PATH` is not searched and `SSH_ASKPASS_REQUIRE` is not
   forced (Qt `b9ceaaf`, queue item C8).
+- The exit "Save profile" prompt has a **Cancel** button. Cancelling leaves the
+  window, running operations, profile lock and logs untouched (Qt `a8b484d` /
+  `fcbb29b`, queue item C4).
 
 ## 0.4.1 — 2026-11-27
 
