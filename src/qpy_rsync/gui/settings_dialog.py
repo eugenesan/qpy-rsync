@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPushButton,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -63,6 +64,7 @@ class SettingsDialog(QDialog):
         python_view: bool = False,
         timing_logging: bool = False,
         debug_logging: bool = False,
+        size_warning_mb: int = 1024,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Settings")
@@ -159,6 +161,24 @@ class SettingsDialog(QDialog):
             "confirmed explicitly."
         )
         advanced_layout.addWidget(self.inherited_checkbox)
+        size_row = QHBoxLayout()
+        size_row.addWidget(
+            QLabel("Warn when the logs together grow above:", advanced)
+        )
+        self.size_warning_spin = QSpinBox(advanced)
+        self.size_warning_spin.setObjectName("size-warning-spin")
+        self.size_warning_spin.setRange(1, 1_000_000)
+        self.size_warning_spin.setSuffix(" MB")
+        self.size_warning_spin.setValue(int(size_warning_mb))
+        self.size_warning_spin.setToolTip(
+            "Write one warning when the journal and the raw rsync log "
+            "together reach this size; the warning names both files "
+            "separately. It appears once per session; use the Log button's "
+            "menu to clear either log. Default: 1024 MB."
+        )
+        size_row.addWidget(self.size_warning_spin)
+        size_row.addStretch(1)
+        advanced_layout.addLayout(size_row)
         self.rsync_output_checkbox = QCheckBox(
             "Log raw rsync output", advanced
         )
@@ -308,6 +328,9 @@ class SettingsDialog(QDialog):
 
     def rsync_output_logging(self) -> bool:
         return self.rsync_output_checkbox.isChecked()
+
+    def size_warning_mb(self) -> int:
+        return self.size_warning_spin.value()
 
     def metadata_two_pass(self) -> bool:
         return self.metadata_two_pass_checkbox.isChecked()

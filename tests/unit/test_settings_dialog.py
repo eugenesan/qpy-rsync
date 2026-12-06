@@ -110,3 +110,15 @@ def test_command_preview_does_not_grow_with_long_commands() -> None:
     preview.setText("rsync " + " ".join(f"--option-{i}" for i in range(200)))
     cap = preview.fontMetrics().lineSpacing() * preview.MAX_VISIBLE_LINES + 12
     assert preview.minimumHeight() <= cap
+
+
+def test_log_size_warning_default_and_round_trip() -> None:
+    from PySide6.QtWidgets import QSpinBox
+
+    dialog, _holder, _log, _backup = _dialog()
+    spin = dialog.findChild(QSpinBox, "size-warning-spin")
+    assert spin is not None
+    assert spin.value() == 1024
+    spin.setValue(64)
+    assert dialog.size_warning_mb() == 64
+    dialog.close()

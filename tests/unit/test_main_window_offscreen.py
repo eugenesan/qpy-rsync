@@ -2118,9 +2118,10 @@ def test_large_log_warns_in_orange(tmp_path, monkeypatch) -> None:
     window = MainWindow()
     window._log_file_path.parent.mkdir(parents=True, exist_ok=True)
     with window._log_file_path.open("wb") as handle:
-        handle.truncate(1_000_000_001)
+        handle.truncate(1024 * 1024 * 1024 + 1)
     window._write_session_log("one more line")
-    assert "1 GB" in window.log.toPlainText()
+    assert "1024 MB in total" in window.log.toPlainText()
+    assert "rsync log" in window.log.toPlainText()
     assert "Clear Log" in window.log.toPlainText()
     block = window.log.document().findBlockByNumber(0)
     colors = []

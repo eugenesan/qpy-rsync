@@ -421,6 +421,7 @@ class MainWindow(QMainWindow):
         self._rsync_log_path = self._default_log_file_path("rsync")
         self._rsync_log_handle = None
         self._log_size_warned = False
+        self._log_size_warning_mb = 1024
         self._rsync_pending: list[str] = []
         self._last_phase_started: float | None = None
         self._rsync_started_at: dict[str, float] = {}
@@ -1416,6 +1417,9 @@ class MainWindow(QMainWindow):
     def _restore_logging_settings(self) -> None:
         settings = app_settings()
         self._log_file_enabled = settings.value("logging/enabled", True, type=bool)
+        self._log_size_warning_mb = settings.value(
+            "logging/size_warning_mb", 1024, type=int
+        )
         self._update_log_paths()
         self.log_file_checkbox.blockSignals(True)
         self.log_file_checkbox.setChecked(self._log_file_enabled)
@@ -1521,18 +1525,26 @@ class MainWindow(QMainWindow):
             self._check_log_size()
 
     def _check_log_size(self) -> None:
-        if self._log_size_warned:
+        if self._log_size_warned or self._log_size_warning_mb <= 0:
             return
-        try:
-            size = self._log_file_path.stat().st_size
-        except OSError:
-            return
-        if size < 1_000_000_000:
+
+        def size_of(path: Path) -> int:
+            try:
+                return path.stat().st_size
+            except OSError:
+                return 0
+
+        journal = size_of(self._log_file_path)
+        rsync = size_of(self._rsync_log_path)
+        limit = self._log_size_warning_mb * 1024 * 1024
+        if journal + rsync < limit:
             return
         self._log_size_warned = True
         self._append_log(
-            "The application log reached 1 GB. Old entries can be removed "
-            "with the Log button's context menu entry \"Clear Log\".",
+            f"The logs reached {self._log_size_warning_mb} MB in total "
+            f"(journal {format_size(journal)}, rsync log {format_size(rsync)}). "
+            "Old entries can be removed with the Log button's context menu "
+            "entry \"Clear Log\".",
             severity="logsize",
         )
 
@@ -2154,6 +2166,7 @@ class MainWindow(QMainWindow):
             python_view=self._legacy_python,
             timing_logging=self._timing_logging,
             debug_logging=self._debug_logging,
+            size_warning_mb=self._log_size_warning_mb,
         )
         # Apply the log and backup fields the dialog may have changed.
         accepted = dialog.exec()
@@ -2183,6 +2196,8 @@ class MainWindow(QMainWindow):
             self._debug_logging = dialog.debug_logging()
             settings.setValue("logging/timing", self._timing_logging)
             settings.setValue("logging/debug", self._debug_logging)
+            self._log_size_warning_mb = dialog.size_warning_mb()
+            settings.setValue("logging/size_warning_mb", self._log_size_warning_mb)
             set_debug_enabled(self._debug_logging)
             set_timing_enabled(self._timing_logging)
             if self._hybrid_view is not None:

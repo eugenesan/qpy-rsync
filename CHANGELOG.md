@@ -14,6 +14,9 @@
 - The exit "Save profile" prompt has a **Cancel** button. Cancelling leaves the
   window, running operations, profile lock and logs untouched (Qt `a8b484d` /
   `fcbb29b`, queue item C4).
+- The journal/rsync log size warning is configurable in Advanced
+  (`logging/size_warning_mb`, default 1024 MB) and checks both logs together
+  (Qt `c637581`, queue item C3).
 
 ## 0.4.1 — 2026-11-27
 
