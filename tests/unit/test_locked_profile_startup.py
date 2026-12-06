@@ -296,3 +296,16 @@ def test_ctrl_c_closes_modal_startup_dialog(monkeypatch) -> None:
     finally:
         signal.signal(signal.SIGINT, previous)
         dialog.close()
+
+
+def test_file_lock_is_released_on_destruction(tmp_path: Path) -> None:
+    import gc
+
+    target = tmp_path / "profile.json"
+    lock = FileLock(target)
+    lock.acquire()
+    lock_path = lock.lock_path
+    assert lock_path.exists()
+    del lock
+    gc.collect()
+    assert not lock_path.exists()

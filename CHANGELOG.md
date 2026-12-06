@@ -21,6 +21,8 @@
   rsync executable. Absolute paths (and `~/...`) must name an executable file;
   the override applies to compare, inventory, fetch, sync and command previews
   (Qt `a02eef3`, queue item C7).
+- Profile locks are also released by `FileLock.__del__`, so abnormal teardown
+  cannot leave a stale lock file (Qt `c637581`, queue item C2).
 
 ## 0.4.1 — 2026-11-27
 

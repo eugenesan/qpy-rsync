@@ -93,6 +93,16 @@ class FileLock:
         finally:
             self.owned = False
 
+    def __del__(self) -> None:
+        # Abnormal teardown must not leave a lock behind for the next launch.
+        # Interpreter shutdown can tear down modules before this runs, so any
+        # error is ignored; explicit release()/closeEvent remains the normal
+        # path.
+        try:
+            self.release()
+        except Exception:  # noqa: BLE001
+            pass
+
     def __enter__(self) -> "FileLock":
         self.acquire()
         return self
