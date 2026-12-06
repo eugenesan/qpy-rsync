@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QPushButton,
     QSpinBox,
     QTableWidget,
@@ -65,6 +66,7 @@ class SettingsDialog(QDialog):
         timing_logging: bool = False,
         debug_logging: bool = False,
         size_warning_mb: int = 1024,
+        rsync_program: str = "rsync",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Settings")
@@ -134,6 +136,20 @@ class SettingsDialog(QDialog):
             "selected decisions and the execution plan. Synchronization does "
             "not depend on it."
         )
+        self.rsync_program_edit = QLineEdit(advanced)
+        self.rsync_program_edit.setObjectName("rsync-program-edit")
+        self.rsync_program_edit.setPlaceholderText("rsync")
+        self.rsync_program_edit.setText(str(rsync_program))
+        self.rsync_program_edit.setToolTip(
+            "The LOCAL rsync executable. A bare name is found on PATH; an "
+            "absolute path (or one starting with \"~/\") must name an "
+            "executable file. This is not rsync's own remote --rsync-path "
+            "option. The --rsync-path startup option overrides this value "
+            "for one launch."
+        )
+        advanced_layout.addWidget(QLabel("Rsync program (local executable):", advanced))
+        advanced_layout.addWidget(self.rsync_program_edit)
+
         advanced_layout.addWidget(self.verification_checkbox)
         self.verification_rsync_checkbox = QCheckBox(
             "Verify with a second rsync dry run", advanced
@@ -325,6 +341,9 @@ class SettingsDialog(QDialog):
 
     def verification_enabled(self) -> bool:
         return self.verification_checkbox.isChecked()
+
+    def rsync_program(self) -> str:
+        return self.rsync_program_edit.text().strip()
 
     def rsync_output_logging(self) -> bool:
         return self.rsync_output_checkbox.isChecked()

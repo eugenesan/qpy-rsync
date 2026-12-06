@@ -17,6 +17,10 @@
 - The journal/rsync log size warning is configurable in Advanced
   (`logging/size_warning_mb`, default 1024 MB) and checks both logs together
   (Qt `c637581`, queue item C3).
+- `--rsync-path PATH` and Settings → Advanced → Rsync program select the local
+  rsync executable. Absolute paths (and `~/...`) must name an executable file;
+  the override applies to compare, inventory, fetch, sync and command previews
+  (Qt `a02eef3`, queue item C7).
 
 ## 0.4.1 — 2026-11-27
 

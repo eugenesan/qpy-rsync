@@ -122,3 +122,15 @@ def test_log_size_warning_default_and_round_trip() -> None:
     spin.setValue(64)
     assert dialog.size_warning_mb() == 64
     dialog.close()
+
+
+def test_rsync_program_setting_is_read_back() -> None:
+    from PySide6.QtWidgets import QLineEdit
+
+    dialog, _holder, _log, _backup = _dialog(rsync_program="/opt/bin/rsync")
+    edit = dialog.findChild(QLineEdit, "rsync-program-edit")
+    assert edit is not None
+    assert edit.text() == "/opt/bin/rsync"
+    edit.setText("rsync-next")
+    assert dialog.rsync_program() == "rsync-next"
+    dialog.close()

@@ -18,6 +18,7 @@ class StartupOptions:
     compare: bool = False
     log_file: str | None = None
     logging_enabled: bool | None = None
+    rsync_program: str | None = None
     version: bool = False
 
 
@@ -59,6 +60,11 @@ def build_argument_parser() -> argparse.ArgumentParser:
         help="disable persistent session logging for this launch",
     )
     parser.add_argument(
+        "--rsync-path",
+        metavar="PATH",
+        help="use this local rsync executable for this launch",
+    )
+    parser.add_argument(
         "--version",
         action="store_true",
         help="print the version and the build, then exit",
@@ -86,6 +92,7 @@ def parse_startup_options(argv: Sequence[str]) -> tuple[StartupOptions, list[str
             namespace.compare,
             namespace.log_file,
             False if namespace.no_log_file else (True if namespace.log_file else None),
+            namespace.rsync_path,
             namespace.version,
         ),
         qt_arguments,

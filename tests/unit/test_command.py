@@ -1,4 +1,11 @@
-from qpy_rsync.backend.rsync_command import build_compare_spec, build_sync_spec
+from qpy_rsync.backend.rsync_command import (
+    InvalidRsyncProgram,
+    build_compare_spec,
+    build_sync_argv,
+    build_sync_spec,
+    current_rsync_program,
+    set_rsync_program,
+)
 from qpy_rsync.core.enums import DeleteTiming, EndpointKind
 from qpy_rsync.core.models import BackupOptions, Endpoint, SyncProfile
 
@@ -166,3 +173,50 @@ def test_string_delete_timing_is_accepted() -> None:
     item.transfer = TransferOptions(sync_mode=SyncMode.MIRROR, delete_timing="delay")  # type: ignore[arg-type]
     arguments = build_compare_spec(item).arguments
     assert "--delete-delay" in arguments
+
+
+def test_rsync_program_override_applies_to_local_and_remote_specs(tmp_path) -> None:
+    helper = tmp_path / "my-rsync"
+    helper.write_text("#!/bin/sh\nexit 0\n")
+    helper.chmod(0o700)
+    original = current_rsync_program()
+    try:
+        set_rsync_program(str(helper))
+        local = build_compare_spec(profile())
+        assert local.program == str(helper.absolute())
+        assert local.arguments[0] == "--dry-run"
+        item = profile()
+        item.destination = Endpoint(EndpointKind.SSH, "/backup/", host="nas")
+        remote = build_sync_spec(item)
+        assert remote.program == "setsid"
+        assert remote.arguments[:2] == ("--wait", str(helper.absolute()))
+        assert build_sync_argv(profile())[0] == str(helper.absolute())
+    finally:
+        set_rsync_program(original)
+
+
+def test_invalid_absolute_rsync_program_is_refused() -> None:
+    original = current_rsync_program()
+    try:
+        try:
+            set_rsync_program("/nonexistent/qpy-rsync-not-here")
+        except InvalidRsyncProgram as exc:
+            assert "--rsync-path" in str(exc)
+        else:
+            raise AssertionError("invalid rsync program was accepted")
+        assert current_rsync_program() == original
+    finally:
+        set_rsync_program(original)
+
+
+def test_tilde_rsync_program_is_expanded(monkeypatch, tmp_path) -> None:
+    helper = tmp_path / "tilde-rsync"
+    helper.write_text("#!/bin/sh\nexit 0\n")
+    helper.chmod(0o700)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    original = current_rsync_program()
+    try:
+        set_rsync_program("~/tilde-rsync")
+        assert build_compare_spec(profile()).program == str(helper)
+    finally:
+        set_rsync_program(original)

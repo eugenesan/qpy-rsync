@@ -121,3 +121,13 @@ def test_the_about_dialog_reports_the_commit_of_the_checkout() -> None:
     # tells which build is on the screen.
     stamp = build_stamp()
     assert stamp == "" or len(stamp) >= 4
+
+
+def test_rsync_path_startup_option() -> None:
+    options, qt_args = parse_startup_options(
+        ["--rsync-path", "/opt/bin/rsync", "-style", "Fusion"]
+    )
+    assert options.rsync_program == "/opt/bin/rsync"
+    assert qt_args == ["-style", "Fusion"]
+    equals, _ = parse_startup_options(["--rsync-path=/opt/bin/rsync"])
+    assert equals.rsync_program == "/opt/bin/rsync"

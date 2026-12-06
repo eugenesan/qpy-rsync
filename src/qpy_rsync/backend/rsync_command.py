@@ -17,6 +17,42 @@ from .ssh_askpass import askpass_environment
 ITEM_SEPARATOR = "|qpy-rsync|"
 DEFAULT_OUT_FORMAT = f"%i{ITEM_SEPARATOR}%l{ITEM_SEPARATOR}%M{ITEM_SEPARATOR}%n%L"
 
+# The local rsync executable. A bare name keeps QProcess/PATH lookup; an
+# absolute path (or one starting with "~/") must name an executable file.
+# This is not rsync's own remote --rsync-path option.
+DEFAULT_RSYNC_PROGRAM = "rsync"
+_rsync_program = DEFAULT_RSYNC_PROGRAM
+
+
+class InvalidRsyncProgram(ValueError):
+    pass
+
+
+def resolve_rsync_program(configured: str) -> str:
+    program = configured.strip()
+    if not program:
+        return DEFAULT_RSYNC_PROGRAM
+    if program.startswith("~/"):
+        program = str(Path.home() / program[2:])
+    if "/" in program:
+        path = Path(program).expanduser()
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise InvalidRsyncProgram(
+                f'Invalid rsync program "{program}": not an executable file. '
+                "Check --rsync-path or Settings > Advanced > Rsync program."
+            )
+        return str(path.absolute())
+    return program
+
+
+def set_rsync_program(configured: str) -> None:
+    global _rsync_program
+    _rsync_program = resolve_rsync_program(configured)
+
+
+def current_rsync_program() -> str:
+    return _rsync_program
+
 
 @dataclass(slots=True, frozen=True)
 class ProcessSpec:
@@ -122,9 +158,10 @@ def _remote_shell_argument(profile: SyncProfile) -> str | None:
 
 def _process_spec(profile: SyncProfile, arguments: list[str]) -> ProcessSpec:
     environment = _process_environment(profile)
+    program = current_rsync_program()
     if _has_remote_endpoint(profile):
-        return ProcessSpec("setsid", ("--wait", "rsync", *arguments), environment)
-    return ProcessSpec("rsync", tuple(arguments), environment)
+        return ProcessSpec("setsid", ("--wait", program, *arguments), environment)
+    return ProcessSpec(program, tuple(arguments), environment)
 
 def build_compare_spec(profile: SyncProfile, *, filter_file: Path | None = None) -> ProcessSpec:
     # Progress is reported on stdout with a carriage return. The compare
@@ -198,6 +235,7 @@ def _sync_arguments(
 def build_sync_argv(profile: SyncProfile, *, filter_file: Path | None = None) -> list[str]:
     """Build the command line without requiring the runtime askpass session."""
     args = _sync_arguments(profile, filter_file=filter_file)
+    program = current_rsync_program()
     if _has_remote_endpoint(profile):
-        return ["setsid", "--wait", "rsync", *args]
-    return ["rsync", *args]
+        return ["setsid", "--wait", program, *args]
+    return [program, *args]

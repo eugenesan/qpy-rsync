@@ -88,6 +88,8 @@ from qpy_rsync.backend.rsync_command import (
     build_compare_spec,
     build_inventory_spec,
     build_sync_spec,
+    current_rsync_program,
+    set_rsync_program,
 )
 from qpy_rsync.backend.rsync_filters import filter_text_to_rules, shorten_filter_text
 from qpy_rsync.core.changes import ChangeAction, ChangeDecision
@@ -1006,6 +1008,11 @@ class MainWindow(QMainWindow):
             self.sync_mode.blockSignals(True)
             self.sync_mode.setCurrentIndex(index)
             self.sync_mode.blockSignals(False)
+        if options.rsync_program is not None:
+            try:
+                set_rsync_program(options.rsync_program)
+            except ValueError as exc:
+                self._set_status(str(exc), "error")
         if options.logging_enabled is not None:
             self.log_file_checkbox.setChecked(options.logging_enabled)
         if options.log_file is not None:
@@ -1420,6 +1427,10 @@ class MainWindow(QMainWindow):
         self._log_size_warning_mb = settings.value(
             "logging/size_warning_mb", 1024, type=int
         )
+        try:
+            set_rsync_program(settings.value("advanced/rsync_program", "rsync", type=str))
+        except ValueError:
+            set_rsync_program("rsync")
         self._update_log_paths()
         self.log_file_checkbox.blockSignals(True)
         self.log_file_checkbox.setChecked(self._log_file_enabled)
@@ -2167,6 +2178,7 @@ class MainWindow(QMainWindow):
             timing_logging=self._timing_logging,
             debug_logging=self._debug_logging,
             size_warning_mb=self._log_size_warning_mb,
+            rsync_program=current_rsync_program(),
         )
         # Apply the log and backup fields the dialog may have changed.
         accepted = dialog.exec()
@@ -2198,6 +2210,11 @@ class MainWindow(QMainWindow):
             settings.setValue("logging/debug", self._debug_logging)
             self._log_size_warning_mb = dialog.size_warning_mb()
             settings.setValue("logging/size_warning_mb", self._log_size_warning_mb)
+            try:
+                set_rsync_program(dialog.rsync_program())
+                settings.setValue("advanced/rsync_program", current_rsync_program())
+            except ValueError as exc:
+                self._set_status(str(exc), "error")
             set_debug_enabled(self._debug_logging)
             set_timing_enabled(self._timing_logging)
             if self._hybrid_view is not None:
