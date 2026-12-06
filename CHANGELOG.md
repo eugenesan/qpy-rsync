@@ -66,6 +66,9 @@
 - Diagnostics use one Advanced checkbox (`logging/timing`) plus a per-launch
   `--debug` flag. The old `logging/debug` setting is no longer read or
   written; environment variables remain as aliases (Qt `a71f233`, C5).
+- The comparison status says "building file list" until the first itemized
+  record, and one-line diagnostics report the first stdout read and record
+  (Qt `4bd518b` / `9792efc`, queue item C6).
 - Context menus follow Qt's key map (P/F/R/O/D/Del/X/C/E/Esc, Enter opens),
   tools can be allowed on directories and get up to nine direct shortcuts with
   an overflow menu, and the diff tool accepts local folders (Qt `524e787` /

@@ -71,6 +71,8 @@ class CompareService:
         self._log_seconds = 0.0
         self._total_seconds = 0.0
         self._started_at = perf_counter()
+        self._first_stdout_at = None
+        self._first_record_at = None
         self._line_count = 0
         self.on_started()
         self._runner.start(build_compare_spec(profile))
@@ -114,6 +116,12 @@ class CompareService:
         # not go through compare(); start the total clock on first output too.
         if self._started_at is None:
             self._started_at = perf_counter()
+        if getattr(self, "_first_stdout_at", None) is None:
+            self._first_stdout_at = perf_counter()
+            debug_timing(
+                "rsync dry run: first stdout read",
+                ms=round((self._first_stdout_at - self._started_at) * 1000, 1),
+            )
         self._buffer += text
         parts = re.split(r"[\r\n]", self._buffer)
         self._buffer = parts.pop()
@@ -149,6 +157,12 @@ class CompareService:
             self._diagnostics.append(cleaned)
             return
         self._changes.append(change)
+        if getattr(self, "_first_record_at", None) is None:
+            self._first_record_at = perf_counter()
+            debug_timing(
+                "rsync dry run: first itemized record",
+                ms=round((self._first_record_at - self._started_at) * 1000, 1),
+            )
         # Updating the label for every record is visible work in the GUI;
         # a thousand-record cadence is still live but far cheaper.
         if len(self._changes) % 1000 == 0:

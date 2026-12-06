@@ -4690,8 +4690,8 @@ class MainWindow(QMainWindow):
         self.progress_bar.setVisible(True)
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        self._set_progress_status("Comparing... building file list")
         self._set_state("Comparing...")
+        self._set_progress_status("Comparing... building file list")
         self._append_log("STATE comparing")
 
     def _comparison_items(self, count: int) -> None:

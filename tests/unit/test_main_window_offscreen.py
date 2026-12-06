@@ -3525,3 +3525,16 @@ def test_tab_cycles_panes_and_search_restores_its_origin() -> None:
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def test_compare_status_says_it_is_building_the_file_list() -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window._comparison_started()
+    assert "building file list" in window.status_edit.text()
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()

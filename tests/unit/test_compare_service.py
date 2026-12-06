@@ -109,3 +109,24 @@ def test_compare_service_logs_parse_timing_on_finish() -> None:
     service._finish(ProcessResult(0, "", ""))
     assert any("Compare parse:" in line and "line(s)" in line for line in diagnostics)
     assert not any("Compare parse:" in line for line in logs)
+
+
+def test_first_output_diagnostics_are_reported_once() -> None:
+    from qpy_rsync.backend import diagnostics
+
+    app()
+    service = CompareService()
+    service.on_log = lambda _text: None
+    service.on_items = lambda _count: None
+    lines: list[str] = []
+    diagnostics.set_timing_sink(lines.append)
+    diagnostics.set_timing_enabled(True)
+    try:
+        service._stdout_chunk(">f.st......|qpy-rsync|8|qpy-rsync|2024/01/01|qpy-rsync|file.txt\n")
+        service._stdout_chunk(">f+++++++++|qpy-rsync|8|qpy-rsync|2024/01/01|qpy-rsync|next.txt\n")
+        service._finish(ProcessResult(0, "", ""))
+    finally:
+        diagnostics.set_timing_enabled(False)
+        diagnostics.set_timing_sink(None)
+    assert sum("first stdout read" in line for line in lines) == 1
+    assert sum("first itemized record" in line for line in lines) == 1
