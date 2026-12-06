@@ -852,9 +852,9 @@ def test_context_menu_copies_filename_and_relative_path() -> None:
         view.source, "docs/a.txt", index.data(Qt.ItemDataRole.UserRole), row
     )
     labels = [action.text() for action in menu.actions()]
-    assert "Copy Path" in labels
-    assert "Copy Filename" in labels
-    assert "Copy Relative Path" in labels
+    assert any(label.startswith("Copy Path") for label in labels)
+    assert any(label.startswith("Copy Filename") for label in labels)
+    assert any(label.startswith("Copy Relative Path") for label in labels)
     assert actions["copy_name"] is not None
     assert actions["copy_relative"] is not None
     view.close()
@@ -1355,4 +1355,36 @@ def test_holding_shift_starts_and_cancels_the_focused_tooltip() -> None:
     view._show_focused_tooltip()
     assert view._tooltip_expire_timer.isActive()
     view._hide_focused_tooltip()
+    view.close()
+
+
+def test_context_menu_tools_have_nine_shortcuts_and_directory_filter() -> None:
+    from qpy_rsync.services.external_tools import ExternalTool
+
+    application = app()
+    view = FlatComparisonView()
+    changes = _nested_changes()
+    view.set_changes(changes)
+    tools = [
+        ExternalTool(f"tool{index}", f"tool{index} %a", directories=index == 0)
+        for index in range(11)
+    ]
+    view.set_external_tools(tools)
+    index = view.model.index_for_path("docs/a.txt")
+    row = view.model.row_data(index.row())
+    menu, actions = view._build_context_menu(
+        view.source, "docs/a.txt", index.data(Qt.ItemDataRole.UserRole), row
+    )
+    labels = [action.text() for action in menu.actions()]
+    assert sum("\t" in label for label in labels if "tool" in label) == 9
+    assert any(label.startswith("More tools") for label in labels)
+
+    directory = view.model.index_for_path("docs")
+    drow = view.model.row_data(directory.row())
+    dmenu, _ = view._build_context_menu(
+        view.source, "docs", directory.data(Qt.ItemDataRole.UserRole), drow
+    )
+    dlabels = [action.text() for action in dmenu.actions()]
+    assert any(label.startswith("tool0") for label in dlabels)
+    assert not any(label.startswith("tool1") for label in dlabels)
     view.close()

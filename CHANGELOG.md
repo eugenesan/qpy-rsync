@@ -63,6 +63,10 @@
   / `c50603f`, queue item C30).
 - Holding Shift for 400 ms shows the focused row's tooltip; other keys or
   pointer activity cancel it (Qt `25587fa` / `6790365`, queue item C28).
+- Context menus follow Qt's key map (P/F/R/O/D/Del/X/C/E/Esc, Enter opens),
+  tools can be allowed on directories and get up to nine direct shortcuts with
+  an overflow menu, and the diff tool accepts local folders (Qt `524e787` /
+  `d63f0eb` / `5e786c6`, queue item C27).
 - With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 

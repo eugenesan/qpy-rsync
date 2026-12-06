@@ -1830,19 +1830,19 @@ class FlatComparisonView(QWidget):
             )
             heading.setEnabled(False)
             menu.addSeparator()
-        actions["copy"] = menu.addAction("Copy Path")
+        actions["copy"] = menu.addAction("Copy Path\tP")
         actions["copy"].setEnabled(path is not None)  # type: ignore[union-attr]
-        actions["copy_name"] = menu.addAction("Copy Filename")
+        actions["copy_name"] = menu.addAction("Copy Filename\tF")
         actions["copy_name"].setEnabled(path is not None)  # type: ignore[union-attr]
-        actions["copy_relative"] = menu.addAction("Copy Relative Path")
+        actions["copy_relative"] = menu.addAction("Copy Relative Path\tR")
         actions["copy_relative"].setEnabled(path is not None)  # type: ignore[union-attr]
         if path is not None and self._side_is_local(tree):
             is_directory = bool(getattr(row, "is_directory", False))
             menu.addSeparator()
             if not is_directory:
-                actions["open_file"] = menu.addAction("Open File")
+                actions["open_file"] = menu.addAction("Open File\tO")
             actions["open_directory"] = menu.addAction(
-                "Open in Directory" if not is_directory else "Open Directory"
+                "Open in Directory\tD" if not is_directory else "Open Directory\tD"
             )
         if not is_unchanged:
             menu.addSeparator()
@@ -1883,7 +1883,7 @@ class FlatComparisonView(QWidget):
 
             # Two ways to delete on the destination: a persistent sender-side
             # filter, or a decision that is applied only by the sync step.
-            delete_menu = menu.addMenu("Delete on Destination")
+            delete_menu = menu.addMenu("Delete on Destination\tDel")
             for phrase in delete_phrases_for(path, is_directory=is_directory):
                 action = delete_menu.addAction(phrase.label)
                 action.setData(phrase.pattern)
@@ -1919,18 +1919,29 @@ class FlatComparisonView(QWidget):
 
         # The tools the user configured for the items of the comparison.
         if path:
-            enabled = [tool for tool in self._external_tools if tool.enabled]
+            is_directory = bool(getattr(row, "is_directory", False))
+            enabled = [
+                tool for tool in self._external_tools
+                if tool.enabled and (not is_directory or tool.directories)
+            ]
             if enabled:
                 menu.addSeparator()
-                tool_menu = menu.addMenu("Open with")
                 side = "destination" if tree is self.destination else "source"
-                is_directory = bool(getattr(row, "is_directory", False))
-                for number, tool in enumerate(enabled[:8], 2):
-                    action = tool_menu.addAction(tool.name)
-                    action.setShortcut(str(number))
+                direct = enabled[:9]
+                shortcuts = ("2", "3", "4", "5", "6", "7", "8", "9", "0")
+                for number, tool in zip(shortcuts, direct):
+                    action = menu.addAction(f"{tool.name}\t{number}")
+                    action.setShortcut(number)
                     action.setToolTip(f"Shortcut: {number}")
                     action.setData((tool.name, path, side, is_directory))
                     actions["tools"].append(action)  # type: ignore[union-attr]
+                overflow = enabled[9:]
+                if overflow:
+                    tool_menu = menu.addMenu("More tools")
+                    for tool in overflow:
+                        action = tool_menu.addAction(tool.name)
+                        action.setData((tool.name, path, side, is_directory))
+                        actions["tools"].append(action)  # type: ignore[union-attr]
 
         # Folding is view-only: a folded item stays in the sync and in the
         # totals, it is only out of the way while the tree is examined.
@@ -1946,8 +1957,8 @@ class FlatComparisonView(QWidget):
             else:
                 actions["collapse"] = fold_menu.addAction("Collapse Folder")
             fold_menu.addSeparator()
-        actions["collapse_all"] = fold_menu.addAction("Collapse All Folders")
-        actions["expand_all"] = fold_menu.addAction("Expand All Folders")
+        actions["collapse_all"] = fold_menu.addAction("Collapse All Folders\tC")
+        actions["expand_all"] = fold_menu.addAction("Expand All Folders\tE")
         return menu, actions
 
     def _request_diff(self, index: QModelIndex) -> None:

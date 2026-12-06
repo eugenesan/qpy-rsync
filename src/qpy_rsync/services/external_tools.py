@@ -53,7 +53,7 @@ _KNOWN = {name[1:] for name, _text in PLACEHOLDER_HELP if name != "%%"}
 # gives N, and tool i (1-based) uses ``tools/external/i/<field>``.
 TOOLS_KEY = "tools/external"
 TOOLS_COUNT_KEY = f"{TOOLS_KEY}/count"
-TOOL_FIELDS = ("name", "command", "options", "enabled", "journal", "terminal")
+TOOL_FIELDS = ("name", "command", "options", "enabled", "journal", "terminal", "directories")
 DIFF_COMMAND_KEY = "tools/diff-command"
 
 
@@ -107,6 +107,8 @@ class ExternalTool:
     # inside a terminal emulator instead of detached with no console.
     journal: bool = False
     terminal: bool = False
+    # Offer this tool on directory rows as well as files (Qt C27).
+    directories: bool = False
 
 
 @dataclass(slots=True, frozen=True)
@@ -288,10 +290,11 @@ def load_tools(store: SettingsStore | None = None) -> list[ExternalTool]:
         enabled = _as_bool(settings.value(_tool_key(index, "enabled"), True))
         journal = _as_bool(settings.value(_tool_key(index, "journal"), False))
         terminal = _as_bool(settings.value(_tool_key(index, "terminal"), False))
+        directories = _as_bool(settings.value(_tool_key(index, "directories"), False))
         tools.append(
             ExternalTool(
                 name=name, command=command, options=options, enabled=enabled,
-                journal=journal, terminal=terminal,
+                journal=journal, terminal=terminal, directories=directories,
             )
         )
     return tools
@@ -317,6 +320,7 @@ def save_tools(
         settings.setValue(_tool_key(index, "enabled"), tool.enabled)
         settings.setValue(_tool_key(index, "journal"), tool.journal)
         settings.setValue(_tool_key(index, "terminal"), tool.terminal)
+        settings.setValue(_tool_key(index, "directories"), tool.directories)
     settings.sync()
 
 

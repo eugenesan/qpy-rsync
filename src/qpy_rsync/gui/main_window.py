@@ -5009,6 +5009,7 @@ class MainWindow(QMainWindow):
         ):
             self._add_shortcut(key, button.click)
             # The menu buttons include their shortcut in the state tooltip.
+        self._add_shortcut("Return", self._open_current_context_menu)
         self._add_shortcut("Alt+Return", self._open_current_context_menu)
         self._add_shortcut("Ctrl+T", self._open_current_context_menu)
         for edit in (
@@ -5654,18 +5655,18 @@ class MainWindow(QMainWindow):
         heading = menu.addAction(path or "/")
         heading.setEnabled(False)
         menu.addSeparator()
-        copy_path = menu.addAction("Copy Path")
-        copy_name = menu.addAction("Copy Filename")
-        copy_relative = menu.addAction("Copy Relative Path")
+        copy_path = menu.addAction("Copy Path\tP")
+        copy_name = menu.addAction("Copy Filename\tF")
+        copy_relative = menu.addAction("Copy Relative Path\tR")
         open_file = None
         open_dir = None
         if path:
             menu.addSeparator()
             open_dir = menu.addAction(
-                "Open Directory" if is_dir else "Open in Directory"
+                "Open Directory\tD" if is_dir else "Open in Directory\tD"
             )
             if not is_dir:
-                open_file = menu.addAction("Open File")
+                open_file = menu.addAction("Open File\tO")
         diff = None
         if change is not None:
             menu.addSeparator()
@@ -5701,7 +5702,7 @@ class MainWindow(QMainWindow):
                     entry = filter_menu.addAction(phrase.label)
                     entry.setData(phrase.pattern)
                     filter_actions.append(entry)
-            delete_menu = menu.addMenu("Delete on Destination")
+            delete_menu = menu.addMenu("Delete on Destination\tDel")
             for phrase in delete_phrases_for(path, is_directory=is_dir):
                 entry = delete_menu.addAction(phrase.label)
                 entry.setData(phrase.pattern)
@@ -5712,15 +5713,26 @@ class MainWindow(QMainWindow):
             )
 
         tool_actions = []
-        enabled = [tool for tool in self._external_tools if tool.enabled]
+        enabled = [
+            tool for tool in self._external_tools
+            if tool.enabled and (not is_dir or tool.directories)
+        ]
         if path and enabled:
-            tool_menu = menu.addMenu("Open with")
             side = "destination" if pane == 2 else "source"
-            for number, tool in enumerate(enabled[:8], 2):
-                entry = tool_menu.addAction(tool.name)
+            shortcuts = ("2", "3", "4", "5", "6", "7", "8", "9", "0")
+            for number, tool in zip(shortcuts, enabled[:9]):
+                entry = menu.addAction(f"{tool.name}\t{number}")
+                entry.setShortcut(number)
                 entry.setToolTip(f"Shortcut: {number}")
                 entry.setData((tool.name, path, side, is_dir))
                 tool_actions.append(entry)
+            overflow = enabled[9:]
+            if overflow:
+                tool_menu = menu.addMenu("More tools")
+                for tool in overflow:
+                    entry = tool_menu.addAction(tool.name)
+                    entry.setData((tool.name, path, side, is_dir))
+                    tool_actions.append(entry)
 
         fold_menu = menu.addMenu("Collapse / Expand")
         fold = None
@@ -5729,8 +5741,8 @@ class MainWindow(QMainWindow):
                 "Expand Folder" if view.is_collapsed(path) else "Collapse Folder"
             )
             fold_menu.addSeparator()
-        collapse_all = fold_menu.addAction("Collapse All Folders")
-        expand_all = fold_menu.addAction("Expand All Folders")
+        collapse_all = fold_menu.addAction("Collapse All Folders\tC")
+        expand_all = fold_menu.addAction("Expand All Folders\tE")
 
         chosen = menu.exec(QPoint(x, y))
         if chosen is None:

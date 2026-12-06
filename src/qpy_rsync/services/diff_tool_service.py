@@ -126,23 +126,26 @@ def build_diff_request(
     on_command: Callable[[object], None] | None = None,
     on_log: Callable[[str], None] | None = None,
 ) -> DiffRequest:
-    if change.kind is not ObjectKind.FILE:
-        raise DiffToolError("Only changed regular files can be opened in a diff tool.")
+    if change.kind not in (ObjectKind.FILE, ObjectKind.DIRECTORY):
+        raise DiffToolError("Only changed files and folders can be opened in a diff tool.")
     if change.action not in _COMPARABLE_ACTIONS:
-        raise DiffToolError("The selected change does not have files on both sides.")
+        raise DiffToolError("The selected change does not have items on both sides.")
     resolved_tool = tool or resolve_diff_tool()
 
     source_remote = profile.source.kind is not EndpointKind.LOCAL
     destination_remote = profile.destination.kind is not EndpointKind.LOCAL
     if source_remote and destination_remote:
         raise DiffToolError("At most one endpoint may be remote.")
+    if change.kind is ObjectKind.DIRECTORY and (source_remote or destination_remote):
+        raise DiffToolError("Only local folders can be opened in a diff tool.")
 
     source = Path(profile.source.path).expanduser() / change.path
     destination = Path(profile.destination.path).expanduser() / change.path
-    if not source_remote and not source.is_file():
-        raise DiffToolError(f"Source file does not exist: {source}")
-    if not destination_remote and not destination.is_file():
-        raise DiffToolError(f"Destination file does not exist: {destination}")
+    exists = (lambda item: item.is_dir()) if change.kind is ObjectKind.DIRECTORY else (lambda item: item.is_file())
+    if not source_remote and not exists(source):
+        raise DiffToolError(f"Source item does not exist: {source}")
+    if not destination_remote and not exists(destination):
+        raise DiffToolError(f"Destination item does not exist: {destination}")
     if not source_remote and not destination_remote:
         return DiffRequest(resolved_tool, source, destination)
 

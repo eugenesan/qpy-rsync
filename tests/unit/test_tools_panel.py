@@ -68,7 +68,7 @@ def test_the_context_menu_offers_the_tools() -> None:
     )
     assert len(actions["tools"]) == 1
     entry = actions["tools"][0]
-    assert entry.text() == "Kate"
+    assert entry.text().startswith("Kate")
     # The entry carries the tool, the path, the pane and the kind of item.
     assert entry.data() == ("Kate", "docs/a.txt", "source", False)
     view.close()

@@ -31,7 +31,7 @@ from qpy_rsync.services.external_tools import (
     unknown_placeholders,
 )
 
-COLUMNS = ("Name", "Command", "Options", "Enabled", "Journal", "Terminal")
+COLUMNS = ("Name", "Command", "Options", "Enabled", "Journal", "Terminal", "Dirs")
 
 
 class ExternalToolDialog(QDialog):
@@ -103,6 +103,7 @@ class ExternalToolDialog(QDialog):
             self.enabled_box.setChecked(tool.enabled)
             self.journal_box.setChecked(tool.journal)
             self.terminal_box.setChecked(tool.terminal)
+            self.directories_box.setChecked(tool.directories)
         self.terminal_box.toggled.connect(
             lambda checked: self.journal_box.setDisabled(checked)
         )
@@ -133,6 +134,7 @@ class ExternalToolDialog(QDialog):
             enabled=self.enabled_box.isChecked(),
             journal=self.journal_box.isChecked() and not self.terminal_box.isChecked(),
             terminal=self.terminal_box.isChecked(),
+            directories=self.directories_box.isChecked(),
         )
 
 
@@ -166,6 +168,7 @@ class ToolsPanel(QWidget):
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(6, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.table, 1)
 
         buttons = QHBoxLayout()
@@ -211,6 +214,7 @@ class ToolsPanel(QWidget):
                     else True,
                     journal=self._checked(row, 4),
                     terminal=self._checked(row, 5),
+                    directories=self._checked(row, 6),
                 )
             )
         return tools
@@ -240,6 +244,7 @@ class ToolsPanel(QWidget):
             for column, checked in (
                 (4, tool.journal and not tool.terminal),
                 (5, tool.terminal),
+                (6, tool.directories),
             ):
                 item = QTableWidgetItem("")
                 item.setFlags(

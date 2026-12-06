@@ -167,3 +167,21 @@ def test_remote_staging_reports_command_and_output(tmp_path: Path, monkeypatch) 
     assert any("server:/remote/file.txt" in argument for argument in commands[0].argv())
     assert "sent 42 bytes" in logs
     assert request.destination.read_text() == "remote"
+
+
+def test_local_directories_can_be_diffed(tmp_path) -> None:
+    from qpy_rsync.core.models import Endpoint, SyncProfile
+
+    profile = SyncProfile(
+        "dirs",
+        Endpoint(EndpointKind.LOCAL, str(tmp_path / "a")),
+        Endpoint(EndpointKind.LOCAL, str(tmp_path / "b")),
+    )
+    (tmp_path / "a" / "folder").mkdir(parents=True)
+    (tmp_path / "b" / "folder").mkdir(parents=True)
+    change = Change("folder", ChangeAction.UPDATE_CONTENT, ObjectKind.DIRECTORY, "cd")
+    request = build_diff_request(
+        profile, change, tool=DiffTool("diff", "/usr/bin/diff")
+    )
+    assert request.source.name == "folder"
+    assert request.destination.name == "folder"
