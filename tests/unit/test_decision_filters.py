@@ -44,10 +44,65 @@ def test_included_child_overrides_excluded_directory() -> None:
     assert "- /docs/***" in lines
 
 def test_retained_destination_only_is_protected_but_selected_delete_is_open() -> None:
+    from qpy_rsync.core.enums import SyncMode
+
     profile = SyncProfile("plan", Endpoint(EndpointKind.LOCAL, "/src/"), Endpoint(EndpointKind.LOCAL, "/dst/"))
+    mirror = SyncProfile("plan", Endpoint(EndpointKind.LOCAL, "/src/"), Endpoint(EndpointKind.LOCAL, "/dst/"))
+    mirror.transfer.sync_mode = SyncMode.MIRROR
     change = Change("extra.txt", ChangeAction.DESTINATION_ONLY, ObjectKind.FILE, "*deleting")
-    retained = build_execution_plan(profile, [change], ChangeDecisions())
+    retained = build_execution_plan(mirror, [change], ChangeDecisions())
     assert decision_filter_lines(retained) == ["P /extra.txt", "- /extra.txt"]
+    # Without deletion nothing touches the retained item: no rules are needed.
+    update = build_execution_plan(profile, [change], ChangeDecisions())
+    assert decision_filter_lines(update) == []
     decisions = ChangeDecisions(); decisions.set("extra.txt", ChangeDecision.INCLUDE)
-    selected = build_execution_plan(profile, [change], decisions)
+    selected = build_execution_plan(mirror, [change], decisions)
     assert decision_filter_lines(selected) == []
+
+
+def test_excluded_directory_uses_one_wildcard_rule() -> None:
+    from qpy_rsync.core.enums import SyncMode
+
+    changes = [
+        Change("big", ChangeAction.DESTINATION_ONLY, ObjectKind.DIRECTORY, ".d...p....."),
+    ]
+    changes.extend(
+        Change(f"big/f{index}.bin", ChangeAction.DESTINATION_ONLY, ObjectKind.FILE, "*deleting")
+        for index in range(200)
+    )
+    changes.append(Change("big/sub", ChangeAction.DESTINATION_ONLY, ObjectKind.DIRECTORY, ".d...p....."))
+    changes.append(Change("big/sub/deep.bin", ChangeAction.DESTINATION_ONLY, ObjectKind.FILE, "*deleting"))
+    decisions = ChangeDecisions(); decisions.reconcile(changes)
+    decisions.set("big", ChangeDecision.EXCLUDE)
+    mirror = SyncProfile("plan", Endpoint(EndpointKind.LOCAL, "/src/"), Endpoint(EndpointKind.LOCAL, "/dst/"))
+    mirror.transfer.sync_mode = SyncMode.MIRROR
+    mirror_plan = build_execution_plan(mirror, changes, decisions)
+    assert decision_filter_lines(mirror_plan) == ["P /big/***", "- /big/***"]
+
+    # In Update there is nothing to protect, but a source-side excluded tree
+    # still needs one wildcard rule.
+    source = [
+        Change("big", ChangeAction.CREATE, ObjectKind.DIRECTORY, "cd+++++++++"),
+    ]
+    source.extend(
+        Change(f"big/f{index}.bin", ChangeAction.CREATE, ObjectKind.FILE, ">f+++++++++")
+        for index in range(200)
+    )
+    source_decisions = ChangeDecisions(); source_decisions.reconcile(source)
+    source_decisions.set("big", ChangeDecision.EXCLUDE)
+    profile = SyncProfile("plan", Endpoint(EndpointKind.LOCAL, "/src/"), Endpoint(EndpointKind.LOCAL, "/dst/"))
+    update_plan = build_execution_plan(profile, source, source_decisions)
+    assert decision_filter_lines(update_plan) == ["- /big/***"]
+
+
+def test_nested_excluded_directories_collapse_to_top_level_only() -> None:
+    changes = [
+        Change("big", ChangeAction.CREATE, ObjectKind.DIRECTORY, "cd+++++++++"),
+        Change("big/sub", ChangeAction.CREATE, ObjectKind.DIRECTORY, "cd+++++++++"),
+        Change("big/sub/deep.bin", ChangeAction.CREATE, ObjectKind.FILE, ">f+++++++++"),
+    ]
+    decisions = ChangeDecisions(); decisions.reconcile(changes)
+    decisions.set("big", ChangeDecision.EXCLUDE)
+    profile = SyncProfile("plan", Endpoint(EndpointKind.LOCAL, "/src/"), Endpoint(EndpointKind.LOCAL, "/dst/"))
+    lines = decision_filter_lines(build_execution_plan(profile, changes, decisions))
+    assert lines == ["- /big/***"]

@@ -66,6 +66,8 @@ class ExecutionPlan:
     destination_operand: str
     items: tuple[PlanItem, ...]
     summary: PlanSummary
+    # Mirror/delete mode: a retained destination-only item is touched.
+    deletes: bool = False
     decision_signature: str = ""
     # A cheap content fingerprint used to reuse generated rsync filter rules
     # when a rebuilt plan has exactly the same items and decisions.
@@ -302,6 +304,7 @@ def build_execution_plan(
         destination_operand=profile.destination.rsync_operand(),
         items=tuple(items),
         summary=summary,
+        deletes=profile.transfer.mirror_enabled,
         comparison_signature=comparable,
     )
 

@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QPlainTextEdit
 
 from qpy_rsync.core.changes import Change, ChangeAction, ChangeDecisions, ObjectKind
-from qpy_rsync.core.enums import EndpointKind
+from qpy_rsync.core.enums import EndpointKind, SyncMode
 from qpy_rsync.core.execution_plan import build_execution_plan
 from qpy_rsync.core.models import BackupOptions, Endpoint, SyncProfile
 from qpy_rsync.gui.sync_confirmation import SyncConfirmationDialog, confirmation_summary
@@ -174,6 +174,8 @@ def test_command_and_rule_boxes_are_resizable_and_wrap() -> None:
 def test_confirmation_shows_the_decision_rule_contents() -> None:
     application = app()
     item = profile()
+    # Protection rules are only needed when the run actually deletes.
+    item.transfer.sync_mode = SyncMode.MIRROR
     plan = build_execution_plan(
         item,
         [

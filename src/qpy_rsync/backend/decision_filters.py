@@ -55,8 +55,62 @@ def decision_filter_lines(plan: ExecutionPlan) -> list[str]:
             traversal.add("/" + "/".join(parts[:position]) + "/")
     lines.extend(f"+ {path}" for path in sorted(traversal))
     lines.extend(f"+ {_pattern(item)}" for item in included_overrides)
+
+    # Pass 4: one wildcard rule per excluded directory. Writing a rule for
+    # every descendant made rsync match each file against tens of thousands
+    # of patterns when a large folder was excluded. The directory wildcard
+    # covers the same tree in one line; included overrides above still win
+    # because rsync uses first-match-wins.
+    top_level_excluded = set()
+    for path in excluded_directories:
+        parent = path.rpartition("/")[0]
+        if not parent or parent not in excluded_directories:
+            top_level_excluded.add(path)
+
+    def under(path: str, folder: str) -> bool:
+        return path == folder or path.startswith(folder + "/")
+
+    # A broad protect rule must not hide an explicitly included deletion
+    # (for example an included destination-only item nested in the folder).
+    # Such a folder keeps the per-item rules.
+    optimized_excluded = set()
+    for folder in top_level_excluded:
+        included_deletion = any(
+            item.included
+            and under(item.path.strip("/"), folder)
+            and item.action in {ChangeAction.DELETE, ChangeAction.DESTINATION_ONLY}
+            for item in plan.items
+        )
+        if not included_deletion:
+            optimized_excluded.add(folder)
+
+    for folder in sorted(optimized_excluded):
+        needs_rule = False
+        needs_protection = False
+        for item in plan.items:
+            if item.included or not under(item.path.strip("/"), folder):
+                continue
+            if not plan.deletes and item.action is ChangeAction.DESTINATION_ONLY:
+                continue
+            needs_rule = True
+            if item.action in {ChangeAction.DELETE, ChangeAction.DESTINATION_ONLY}:
+                needs_protection = True
+        if not needs_rule:
+            continue
+        if needs_protection:
+            lines.append(f"P /{folder}/***")
+        lines.append(f"- /{folder}/***")
+
+    # Pass 5: protect and exclude the remaining individual items. Items under
+    # an excluded directory are already covered by its wildcard rule. Without
+    # deletion (Update, New only) a destination-only item is never touched.
     for item in plan.items:
         if item.included:
+            continue
+        if not plan.deletes and item.action is ChangeAction.DESTINATION_ONLY:
+            continue
+        path = item.path.strip("/")
+        if any(under(path, folder) for folder in optimized_excluded):
             continue
         pattern = _pattern(item)
         if item.action in {ChangeAction.DELETE, ChangeAction.DESTINATION_ONLY}:
