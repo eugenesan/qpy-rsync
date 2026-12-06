@@ -1701,16 +1701,12 @@ class FlatComparisonView(QWidget):
         QDesktopServices.openUrl(QUrl.fromLocalFile(self._local_path(tree, path)))
 
     def _open_local_directory(self, tree: QTableView, path: str) -> None:
-        """Open the file manager at the item or at the directory that holds it."""
+        """Reveal the item in the file manager (Qt FileManager1 parity)."""
         from pathlib import Path as _Path
 
-        from PySide6.QtCore import QUrl
-        from PySide6.QtGui import QDesktopServices
+        from qpy_rsync.services.file_reveal import reveal_file
 
-        target = _Path(self._local_path(tree, path))
-        if not target.is_dir():
-            target = target.parent
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+        reveal_file(_Path(self._local_path(tree, path)))
 
     def _absolute_path(self, tree: QTableView, path: str | None) -> str:
         if not path:

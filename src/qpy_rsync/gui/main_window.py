@@ -5667,8 +5667,10 @@ class MainWindow(QMainWindow):
         elif chosen is copy_relative:
             QApplication.clipboard().setText(path.strip("/"))
         elif chosen is open_file or chosen is open_dir:
+            from qpy_rsync.services.file_reveal import reveal_file
+
             root = self.source_edit.text() if pane == 0 else self.destination_edit.text()
-            self._open_path(Path(root) / path, "file" if chosen is open_file else "directory")
+            reveal_file(Path(root) / path)
         elif chosen is diff:
             self._open_diff_tool(change)
         elif chosen is include_item:

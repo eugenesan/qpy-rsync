@@ -53,6 +53,8 @@
 - The journal header has buttons for beginning / previous operation / next
   operation / end. Commands are yellow and journal timestamps show whole
   seconds (Qt `ce72c85` etc., queue item C25).
+- "Open in Directory" now asks FileManager1 to select the item itself and
+  falls back to opening the parent directory (Qt `c0f6875`, queue item C26).
 - With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 
