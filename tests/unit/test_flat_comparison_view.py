@@ -1327,3 +1327,32 @@ def test_double_click_in_the_decisions_column_or_root_does_not_collapse() -> Non
     assert view.is_collapsed("docs")
     view.close()
     application.processEvents()
+
+
+def test_holding_shift_starts_and_cancels_the_focused_tooltip() -> None:
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+
+    application = app()
+    view = FlatComparisonView()
+    view.set_changes(_nested_changes())
+    view.source.setCurrentIndex(view.model.index_for_path("docs"))
+    shift = QKeyEvent(
+        QEvent.Type.KeyPress, Qt.Key.Key_Shift, Qt.KeyboardModifier.ShiftModifier
+    )
+    view.eventFilter(view.source, shift)
+    assert view._tooltip_hold_timer.isActive()
+    other = QKeyEvent(
+        QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.ShiftModifier
+    )
+    view.eventFilter(view.source, other)
+    assert not view._tooltip_hold_timer.isActive()
+
+    view.eventFilter(view.source, shift)
+    view.show()
+    application.processEvents()
+    view.source.setFocus()
+    view._show_focused_tooltip()
+    assert view._tooltip_expire_timer.isActive()
+    view._hide_focused_tooltip()
+    view.close()

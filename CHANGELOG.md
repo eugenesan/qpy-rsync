@@ -61,6 +61,8 @@
 - Tab / Shift+Tab cycle Source → Decisions → Destination, and Esc in the
   search field restores the pane and row where the search began (Qt `524e787`
   / `c50603f`, queue item C30).
+- Holding Shift for 400 ms shows the focused row's tooltip; other keys or
+  pointer activity cancel it (Qt `25587fa` / `6790365`, queue item C28).
 - With diagnostics enabled, the session log records unchanged-filter prune
   counts and loaded-vs-visible NoChange rows (Qt `bdbd998` / `747843e`, C18).
 

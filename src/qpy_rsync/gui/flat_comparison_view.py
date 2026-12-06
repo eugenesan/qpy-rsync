@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QTableView,
     QToolButton,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -595,6 +596,15 @@ class FlatComparisonView(QWidget):
         layout.addWidget(self.splitter)
 
         self.inventory_button.toggled.connect(self.inventory_toggled.emit)
+        # Holding Shift shows the focused row's tooltip without moving the
+        # mouse (Qt C28). Any other key or pointer activity cancels it.
+        self._tooltip_hold_timer = QTimer(self)
+        self._tooltip_hold_timer.setSingleShot(True)
+        self._tooltip_hold_timer.setInterval(400)
+        self._tooltip_hold_timer.timeout.connect(self._show_focused_tooltip)
+        self._tooltip_expire_timer = QTimer(self)
+        self._tooltip_expire_timer.setSingleShot(True)
+        self._tooltip_expire_timer.timeout.connect(self._hide_focused_tooltip)
         self.search_edit.installEventFilter(self)
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
@@ -908,6 +918,8 @@ class FlatComparisonView(QWidget):
             if pane is not None
         ]
         event_type = getattr(event, "type", lambda: None)()
+        if watched in panes:
+            self._filter_focused_tooltip_keys(event_type, event)
         if watched is getattr(self, "search_edit", None):
             if event_type == QEvent.Type.KeyPress:
                 key = getattr(event, "key", lambda: None)()
@@ -1705,6 +1717,51 @@ class FlatComparisonView(QWidget):
         from PySide6.QtGui import QDesktopServices
 
         QDesktopServices.openUrl(QUrl.fromLocalFile(self._local_path(tree, path)))
+
+    def _filter_focused_tooltip_keys(self, event_type, event) -> None:
+        if event_type not in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            if event_type in (
+                QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+                QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseMove,
+                QEvent.Type.Wheel, QEvent.Type.FocusOut,
+            ):
+                self._hide_focused_tooltip()
+            return
+        key = getattr(event, "key", lambda: None)()
+        repeat = bool(getattr(event, "isAutoRepeat", lambda: False)())
+        if key == Qt.Key.Key_Shift and not repeat:
+            if event_type == QEvent.Type.KeyPress:
+                self._hide_focused_tooltip()
+                self._tooltip_hold_timer.start()
+            return
+        if key == Qt.Key.Key_Shift and repeat:
+            return
+        self._hide_focused_tooltip()
+
+    def _show_focused_tooltip(self) -> None:
+        focus = QApplication.focusWidget()
+        panes = (self.source, self.action, self.destination)
+        if focus not in panes:
+            return
+        index = focus.currentIndex()
+        if not index.isValid():
+            return
+        text = str(self.model.data(index, Qt.ItemDataRole.ToolTipRole) or "")
+        if not text:
+            return
+        rect = focus.visualRect(index)
+        if rect.isEmpty():
+            return
+        QToolTip.showText(
+            focus.viewport().mapToGlobal(rect.center()), text, focus,
+            QRect(), 10000,
+        )
+        self._tooltip_expire_timer.start(10000)
+
+    def _hide_focused_tooltip(self) -> None:
+        self._tooltip_hold_timer.stop()
+        self._tooltip_expire_timer.stop()
+        QToolTip.hideText()
 
     def _open_local_directory(self, tree: QTableView, path: str) -> None:
         """Reveal the item in the file manager (Qt FileManager1 parity)."""
