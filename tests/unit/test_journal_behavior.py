@@ -184,8 +184,10 @@ def test_journal_does_not_double_timestamp_a_prefixed_line() -> None:
         for row in range(window.log.document().blockCount())
     ]
     assert len(lines) == 2
-    assert lines[0].endswith("10:11:12.34 already stamped")
-    assert lines[0].count("10:11:12.34") == 1  # one timestamp only
+    # The journal rounds HH:MM:SS.ss stamps to whole seconds; the session
+    # log keeps the original timestamp.
+    assert lines[0].endswith("10:11:12 already stamped")
+    assert lines[0].count("10:11:12") == 1  # one timestamp only
     assert lines[1].endswith("2026-11-26T10:11:12.345+00:00 iso stamped")
     assert lines[1].count("10:11:12.345") == 1
     window.close()
