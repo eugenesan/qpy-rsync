@@ -105,7 +105,9 @@ class ExternalToolDialog(QDialog):
             self.enabled_box.setChecked(tool.enabled)
             self.journal_box.setChecked(tool.journal)
             self.terminal_box.setChecked(tool.terminal)
-            self.directories_box.setChecked(tool.directories)
+            directories_box = getattr(self, "directories_box", None)
+            if directories_box is not None:
+                directories_box.setChecked(tool.directories)
         self.terminal_box.toggled.connect(
             lambda checked: self.journal_box.setDisabled(checked)
         )
@@ -129,6 +131,7 @@ class ExternalToolDialog(QDialog):
         command = self.command_edit.text().strip()
         if not name or not command:
             raise ExternalToolError("A tool needs a name and a command.")
+        directories_box = getattr(self, "directories_box", None)
         return ExternalTool(
             name=name,
             command=command,
@@ -136,7 +139,9 @@ class ExternalToolDialog(QDialog):
             enabled=self.enabled_box.isChecked(),
             journal=self.journal_box.isChecked() and not self.terminal_box.isChecked(),
             terminal=self.terminal_box.isChecked(),
-            directories=self.directories_box.isChecked(),
+            directories=bool(
+                directories_box is not None and directories_box.isChecked()
+            ),
         )
 
 
