@@ -19,7 +19,7 @@ from .icons import (
     ACTION_LABELS,
     action_icon,
     conflict_icon,
-    folder_icon,
+    directories_icon,
     excluded_icon,
     unchanged_icon,
     undo_icon,
@@ -152,7 +152,7 @@ class ActionFilterBar(QWidget):
         # The directory filter belongs with the other toggles at the right;
         # number 9 keeps it out of the action filters' 1..8 sequence.
         self.directory_filter_box = QCheckBox(self)
-        self.directory_filter_box.setIcon(folder_icon())
+        self.directory_filter_box.setIcon(directories_icon())
         self.directory_filter_box.setIconSize(QSize(CONTROL_ICON_SIZE, CONTROL_ICON_SIZE))
         self.directory_filter_box.setFixedSize(CONTROL_ICON_SIZE + 20, CONTROL_SIZE)
         self.directory_filter_box.setToolTip(

@@ -479,9 +479,11 @@ def filters_icon(*, active: bool = False, stale: bool = False) -> QIcon:
 
 
 def inventory_mode_icon() -> QIcon:
-    """The system icon for the inventory-after-compare toggle."""
+    """The system icon for the inventory-after-compare toggle (Qt mapping)."""
     return _theme_icon(
-        "view-list-details", "view-list-tree", fallback=QStyle.StandardPixmap.SP_FileDialogListView
+        "auto-transition-symbolic",
+        "view-list-details", "view-list-tree",
+        fallback=QStyle.StandardPixmap.SP_FileDialogListView,
     )
 
 
@@ -636,7 +638,10 @@ def folder_sync_changed_icon() -> QIcon:
 
 @lru_cache(maxsize=None)
 def unchanged_icon() -> QIcon:
-    """Checkmark for an unchanged item (also the inventory button)."""
+    """Unchanged toggle icon: themed first (Qt), checkmark fallback."""
+    themed = QIcon.fromTheme("auto-transition-symbolic")
+    if not themed.isNull():
+        return themed
     return _checkmark_icon(ACTION_COLORS[ChangeAction.NO_CHANGE])
 
 
@@ -658,8 +663,20 @@ def _checkmark_icon(color: QColor) -> QIcon:
 
 
 @lru_cache(maxsize=None)
+def directories_icon() -> QIcon:
+    """Directories-filter icon: themed first (Qt), folder glyph fallback."""
+    themed = QIcon.fromTheme("folder-edit-sign-decrypted-symbolic")
+    if not themed.isNull():
+        return themed
+    return folder_icon()
+
+
+@lru_cache(maxsize=None)
 def excluded_icon() -> QIcon:
-    """Eye with a slash, for the items the user excluded from the comparison."""
+    """Excluded toggle icon: themed first, eye-with-slash fallback."""
+    themed = QIcon.fromTheme("show-menu-symbolic")
+    if not themed.isNull():
+        return themed
     pixmap, painter = _pixmap()
     painter.setPen(_pen(QColor("#6b7280"), 1.8))
     # The outline of an eye.

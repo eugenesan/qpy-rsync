@@ -57,3 +57,39 @@ def test_app_menu_fallback_is_not_a_faded_grey() -> None:
     assert icons._menu_fallback_color() == QApplication.palette().color(
         QPalette.ColorRole.WindowText
     )
+
+
+def test_action_toolbar_icons_prefer_qt_theme_names(monkeypatch) -> None:
+    app()
+    calls: list[str] = []
+    original = icons.QIcon.fromTheme
+    sentinel = _themed_icon()
+
+    def from_theme(name: str) -> QIcon:
+        calls.append(name)
+        return sentinel
+
+    for function in (
+        icons.excluded_icon,
+        icons.unchanged_icon,
+        icons.directories_icon,
+    ):
+        function.cache_clear()
+    monkeypatch.setattr(icons.QIcon, "fromTheme", staticmethod(from_theme))
+    try:
+        assert icons.excluded_icon() is sentinel
+        assert icons.unchanged_icon() is sentinel
+        assert icons.directories_icon() is sentinel
+    finally:
+        for function in (
+            icons.excluded_icon,
+            icons.unchanged_icon,
+            icons.directories_icon,
+        ):
+            function.cache_clear()
+        monkeypatch.setattr(icons.QIcon, "fromTheme", original)
+    assert calls == [
+        "show-menu-symbolic",
+        "auto-transition-symbolic",
+        "folder-edit-sign-decrypted-symbolic",
+    ]
