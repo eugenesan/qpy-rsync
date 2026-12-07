@@ -29,8 +29,8 @@ Working and verified:
 Both configurations are green:
 
 ```sh
-./qpy-rsync-test.sh -q                 # 570 passed, Python view
-QPY_HYBRID_VIEW=1 ./qpy-rsync-test.sh -q   # 570 passed, native view
+./qpy-rsync-test.sh -q                 # 602 passed, Python view
+QPY_HYBRID_VIEW=1 ./qpy-rsync-test.sh -q   # 602 passed, native view
 ```
 
 ## Build
