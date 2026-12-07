@@ -11,7 +11,7 @@ the qpy commit that closed them.
 
 Baseline for this list:
 - qt-rsync `master` at `a2ddbc3` (release `0.4.1` plus the directory-tooltip fix)
-- qpy-rsync `main` at `3b6b752` (plus this documentation commit) (release `0.4.1` plus the backports below)
+- qpy-rsync `main` at `889f895` (plus this documentation commit) (release `0.4.1` plus the backports below)
 
 ## Queue
 
@@ -27,8 +27,8 @@ Baseline for this list:
 | C7 | Medium | Done (ac20b05) | `--rsync-path` + `advanced/rsync_program` (local rsync executable) | `core/Command.cpp` `resolveRsyncProgram` | `backend/rsync_command.py` hardcodes `rsync`; no CLI or setting |
 | C11 | Low-Med | Done (b90997e) | Journal a diagnostic for unsupported profile schema / unparseable JSON | `core/Storage.cpp` `profileFromJson` diagnostic | `storage/profile_store.py` defaults silently; only a modal on parse failure |
 | C2 | Low | Done (4daf387) | `FileLock` destructor releases the lock on abnormal teardown | `core/Storage.h` `~FileLock` | `storage/instance_lock.py` has `release()` but no `__del__` |
-| C9 | Low-Med | Open | Log naming `<profile>-journal.log` / `<profile>-rsync.log`; drop `logging/file` and `--log-file` | `core/Paths.cpp`, `ui/SettingsDialog.cpp`, `app/StartupOptions.cpp` | `app-*.log` / `rsync-*.log`, editable log path and `--log-file` remain |
-| C10 | Low | Open | One `<temp>/qt-rsync.<PID>/` root for rules, spools, diff staging and reports | `core/Paths.cpp`, `ui/MainWindow.cpp` | random-suffix `tempfile` files, no PID root, no mismatch report files |
+| C9 | Low-Med | Done (534ab04) | Log naming `<profile>-journal.log` / `<profile>-rsync.log`; drop `logging/file` and `--log-file` | `core/Paths.cpp`, `ui/SettingsDialog.cpp`, `app/StartupOptions.cpp` | `app-*.log` / `rsync-*.log`, editable log path and `--log-file` remain |
+| C10 | Low | Done (adc1f8d) | One `<temp>/qt-rsync.<PID>/` root for rules, spools, diff staging and reports | `core/Paths.cpp`, `ui/MainWindow.cpp` | random-suffix `tempfile` files, no PID root, no mismatch report files |
 | C15 | Medium | Done (abfb8a4) | Toolbar: Profiles left of Filters, Edit Profile button, Log left of Settings, backup actions in Profiles menu | `ui/MainWindow.cpp` `4d6439a` | `gui/main_window.py` keeps Filters → Profiles, has no Edit button, standalone Backup button |
 | C16 | Low-Med | Done (4ecccd2) | Journal header `Journal of profile: <name> [modified]` with file-path tooltip; profile-aware Edit tooltip | `ui/MainWindow.cpp` `b60ffbe`, `2a6b805` | no journal header; profile marker only on Profiles button |
 | C17 | Medium | Done (ebd69c3) | Unchanged matching: symlink `link -> target` normalization, skip metadata-only changes when pruning ancestors, expand folds when Show Unchanged turns on | `core/Parser.cpp`, `ui/MainWindow.cpp` `df3675b`, `bdbd998` | `backend/inventory.py` keys by decorated path and prunes from all changes; folds retained |
@@ -36,13 +36,13 @@ Baseline for this list:
 | C19 | Medium | Done (8122b33) | `--dir-pair` isolated temp profile based on default settings | `ui/MainWindow.cpp` `df3675b` | `gui/main_window.py` rebaselines the restored recent profile |
 | C20 | Low | Done (4481989) | Discard temp profile on profile switch, but only after the new profile is locked | `ui/MainWindow.cpp` `bdbd998`, `7733855` | temp JSON/lock/logs linger after switching |
 | C21 | High | Done (317afbc) | Collapse excluded-directory decision rules to one wildcard per top-level folder | `core/Plan.cpp` `decisionFilterLines` | `backend/decision_filters.py` still writes `P`/`-` per excluded descendant; a large excluded folder creates a huge rule list |
-| C22 | Medium | Open (optional patched rsync) | Per-profile `--fuzzy-tree` / Both, capability probe, startup version/capability journal, tree-basis advisory aggregate and blocks stat | `core/Command.cpp`, `core/RsyncCapabilities.cpp`, `core/Parser.cpp`, `ui/ProfileEditorDialog.cpp` | profile has only a `fuzzy` boolean; `qpy_rsync` passes only `--fuzzy`, has no probe/fallback or tree-basis parsing |
+| C22 | Medium | Done (889f895) | Per-profile `--fuzzy-tree` / Both, capability probe, startup version/capability journal, tree-basis advisory aggregate and blocks stat | `core/Command.cpp`, `core/RsyncCapabilities.cpp`, `core/Parser.cpp`, `ui/ProfileEditorDialog.cpp` | profile has only a `fuzzy` boolean; `qpy_rsync` passes only `--fuzzy`, has no probe/fallback or tree-basis parsing |
 | C23 | Medium | Done (64e2c22) | External-tool journal capture and terminal-window launch | `core/ExternalTools.*`, `ui/MainWindow.cpp` `launchTool` | `services/external_tools.py` stores only name/command/options/enabled and launches detached; no output capture or terminal |
 | C24 | Medium | Done (46e7c9f) | Settings **Defaults** resets only the current tab; completion sounds off by default | `ui/SettingsDialog.cpp` `resetGeneral`/`resetLogging`/...; `sound/enabled` | `_reset_defaults()` resets all settings and turns sound on; `sound/enabled` defaults to true |
 | C25 | Low-Med | Done (72402b8) | Journal operation navigation buttons, yellow command starts, seconds-only faded timestamps | `ui/MainWindow.cpp` journal header/`appendJournalLine` | no journal header buttons; timestamp/severity styling differs |
 | C26 | Low | Done (67c0dcc) | **Open File in a Directory** through the freedesktop FileManager1 D-Bus service | `ui/MainWindow.cpp` reveal helper | qpy opens the containing directory directly; no reveal-file call |
 | C27 | Low | Done (9ee30c2) | Context menu/diff-tool parity: Enter/Alt+Enter menu, P/F/R/O/D/Del/X/C/E keys, directory flags, fixed diff row that can diff folders | `ui/ComparisonView.cpp`, `ui/SettingsDialog.cpp` | qpy has its own context menu and separate diff command, not the fixed Tools row/directory semantics |
-| C28 | Low | Done (95948db) | Hold Shift for 400 ms to show the focused row’s tooltip | `ui/ComparisonView.cpp` event filter/timers | no keyboard-held tooltip equivalent |
+| C28 | Low | Done (95948db+7ccd578) | Hold Shift for 400 ms to show the focused row’s tooltip | `ui/ComparisonView.cpp` event filter/timers | no keyboard-held tooltip equivalent |
 | C29 | Low | Done (085f6d5) | Review-dialog dry-run instead of synchronizing, per-run raw-log review, and a fresh journal header after Clear Log | `ui/SyncDialog.cpp`, `ui/MainWindow.cpp` | no review dry-run/per-run log option; clear log does not write a fresh header |
 | C30 | Low | Done (fba47f2) | Tab/Shift+Tab pane cycling and search-origin focus restore | `ui/ComparisonView.cpp`, `ui/MainWindow.cpp` | qpy has search shortcuts and native focus preservation; verify before porting the Tab cycle |
 
@@ -185,6 +185,10 @@ labels.
 Scope: rename helpers, drop the path edit and CLI option, add run labels,
 update docs/tests. Existing logs are not migrated.
 
+Done in `534ab04`: logs are `<profile>-journal.log` / `<profile>-rsync.log`,
+the editable log path and `--log-file` were removed, and raw rsync output
+carries one `[qt-rsync:<run>]` header per run. Existing logs are not migrated.
+
 ### C10 — PID temp root (Low)
 
 Qt: `<temp>/qt-rsync.<PID>/{plan.rules, rsync-<n>, diff/, reports}` created
@@ -195,6 +199,11 @@ qpy: random `tempfile` names; mismatch is dialog/journal only.
 
 Scope: add a temp-root helper, route rules/staging through it, optionally
 report files, clean up on close.
+
+Done in `adc1f8d`: decision rules and diff staging live under
+`<temp>/qt-rsync.<PID>/` through a refcounted helper (`core/temp_paths.py`).
+qpy uses QProcess pipes rather than spool files, so no `rsync-<n>` spools or
+mismatch-report files are created.
 
 ### C15 — Toolbar and profile-menu layout (Medium)
 
@@ -308,6 +317,11 @@ patched rsync fork; keep it optional.
 Scope: profile field + editor combo, command builder flag, capability helper,
 startup journal lines, advisory parser aggregate, and tests. Reuse Qt’s
 `docs/fuzzy-tree-gui-testing.md`.
+
+Done in `889f895`: `transfer.fuzzy_tree`, the Fuzzy basis combo, sync-only
+capability-gated `--fuzzy-tree --info=copy1`, one-time remote retry without
+the flag, startup program/version/capability journal lines, and the
+`Tree basis:` aggregate (including the blocks-touched summary prefix).
 
 ### C23 — External-tool journal capture and terminal launch (Medium)
 
@@ -456,12 +470,10 @@ qpy:
 
 ## Status
 
-All queue items except the optional patched-rsync feature (C22) and the two
-low-value hygiene items (C9, C10) were backported in one batch on 2026-12-06;
-each row above names the commit that closed it. C14 was an outdated claim,
-corrected above. The full suite passes in both view modes: 570 tests with
-native-hybrid views and 570 with the legacy Python views.
+All action items in this queue were backported on 2026-12-06; each row above
+names the commit that closed it. C14 was an outdated claim, corrected above.
+The full suite passes in both view modes: 592 tests with native-hybrid views
+and 592 with the legacy Python views.
 
-Remaining open work (only on explicit request): C9 log naming/CLI removal,
-C10 PID temp root, C22 patched-rsync `--fuzzy-tree` support, and the
-intentional divergences C12/C13.
+Remaining work is only the intentional divergences C12/C13, which are not
+planned for porting.
