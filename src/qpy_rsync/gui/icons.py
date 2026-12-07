@@ -478,6 +478,16 @@ def filters_icon(*, active: bool = False, stale: bool = False) -> QIcon:
     return QIcon(pixmap)
 
 
+@lru_cache(maxsize=None)
+def overview_mode_icon() -> QIcon:
+    """Overview Sync-mode toggle icon (Qt ``overview-mode`` mapping)."""
+    return _theme_icon(
+        "black_sum-symbolic", "black_sum",
+        "cloud-upload-symbolic", "cloud-upload", "go-up",
+        fallback=QStyle.StandardPixmap.SP_ArrowUp,
+    )
+
+
 def inventory_mode_icon() -> QIcon:
     """The system icon for the inventory-after-compare toggle (Qt mapping)."""
     return _theme_icon(

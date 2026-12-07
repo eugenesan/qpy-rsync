@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from contextlib import contextmanager
+from types import SimpleNamespace
 from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
 from typing import Any, Iterator
@@ -277,6 +278,12 @@ class FlatChangeModel(QAbstractTableModel):
         # Sizes of the changes, kept flat for the filter pass that also
         # collects the overview aggregates.
         self._change_sizes: list[int] = []
+        self._change_object_sizes: list[int] = []
+        self.overview_sync_mode: bool = False
+        self._visual_stats: dict[str, int] = {
+            "count": 0, "size": 0, "creates": 0, "updates": 0,
+            "metadata": 0, "deletions": 0, "deleted_size": 0, "kept": 0,
+        }
         # Decisions are rare compared with filter changes, so the effective
         # action of each change is computed once and reused by every pass.
         self._change_effective_actions: list[ChangeAction] = []
@@ -351,6 +358,7 @@ class FlatChangeModel(QAbstractTableModel):
         # The directory pass normally fills this; keep it indexable when it
         # is skipped because a native view owns the display.
         self._change_destination_sizes = [0] * len(self.changes)
+        self._change_object_sizes = [int(change.size or 0) for change in self.changes]
         if skip_reconcile:
             # Only NO_CHANGE rows were added or removed. The executable items
             # and every decision are unchanged, so re-deriving defaults for
@@ -393,6 +401,7 @@ class FlatChangeModel(QAbstractTableModel):
         self._change_action_ok = []
         self._change_destination_sizes = []
         self._change_sizes = [int(change.size or 0) for change in self.changes]
+        self._change_object_sizes = list(self._change_sizes)
         self._change_effective_actions = [
             self.effective_action_of_change(change) for change in self.changes
         ]
@@ -1182,6 +1191,16 @@ class FlatChangeModel(QAbstractTableModel):
         total_counts: list[list[int]] = [[0, 0, 0, 0, 0] for _ in dir_paths]
         change_actions = [change.action for change in self.changes]
         change_sizes = self._change_sizes
+        change_object_sizes = (
+            self._change_object_sizes
+            if len(self._change_object_sizes) == len(self.changes)
+            else change_sizes
+        )
+        effective_actions = self._change_effective_actions
+        visual_stats = {
+            "count": 0, "size": 0, "creates": 0, "updates": 0,
+            "metadata": 0, "deletions": 0, "deleted_size": 0, "kept": 0,
+        }
         change_destination_sizes = self._change_destination_sizes
         row_dir_index = self._row_dir_index
         exclusion = self.exclusion
@@ -1221,25 +1240,25 @@ class FlatChangeModel(QAbstractTableModel):
                         continue
                 elif not directory.visible:
                     continue
-                if (
-                    directory.own_change_index >= 0
-                    and not row_is_excluded
-                    and not directory.faded
-                ):
+                if directory.own_change_index >= 0 and not directory.faded:
                     ci = directory.own_change_index
-                    visible_change_indices.add(ci)
+                    if not row_is_excluded:
+                        visible_change_indices.add(ci)
                     # A reported directory is an item of its parent folder,
                     # never of the compared folder itself (the root row is the
                     # container). Synthetic parent folders carry no change and
-                    # are never counted.
+                    # are never counted. Visual mode counts shown excluded
+                    # rows too (Qt parity); the tree-pane totals still skip
+                    # excluded decisions.
                     if directory.path:
                         values = aggregate_counts[dir_index]
                         values[0] += 1
-                        action = change_actions[ci]
-                        totals = total_counts[dir_index]
-                        totals[0] += 1
-                        totals[3] += action is not ChangeAction.DESTINATION_ONLY
-                        totals[4] += action is not ChangeAction.CREATE
+                        if not row_is_excluded:
+                            action = change_actions[ci]
+                            totals = total_counts[dir_index]
+                            totals[0] += 1
+                            totals[3] += action is not ChangeAction.DESTINATION_ONLY
+                            totals[4] += action is not ChangeAction.CREATE
             else:
                 ci = change_index[index]
                 if row_is_excluded:
@@ -1249,12 +1268,34 @@ class FlatChangeModel(QAbstractTableModel):
                         continue
                 elif not change_visible[ci]:
                     continue
+                # Visual overview/statistics count every shown row, excluded
+                # or not, at its object size (Qt parity); visibility and the
+                # tree-pane totals keep skipping excluded decisions.
+                object_size = change_object_sizes[ci]
+                values = aggregate_counts[dir_index]
+                values[0] += 1
+                values[1] += object_size
+                visual_stats["count"] += 1
+                visual_stats["size"] += object_size
+                visual_action = (
+                    effective_actions[ci]
+                    if len(effective_actions) == len(self.changes)
+                    else change_actions[ci]
+                )
+                if visual_action is ChangeAction.CREATE:
+                    visual_stats["creates"] += 1
+                elif visual_action is ChangeAction.UPDATE_CONTENT:
+                    visual_stats["updates"] += 1
+                elif visual_action is ChangeAction.UPDATE_METADATA:
+                    visual_stats["metadata"] += 1
+                elif visual_action is ChangeAction.DELETE:
+                    visual_stats["deletions"] += 1
+                    visual_stats["deleted_size"] += change_destination_sizes[ci]
+                elif visual_action is ChangeAction.DESTINATION_ONLY:
+                    visual_stats["kept"] += 1
                 if not row_is_excluded:
                     visible_change_indices.add(ci)
                     size = change_sizes[ci]
-                    values = aggregate_counts[dir_index]
-                    values[0] += 1
-                    values[1] += size
                     if not value:
                         totals = total_counts[dir_index]
                         action = change_actions[ci]
@@ -1281,6 +1322,7 @@ class FlatChangeModel(QAbstractTableModel):
         ]
         self._visible_position_of_row = self._position_array()
         self._aggregate_counts = aggregate_counts
+        self._visual_stats = visual_stats
         self._publish_overview_aggregates()
         self._total_up_from_aggregates(total_counts)
         debug_timing("model.filter_phase", phase="totals_done")
@@ -1408,8 +1450,18 @@ class FlatChangeModel(QAbstractTableModel):
         visible_rows: list[int] = []
         visible_change_indices: set[int] = set()
         aggregates: list[list[int]] = [[0, 0] for _ in self._dir_paths]
+        visual_stats = {
+            "count": 0, "size": 0, "creates": 0, "updates": 0,
+            "metadata": 0, "deletions": 0, "deleted_size": 0, "kept": 0,
+        }
         row_dir_index = self._row_dir_index
         change_sizes = self._change_sizes
+        change_object_sizes = (
+            self._change_object_sizes
+            if len(self._change_object_sizes) == len(self.changes)
+            else change_sizes
+        )
+        effective_actions = self._change_effective_actions
         paths = self._row_paths
         row_excluded = self._row_excluded
         excluded_get = excluded.get if excluded is not None else None
@@ -1432,23 +1484,42 @@ class FlatChangeModel(QAbstractTableModel):
                 if (
                     directory.own_change_index >= 0
                     and directory.path
-                    and not row.excluded
                     and not directory.faded
                 ):
                     ci = directory.own_change_index
-                    visible_change_indices.add(ci)
+                    if not row.excluded:
+                        visible_change_indices.add(ci)
                     # Count the directory in its parent folder, not in itself.
                     values = aggregates[row_dir_index[index]]
                     values[0] += 1
             else:
                 if not row.excluded and not self._change_visible[row.change_index]:
                     continue
+                ci = row.change_index
+                object_size = change_object_sizes[ci]
+                values = aggregates[row_dir_index[index]]
+                values[0] += 1
+                values[1] += object_size
+                visual_stats["count"] += 1
+                visual_stats["size"] += object_size
+                visual_action = (
+                    effective_actions[ci]
+                    if len(effective_actions) == len(self.changes)
+                    else self.changes[ci].action
+                )
+                if visual_action is ChangeAction.CREATE:
+                    visual_stats["creates"] += 1
+                elif visual_action is ChangeAction.UPDATE_CONTENT:
+                    visual_stats["updates"] += 1
+                elif visual_action is ChangeAction.UPDATE_METADATA:
+                    visual_stats["metadata"] += 1
+                elif visual_action is ChangeAction.DELETE:
+                    visual_stats["deletions"] += 1
+                    visual_stats["deleted_size"] += self._change_destination_sizes[ci]
+                elif visual_action is ChangeAction.DESTINATION_ONLY:
+                    visual_stats["kept"] += 1
                 if not row.excluded:
-                    ci = row.change_index
                     visible_change_indices.add(ci)
-                    values = aggregates[row_dir_index[index]]
-                    values[0] += 1
-                    values[1] += change_sizes[ci]
             if (
                 collapse_active
                 and row.path
@@ -1464,6 +1535,7 @@ class FlatChangeModel(QAbstractTableModel):
         ]
         self._visible_position_of_row = self._position_array()
         self._aggregate_counts = aggregates
+        self._visual_stats = visual_stats
         self._publish_overview_aggregates()
         self.layout_token += 1
 
@@ -1474,11 +1546,83 @@ class FlatChangeModel(QAbstractTableModel):
         return positions
 
     def _publish_overview_aggregates(self) -> None:
+        if getattr(self, "overview_sync_mode", False):
+            self._overview_aggregates = self._sync_overview_aggregates()
+            return
         self._overview_aggregates = {
             path: (values[0], values[1])
             for path, values in zip(self._dir_paths, self._aggregate_counts)
             if values[0]
         }
+
+    def set_overview_sync_mode(self, enabled: bool) -> None:
+        """Switch the overview aggregates between Visual and Sync modes."""
+        enabled = bool(enabled)
+        if enabled == getattr(self, "overview_sync_mode", False):
+            return
+        self.overview_sync_mode = enabled
+        self._publish_overview_aggregates()
+
+    def _sync_overview_aggregates(self) -> dict[str, tuple[int, int]]:
+        """Per-folder totals of what Synchronize will do (Qt Sync mode)."""
+        result: dict[str, tuple[int, int]] = {}
+        has_explicit = self.decisions.has_explicit()
+        parents = self._change_parents
+        object_sizes = (
+            self._change_object_sizes
+            if len(self._change_object_sizes) == len(self.changes)
+            else self._change_sizes
+        )
+        for index, change in enumerate(self.changes):
+            path = str(change.path).rstrip("/")
+            if not path or path in (".", "./"):
+                continue
+            if has_explicit:
+                decision = self.decisions.effective(change)
+            else:
+                decision = None
+            if decision is ChangeDecision.DELETE:
+                pass  # class 1 even for an unchanged row
+            elif change.action in (ChangeAction.NO_CHANGE, ChangeAction.MESSAGE):
+                continue
+            elif decision is ChangeDecision.EXCLUDE:
+                continue
+            elif decision is ChangeDecision.INCLUDE:
+                pass
+            elif change.action is ChangeAction.DESTINATION_ONLY:
+                continue
+            parent = (
+                parents[index]
+                if len(parents) == len(self.changes)
+                else path.rpartition("/")[0]
+            )
+            count, size = result.get(parent, (0, 0))
+            size_add = (
+                0
+                if change.kind is ObjectKind.DIRECTORY
+                else object_sizes[index]
+            )
+            result[parent] = (count + 1, size + size_add)
+        return result
+
+    def visual_summary(self):
+        """A PlanSummary-shaped view of what the Visual overview shows."""
+        stats = getattr(self, "_visual_stats", {})
+        return SimpleNamespace(
+            included=stats.get("count", 0),
+            included_size=stats.get("size", 0),
+            total_size=stats.get("size", 0),
+            creates=stats.get("creates", 0),
+            updates=stats.get("updates", 0),
+            metadata=stats.get("metadata", 0),
+            deletions=stats.get("deletions", 0),
+            deleted_size=stats.get("deleted_size", 0),
+            retained_destination_only=stats.get("kept", 0),
+            excluded=0,
+            modified=0,
+            destructive=stats.get("deletions", 0),
+            backup_enabled=False,
+        )
 
     def _change_aggregate(self, change_index: int, sign: int) -> None:
         """Add or remove one change from the cached overview totals."""
@@ -1489,7 +1633,12 @@ class FlatChangeModel(QAbstractTableModel):
         # A reported directory is an item but its own size is not part of the
         # items below it; the sizes stay those of the files.
         if self.changes[change_index].kind is not ObjectKind.DIRECTORY:
-            values[1] += sign * self._change_sizes[change_index]
+            object_sizes = (
+                self._change_object_sizes
+                if len(self._change_object_sizes) == len(self.changes)
+                else self._change_sizes
+            )
+            values[1] += sign * object_sizes[change_index]
 
     def overview_aggregates(self) -> dict[str, tuple[int, int]]:
         """The per-folder totals of the items the filters show."""
@@ -2466,6 +2615,17 @@ class FlatChangeModel(QAbstractTableModel):
                     sizes[index] = destination_size(
                         change, self._destination_index
                     )
+                    if len(self._change_object_sizes) == len(self.changes):
+                        source = int(change.size or 0)
+                        self._change_object_sizes[index] = source or (
+                            sizes[index]
+                            if change.action
+                            in (
+                                ChangeAction.DELETE,
+                                ChangeAction.DESTINATION_ONLY,
+                            )
+                            else 0
+                        )
         self.layoutAboutToBeChanged.emit()
         if not skip_view and self.changes and getattr(self, "_rows", None):
             self._apply_filters()
@@ -2476,6 +2636,20 @@ class FlatChangeModel(QAbstractTableModel):
         self._change_destination_sizes = [
             destination_size(change, self._destination_index)
             for change in self.changes
+        ]
+        # The size the overview adds up (Qt object_size): the source size,
+        # or the destination size for a deletion that carries none.
+        self._change_object_sizes = [
+            int(change.size or 0)
+            or (
+                dest
+                if change.action
+                in (ChangeAction.DELETE, ChangeAction.DESTINATION_ONLY)
+                else 0
+            )
+            for change, dest in zip(
+                self.changes, self._change_destination_sizes
+            )
         ]
 
     def _destination_info(self, path: str) -> tuple[int | None, str | None]:

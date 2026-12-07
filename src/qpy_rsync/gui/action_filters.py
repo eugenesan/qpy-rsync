@@ -21,6 +21,7 @@ from .icons import (
     conflict_icon,
     directories_icon,
     excluded_icon,
+    overview_mode_icon,
     unchanged_icon,
     undo_icon,
 )
@@ -54,6 +55,7 @@ class ActionFilterBar(QWidget):
     reset_exclusions_requested = Signal()
     undo_requested = Signal()
     directory_filter_toggled = Signal(bool)
+    overview_sync_toggled = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -166,6 +168,27 @@ class ActionFilterBar(QWidget):
         self.directory_filter_box.toggled.connect(self.directory_filter_toggled.emit)
         layout.addWidget(self.directory_filter_box)
         layout.addWidget(_separator())
+        # Overview mode: not a view filter, so it is kept out of the
+        # inversion/reset sets below (Qt parity).
+        self.overview_sync_box = QCheckBox(self)
+        self.overview_sync_box.setObjectName("overview-sync-checkbox")
+        self.overview_sync_box.setIcon(overview_mode_icon())
+        self.overview_sync_box.setIconSize(QSize(CONTROL_ICON_SIZE, CONTROL_ICON_SIZE))
+        self.overview_sync_box.setFixedSize(CONTROL_ICON_SIZE + 20, CONTROL_SIZE)
+        self.overview_sync_box.setAccessibleName(
+            "Overview: what will be synchronized"
+        )
+        self.overview_sync_box.setToolTip(
+            "Overview mode.\n"
+            "Off (Visual): the overview lists what the comparison shows, "
+            "following the filters, Show excluded and Show unchanged.\n"
+            "On (Sync): the overview lists what Synchronize will do, "
+            "including items the filters hide; excluded items and kept "
+            "destination-only items are left out."
+        )
+        self.overview_sync_box.toggled.connect(self.overview_sync_toggled.emit)
+        layout.addWidget(self.overview_sync_box)
+        layout.addWidget(_separator())
         self.conflicts_box = QCheckBox(self)
         self.conflicts_box.setIcon(conflict_icon())
         self.conflicts_box.setIconSize(QSize(CONTROL_ICON_SIZE, CONTROL_ICON_SIZE))
@@ -253,6 +276,14 @@ class ActionFilterBar(QWidget):
 
     def show_excluded(self) -> bool:
         return self.excluded_box.isChecked()
+
+    def overview_sync(self) -> bool:
+        return self.overview_sync_box.isChecked()
+
+    def set_overview_sync(self, enabled: bool) -> None:
+        self.overview_sync_box.blockSignals(True)
+        self.overview_sync_box.setChecked(bool(enabled))
+        self.overview_sync_box.blockSignals(False)
 
     @staticmethod
     def _excluded_tooltip(count: int) -> str:

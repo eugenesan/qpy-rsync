@@ -116,6 +116,12 @@ class OverviewModel(QAbstractItemModel):
                 if change.kind is ObjectKind.DIRECTORY
                 else int(getattr(change, "size", None) or 0)
             )
+            if (
+                not size
+                and change.action
+                in (ChangeAction.DELETE, ChangeAction.DESTINATION_ONLY)
+            ):
+                size = int(getattr(change, "destination_size", None) or 0)
             if values is None:
                 counts[parent] = [1, size]
             else:

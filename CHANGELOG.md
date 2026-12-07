@@ -11,6 +11,11 @@
 
 ### Backports from qt-rsync
 
+- Overview Visual/Sync modes with the decisions-toolbar checkbox: Visual
+  counts shown rows (including excluded ones) at object sizes, Sync lists
+  only what will synchronize. Overview totals and shares now use destination
+  sizes for deletions/destination-only items in both views (Qt overview
+  fixes, items 1-2).
 - Settings Logging tab gains per-run raw rsync toggles (Compare, metadata,
   Synchronization, Verification) with Qt's enable dependencies; the raw
   toggle moved from Advanced to Logging and settings edits apply on OK.

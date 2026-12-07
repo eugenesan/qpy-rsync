@@ -74,6 +74,7 @@ struct DataStore {
   std::vector<int> row_of_id;
   bool show_excluded = false;
   bool filter_directories = false;
+  bool overview_sync_mode = false;
   std::vector<char> faded;
   // Folder aggregates and per-visible-row striping owned by native.
   std::vector<long long> dir_items;
@@ -424,6 +425,53 @@ struct DataStore {
       return false;
     }
     if (directory) return true;
+    return matches(i);
+  }
+
+  // The source size, or for a deletion (which has none) what the
+  // destination listing reported, so excluded and deleted weight shows.
+  long long object_size(int i) const {
+    long long size = i < static_cast<int>(sizes.size()) ? sizes[i] : 0;
+    if (size == 0 && i < static_cast<int>(actions.size()) &&
+        (actions[i] == Delete || actions[i] == DestOnly) &&
+        i < static_cast<int>(dest_sizes.size())) {
+      size = dest_sizes[i];
+    }
+    return size;
+  }
+
+  // The overview's Sync mode: 1 when the plan synchronizes the item, 2 when
+  // it is a change the plan leaves out, 0 when it is no item.
+  int sync_class(int i) const {
+    if (i < 0 || i >= static_cast<int>(paths.size())) return 0;
+    if (paths[i] == root_path() || paths[i].empty()) return 0;
+    if (i < static_cast<int>(is_dir.size()) && is_dir[i] &&
+        i < static_cast<int>(synthetic.size()) && synthetic[i]) {
+      return 0;
+    }
+    const int decision =
+        i < static_cast<int>(decisions.size()) ? decisions[i] : Inherit;
+    const int action = i < static_cast<int>(actions.size()) ? actions[i] : NoChange;
+    if (decision == DeleteRequest) return 1;
+    if (action == NoChange) return 0;
+    if (decision == Exclude) return 2;
+    if (decision == Include) return 1;
+    return action == DestOnly ? 2 : 1;
+  }
+
+  // Whether the overview counts this row in the current mode. Visual
+  // counts shown rows regardless of their decision (collapsed rows too);
+  // Sync counts only what Synchronize will do.
+  bool overview_counts_as_item(int i) const {
+    if (i < 0 || i >= static_cast<int>(paths.size())) return false;
+    if (paths[i] == root_path() || paths[i].empty()) return false;
+    if (overview_sync_mode) return sync_class(i) == 1;
+    const bool directory =
+        i < static_cast<int>(is_dir.size()) && is_dir[i] != 0;
+    if (directory && i < static_cast<int>(synthetic.size()) && synthetic[i]) {
+      return false;
+    }
+    if (i < static_cast<int>(faded.size()) && faded[i]) return false;
     return matches(i);
   }
 
@@ -1267,7 +1315,7 @@ class OverviewModel : public QAbstractItemModel {
       if (i < 0 || i >= static_cast<int>(store.paths.size())) return;
       const std::string& path = store.paths[i];
       if (path == DataStore::root_path() || path.empty()) return;
-      if (!store.counts_as_item(i)) return;
+      if (!store.overview_counts_as_item(i)) return;
       const bool dir_row = i < static_cast<int>(store.is_dir.size()) && store.is_dir[i];
       const int parent = i < static_cast<int>(store.parents.size())
                              ? store.parents[i] : -1;
@@ -1280,7 +1328,7 @@ class OverviewModel : public QAbstractItemModel {
       OverviewNode* files = add_files(folder);
       ++files->count;
       if (!dir_row) {
-        files->size += i < static_cast<int>(store.sizes.size()) ? store.sizes[i] : 0;
+        files->size += store.object_size(i);
       }
     };
     if (visible_only) {
@@ -1519,8 +1567,8 @@ class OverviewModel : public QAbstractItemModel {
       node->count = 0;
       node->size = 0;
     }
-    for (int id : store.visible) {
-      if (!store.counts_as_item(id)) continue;
+    for (int id = 0; id < static_cast<int>(store.paths.size()); ++id) {
+      if (!store.overview_counts_as_item(id)) continue;
       const std::string& path = store.paths[id];
       if (path.empty() || path == DataStore::root_path()) continue;
       const bool dir_row = id < static_cast<int>(store.is_dir.size()) &&
@@ -1553,9 +1601,7 @@ class OverviewModel : public QAbstractItemModel {
       OverviewNode* files = found->second;
       ++files->count;
       if (!dir_row) {
-        files->size += id < static_cast<int>(store.sizes.size())
-                           ? store.sizes[id]
-                           : 0;
+        files->size += store.object_size(id);
       }
     }
     compute_totals(root_);

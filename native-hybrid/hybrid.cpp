@@ -1283,18 +1283,24 @@ void update_stats(Session& s) {
   }
   if (s.stats_widget == nullptr) return;
   long long count = 0, size = 0, creates = 0, updates = 0, metadata = 0,
-              deletes = 0, kept = 0, deleted_size = 0;
-  for (int id : s.store.visible) {
+            deletes = 0, kept = 0, deleted_size = 0;
+  const bool sync_mode = s.store.overview_sync_mode;
+  for (int id = 0; id < static_cast<int>(s.store.paths.size()); ++id) {
     if (id < 0 || id >= static_cast<int>(s.store.is_dir.size())) continue;
     if (s.store.is_dir[id]) continue;
-    int action = id < static_cast<int>(s.store.actions.size())
-                     ? s.store.actions[id] : NoChange;
-    if (id < static_cast<int>(s.store.decisions.size()) &&
-        s.store.decisions[id] == Exclude) {
+    if (s.store.paths[id] == DataStore::root_path() ||
+        s.store.paths[id].empty()) {
       continue;
     }
+    if (sync_mode) {
+      if (s.store.sync_class(id) != 1) continue;
+    } else if (!s.store.overview_counts_as_item(id)) {
+      continue;
+    }
+    int action = id < static_cast<int>(s.store.actions.size())
+                     ? s.store.actions[id] : NoChange;
     ++count;
-    size += id < static_cast<int>(s.store.sizes.size()) ? s.store.sizes[id] : 0;
+    size += s.store.object_size(id);
     if (id < static_cast<int>(s.store.decisions.size()) &&
         s.store.decisions[id] == DeleteRequest) {
       action = Delete;
@@ -1694,6 +1700,22 @@ NB_MODULE(native_hybrid, m) {
     Session& s = session();
     s.store.rebuild_visible();
     refresh_native_models(s);
+    update_stats(s);
+  });
+
+  m.def("set_overview_sync_mode", [](bool enabled) {
+    Session& s = session();
+    if (s.store.overview_sync_mode == enabled) return;
+    s.store.overview_sync_mode = enabled;
+    if (s.overview != nullptr && s.overview_view != nullptr) {
+      const int sort_section = s.overview_view->header()->sortIndicatorSection();
+      const Qt::SortOrder sort_order =
+          s.overview_view->header()->sortIndicatorOrder();
+      s.overview->build(s.store, true);
+      if (sort_section >= 0) s.overview->sort(sort_section, sort_order);
+      const QModelIndex total = s.overview->index(0, 0);
+      if (total.isValid()) s.overview_view->expand(total);
+    }
     update_stats(s);
   });
 

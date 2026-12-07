@@ -878,6 +878,9 @@ class MainWindow(QMainWindow):
         source_panel = self._location_panel("Source", self.source_edit, trailing=True)
         self.action_filters = ActionFilterBar(self)
         self.action_filters.changed.connect(self._apply_action_filters)
+        self.action_filters.overview_sync_toggled.connect(
+            self._overview_sync_toggled
+        )
         self.action_filters.excluded_toggled.connect(self._apply_show_excluded)
         self.action_filters.reset_exclusions_requested.connect(self._reset_exclusions)
         # Trigger the action rather than calling the view directly: hybrid
@@ -3894,7 +3897,7 @@ class MainWindow(QMainWindow):
         else:
             with timed("ui.estimated_summary"):
                 summary = self._estimated_plan_summary()
-        self.overview.set_statistics(summary, estimate=True)
+        self._apply_overview_statistics(summary, estimate=True)
         self.validate_plan_button.setEnabled(summary.included > 0)
         # The incremental plan patch may not have been able to update the
         # cached plan (for example when a folder row was excluded). The
@@ -4076,7 +4079,7 @@ class MainWindow(QMainWindow):
         if log and text != self._last_plan_summary:
             self._last_plan_summary = text
             self._append_log(text)
-        self.overview.set_statistics(summary)
+        self._apply_overview_statistics(summary)
         self.validate_plan_button.setEnabled(summary.included > 0)
         self.synchronize_button.setEnabled(summary.included > 0)
         self._execution_gate.selection_changed(included=summary.included)
@@ -4712,6 +4715,33 @@ class MainWindow(QMainWindow):
         )
         self._append_log(f"STATE comparison-sorted column={column} order={direction}")
 
+    def _overview_sync_enabled(self) -> bool:
+        bar = getattr(self, "action_filters", None)
+        return bool(bar is not None and bar.overview_sync())
+
+    def _apply_overview_statistics(self, summary, *, estimate: bool = False) -> None:
+        """Show plan statistics in Sync mode, visual ones in Visual mode."""
+        if self._overview_sync_enabled():
+            self.overview.set_statistics(summary, estimate=estimate)
+            return
+        model = getattr(self.comparison, "model", None)
+        visual = getattr(model, "visual_summary", None)
+        if visual is not None:
+            self.overview.set_statistics(visual())
+        else:
+            self.overview.set_statistics(summary, estimate=estimate)
+
+    def _overview_sync_toggled(self, enabled: bool) -> None:
+        self.comparison.model.set_overview_sync_mode(bool(enabled))
+        if self._hybrid_view is not None:
+            self._hybrid_view.set_overview_sync_mode(bool(enabled))
+            return
+        self._overview_updated("display")
+        if enabled:
+            self._refresh_estimated_summary()
+        else:
+            self._apply_overview_statistics(None)
+
     def _overview_updated(
         self, kind: str = "new", paths: set[str] | None = None
     ) -> None:
@@ -4729,6 +4759,8 @@ class MainWindow(QMainWindow):
             self.overview.set_aggregates(
                 self.comparison.model.overview_aggregates(), root_name
             )
+            if not self._overview_sync_enabled():
+                self._apply_overview_statistics(None)
             self._update_excluded_count()
         if kind == "display":
             return
@@ -5724,6 +5756,7 @@ class MainWindow(QMainWindow):
         view.set_filter_directories(
             self.action_filters.directory_filter_box.isChecked()
         )
+        view.set_overview_sync_mode(self.action_filters.overview_sync())
         self._route_controls_to_native(view)
         self._update_view_indicator()
         index = self.main_splitter.indexOf(self.comparison)

@@ -349,6 +349,12 @@ class NativeHybridView:
     def set_filter_directories(self, enabled: bool) -> None:
         self._native.set_filter_directories(bool(enabled))
 
+    def set_overview_sync_mode(self, enabled: bool) -> None:
+        """Switch the native overview between Visual and Sync modes."""
+        setter = getattr(self._native, "set_overview_sync_mode", None)
+        if setter is not None:
+            setter(bool(enabled))
+
     def set_action_filter(self, actions) -> None:
         mask = -1 if not actions else 0
         for action in actions:
@@ -488,3 +494,9 @@ class NativeOverviewShim(QWidget):
 
     def set_statistics(self, summary, *, estimate: bool = False) -> None:
         self.statistics.set_summary(summary, estimate=estimate)
+
+    def set_overview_sync_mode(self, enabled: bool) -> None:
+        """Switch the native overview between Visual and Sync modes."""
+        setter = getattr(self._native, "set_overview_sync_mode", None)
+        if setter is not None:
+            setter(bool(enabled))

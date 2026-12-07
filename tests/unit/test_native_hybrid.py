@@ -193,3 +193,38 @@ def test_main_window_held_shift_starts_native_tooltip_timer(monkeypatch) -> None
     assert not window._native_tooltip_hold.isActive()
     window.close()
     application.processEvents()
+
+
+def test_native_overview_sync_mode_and_object_sizes() -> None:
+    application = QApplication.instance() or QApplication([])
+    changes = [
+        Change("a/new.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=100),
+        Change("a/old.txt", ChangeAction.DELETE, ObjectKind.FILE, "*deleting"),
+        Change(
+            "a/kept.txt",
+            ChangeAction.DESTINATION_ONLY,
+            ObjectKind.FILE,
+            "*deleting",
+        ),
+    ]
+    view = NativeHybridView()
+    view.set_changes(changes)
+    view.set_destination_metadata(
+        {"a/old.txt": (300, "t"), "a/kept.txt": (50, "t")}
+    )
+    application.processEvents()
+    trees = sorted(
+        view.overview_widget.findChildren(QTableView) or
+        view.overview_widget.findChildren(__import__("PySide6.QtWidgets", fromlist=["QTreeView"]).QTreeView),
+        key=lambda t: t.x(),
+    )
+    assert trees, "native overview tree not found"
+    model = trees[0].model()
+    total = model.index(0, 0)
+    # Visual: 100 + 300 (destination) + 50 (destination).
+    assert model.data(total.siblingAtColumn(3)) == "450 B"
+    view.set_overview_sync_mode(True)
+    application.processEvents()
+    total = model.index(0, 0)
+    # Sync: kept destination-only drops out.
+    assert model.data(total.siblingAtColumn(3)) == "400 B"
