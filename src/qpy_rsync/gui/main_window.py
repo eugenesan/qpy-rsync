@@ -2476,6 +2476,7 @@ class MainWindow(QMainWindow):
             settings = app_settings()
             settings.setValue("verification/enabled", self._verification_enabled)
             settings.setValue("verification/rsync", self._verification_rsync)
+            self._update_verification_visibility()
             self._detect_inherited_conflicts = (
                 dialog.detect_inherited_conflicts()
             )
@@ -4033,6 +4034,7 @@ class MainWindow(QMainWindow):
         )
 
     def _refresh_verify_button(self) -> None:
+        self._update_verification_visibility()
         # A decision edit makes the plan stale even though the comparison is
         # still fresh. Show that with the same small badge the other buttons
         # use, never by painting the whole background.

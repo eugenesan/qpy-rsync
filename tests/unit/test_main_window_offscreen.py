@@ -3638,3 +3638,48 @@ def test_preserve_and_inventory_indicators_track_applied_state(
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def test_verify_visibility_setting_applies_on_dialog_accept(
+    tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtWidgets import QDialog
+
+    from qpy_rsync.gui.settings_dialog import SettingsDialog
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window.show()
+    application.processEvents()
+    assert window.validate_plan_button.isHidden()
+    assert not window.verify_action.isVisible()
+
+    def accept_checked(self) -> int:
+        self.verification_checkbox.setChecked(True)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(SettingsDialog, "exec", accept_checked)
+    window._edit_settings("advanced")
+    application.processEvents()
+    assert window._verification_enabled is True
+    assert not window.validate_plan_button.isHidden()
+    assert window.validate_plan_button.isVisible()
+    assert window.verify_action.isVisible()
+
+    def accept_unchecked(self) -> int:
+        self.verification_checkbox.setChecked(False)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(SettingsDialog, "exec", accept_unchecked)
+    window._edit_settings("advanced")
+    application.processEvents()
+    assert window._verification_enabled is False
+    assert window.validate_plan_button.isHidden()
+    assert not window.verify_action.isVisible()
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()

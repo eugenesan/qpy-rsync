@@ -11,6 +11,8 @@
 
 ### Backports from qt-rsync
 
+- The Advanced "Show the Verify Decisions check" setting now applies its
+  visibility immediately on dialog accept (and on every verify refresh).
 - Preserve and Inventory toggles use Qt's two indicators: plain-rendered
   buttons with a green check while on and a blue badge once decisions were
   carried into the comparison / its inventory was loaded.
