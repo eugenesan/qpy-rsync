@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -78,6 +79,7 @@ class ProfileEditorDialog(QDialog):
         if fuzzy_index >= 0:
             self.fuzzy_combo.setCurrentIndex(fuzzy_index)
         self.fuzzy_hint = QLabel("", self)
+        self.fuzzy_hint.setObjectName("fuzzy-hint")
         self.fuzzy_hint.setWordWrap(True)
         self.whole_file = QCheckBox("Use whole-file transfers")
         self.copy_links = QCheckBox("Copy symlinks as copies")
@@ -158,6 +160,8 @@ class ProfileEditorDialog(QDialog):
         preservation_layout.addStretch(1)
 
         self.backup_dir = QLineEdit(self._profile.backup.directory)
+        self.backup_dir.setObjectName("backup-directory")
+        self.backup_dir.setPlaceholderText("Empty disables backups")
         self.backup_browse = QToolButton(self)
         self.backup_browse.setIcon(open_icon())
         self.backup_browse.setToolTip("Browse for the backup directory")
@@ -207,6 +211,7 @@ class ProfileEditorDialog(QDialog):
         self.filter_widget = FilterEditorWidget(
             self._profile.filters, self, text=self._profile.filter_text
         )
+        self.filter_widget.editor.setObjectName("filter-editor")
 
         self.fuzzy_combo.currentIndexChanged.connect(self._sync_fuzzy_delete_timing)
         self._sync_fuzzy_delete_timing()
@@ -221,14 +226,28 @@ class ProfileEditorDialog(QDialog):
         self.tabs.addTab(self.filter_widget, "Filters")
         self.show_section(section)
 
+        self._tab_index = self.tabs.currentIndex()
+        self.tabs.currentChanged.connect(self._guard_filter_tab_change)
+
+        button_row = QHBoxLayout()
+        self.defaults_button = QPushButton("Defaults", self)
+        self.defaults_button.setObjectName("defaults-button")
+        self.defaults_button.setToolTip(
+            "Restore the built-in values of the current tab only. "
+            "Other tabs keep their edits; OK applies, Cancel discards."
+        )
+        self.defaults_button.clicked.connect(self._reset_current_tab_defaults)
+        button_row.addWidget(self.defaults_button)
+        button_row.addStretch(1)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(self._accept_if_valid)
         buttons.rejected.connect(self.reject)
+        button_row.addWidget(buttons)
         layout = QVBoxLayout(self)
         layout.addWidget(self.tabs, 1)
-        layout.addWidget(buttons)
+        layout.addLayout(button_row)
 
     def _backup_path(self) -> Path | None:
         text = self.backup_dir.text().strip()
@@ -301,6 +320,12 @@ class ProfileEditorDialog(QDialog):
             "is not removed before use.",
         )
         _rsync_tip(
+            self.conflict_policy,
+            "conflict policy",
+            "Controls what happens when a file changes on both sides between "
+            "the comparison and the synchronization.",
+        )
+        _rsync_tip(
             self.fuzzy_combo,
             "--fuzzy / --fuzzy-tree",
             "--fuzzy looks only in the file's own directory. --fuzzy-tree "
@@ -317,7 +342,7 @@ class ProfileEditorDialog(QDialog):
         )
         for widget, option, explanation in (
             (self.compress, "--compress / --no-compress", "Compress transfer data."),
-            (self.checksum, "--checksum", "Compare whole-file checksums instead of size and time."),
+            (self.checksum, "--checksum", "Compare whole-file checksums instead of size and time. With --fuzzy-tree this lets files with whole-second timestamps be adopted without transfer after a full checksum check."),
             (
                 self.partial_dir,
                 "--partial-dir=.rsync-partial and --partial",
@@ -328,7 +353,7 @@ class ProfileEditorDialog(QDialog):
             (self.copy_links, "--copy-links", "Copy symlink targets as files or folders."),
             (self.one_file_system, "--one-file-system", "Do not cross mounted file-system boundaries."),
             (self.ignore_times, "--ignore-times", "Transfer files even when size and time match."),
-            (self.sparse, "--sparse", "Store sequences of zeroes efficiently."),
+            (self.sparse, "--sparse", "Store sequences of zeroes efficiently. With --fuzzy-tree this skips reflink cloning and verify-then-link, so only network transfer is saved."),
             (self.archive, "--archive", "Recurse and preserve permissions, times, links and devices."),
             (self.hard_links, "--hard-links", "Preserve hard links between files."),
             (self.acls, "--acls", "Preserve POSIX access control lists."),
@@ -338,6 +363,64 @@ class ProfileEditorDialog(QDialog):
             (self.protect_backup, "P /.backup/***", "Protect the nested backup folder from deletion."),
         ):
             _rsync_tip(widget, option, explanation)
+
+    def _reset_current_tab_defaults(self) -> None:
+        """Restore the built-in values of the visible tab only."""
+        index = self.tabs.currentIndex()
+        if index == 0:  # Options
+            self.sync_mode.setCurrentIndex(self.sync_mode.findData(SyncMode.UPDATE))
+            self.delete_timing.setCurrentIndex(
+                self.delete_timing.findData(DeleteTiming.DURING)
+            )
+            self.fuzzy_combo.setCurrentIndex(self.fuzzy_combo.findData(0))
+            for box in (
+                self.compress,
+                self.checksum,
+                self.partial_dir,
+                self.inplace,
+                self.whole_file,
+                self.copy_links,
+                self.one_file_system,
+                self.ignore_times,
+                self.sparse,
+                self.inventory_after_compare,
+            ):
+                box.setChecked(False)
+            self.conflict_policy.setCurrentIndex(
+                self.conflict_policy.findData(ConflictPolicy.OVERRIDE)
+            )
+            self._sync_fuzzy_delete_timing()
+        elif index == 1:  # Preservation
+            self.archive.setChecked(True)
+            for box in (self.hard_links, self.acls, self.xattrs, self.numeric_ids):
+                box.setChecked(False)
+        elif index == 2:  # Backup
+            self.backup_dir.setText("")
+            self.protect_backup.setChecked(True)
+            self._update_backup_buttons()
+        elif index == 3:  # Filters
+            self.filter_widget.set_text("")
+
+    def _guard_filter_tab_change(self, index: int) -> None:
+        """Do not leave the Filters tab while its rules are invalid."""
+        previous = getattr(self, "_tab_index", index)
+        if previous == 3 and index != 3:
+            error = self.filter_widget.first_error()
+            if error is not None:
+                self.tabs.blockSignals(True)
+                self.tabs.setCurrentIndex(previous)
+                self.tabs.blockSignals(False)
+                self.filter_widget.reveal_error()
+                from PySide6.QtWidgets import QMessageBox
+
+                QMessageBox.warning(
+                    self,
+                    "Invalid filters",
+                    f"Line {error[0]}: {error[1]}\n\n"
+                    "Correct the highlighted line first.",
+                )
+                return
+        self._tab_index = index
 
     def show_section(self, section: str) -> None:
         try:

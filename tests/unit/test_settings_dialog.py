@@ -194,3 +194,15 @@ def test_logging_tab_run_toggles_and_dependencies(monkeypatch) -> None:
     assert dialog.rsync_log_compare() is True
     assert not dialog.rsync_compare_checkbox.isEnabled()
     dialog.close()
+
+
+def test_edits_survive_tab_switches() -> None:
+    dialog, _holder, _log, _backup = _dialog()
+    dialog.sound_checkbox.setChecked(True)
+    dialog.size_warning_spin.setValue(64)
+    dialog.tabs.setCurrentIndex(3)
+    dialog.tabs.setCurrentIndex(0)
+    assert dialog.sound_checkbox.isChecked()
+    dialog.tabs.setCurrentIndex(3)
+    assert dialog.size_warning_spin.value() == 64
+    dialog.close()

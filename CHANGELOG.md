@@ -22,6 +22,9 @@
 - Comparison context menus (Python and native-hybrid) follow Qt's order:
   flattened tools/folding entries, Open with labels, keys 1-9, and
   P/F/R/O/D/C/E/X/Del shortcuts on the relevant actions.
+- Profile editor gains a Defaults button (current tab only), fuller Qt
+  tooltips, and a guard that keeps the Filters tab open while its rules are
+  invalid; Settings tab edits are preserved across tab switches.
 - Logs are named `<profile>-journal.log` / `<profile>-rsync.log` in the XDG
   cache directory. The editable log path and `--log-file` are gone; raw rsync
   output carries one `[qt-rsync:<run>]` block header per run (Qt `cca86ec`,
