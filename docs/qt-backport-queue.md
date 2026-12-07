@@ -472,7 +472,7 @@ qpy:
 
 All action items in this queue were backported on 2026-12-06; each row above
 names the commit that closed it. C14 was an outdated claim, corrected above.
-The full suite passes in both view modes: 602 tests with native-hybrid views
+The full suite passes in both view modes: 611 tests with native-hybrid views
 and 592 with the legacy Python views.
 
 Remaining work is only the intentional divergences C12/C13, which are not
