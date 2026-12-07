@@ -11,6 +11,9 @@
 
 ### Backports from qt-rsync
 
+- Preserve and Inventory toggles use Qt's two indicators: plain-rendered
+  buttons with a green check while on and a blue badge once decisions were
+  carried into the comparison / its inventory was loaded.
 - Overview Visual/Sync modes with the decisions-toolbar checkbox: Visual
   counts shown rows (including excluded ones) at object sizes, Sync lists
   only what will synchronize. Overview totals and shares now use destination

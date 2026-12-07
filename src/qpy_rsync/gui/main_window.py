@@ -52,6 +52,9 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QSizePolicy,
+    QStyle,
+    QStyleOptionToolButton,
+    QStylePainter,
     QToolButton,
     QToolTip,
     QTreeView,
@@ -184,6 +187,19 @@ class _MenuToolButton(QToolButton):
         painter.end()
 
 
+class _IndicatorToolButton(QToolButton):
+    """A checkable toggle drawn plain: the icon carries the state."""
+
+    def paintEvent(self, event: object) -> None:  # noqa: N802
+        painter = QStylePainter(self)
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        option.state &= ~QStyle.StateFlag.State_On
+        if not self.isDown():
+            option.state |= QStyle.StateFlag.State_Raised
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
+
+
 class _PreviewBlockData(QTextBlockUserData):
     """Marks the single journal block that holds a command preview."""
 
@@ -270,7 +286,7 @@ from .icons import (
     cancel_icon,
     compare_icon,
     filters_icon,
-    inventory_mode_icon,
+    inventory_toggle_icon,
     preserve_icon,
     layout_mode_icon,
     backup_icon,
@@ -387,6 +403,8 @@ class MainWindow(QMainWindow):
         self._source_preload_token = 0
         self._cached_source_paths: object | None = None
         self._showing_unchanged = False
+        self._decisions_preserved = False
+        self._unchanged_loaded = False
         self._metadata_token = 0
         self._inventory_token = 0
         self._inventory_pending_key: object | None = None
@@ -703,15 +721,17 @@ class MainWindow(QMainWindow):
         self.pause_button.setCheckable(True)
         self.pause_button.setToolTip(_PAUSE_TOOLTIP)
         self.pause_button.setAccessibleName("Pause the running operation")
-        self.inventory_after_compare_button = QToolButton()
-        self.inventory_after_compare_button.setIcon(inventory_mode_icon())
+        self.inventory_after_compare_button = _IndicatorToolButton()
+        self.inventory_after_compare_button.setIcon(inventory_toggle_icon())
         self.inventory_after_compare_button.setCheckable(True)
         self.inventory_after_compare_button.setToolTip(
             "Run an inventory after every comparison.\n"
             "The inventory lists Source and Destination and adds the unchanged\n"
             "items to the comparison, so they are shown together with the\n"
             "changed ones. The unchanged button then reuses this result\n"
-            "instead of running the inventory a second time."
+            "instead of running the inventory a second time.\n\n"
+            "Green check: on.\n"
+            "Blue badge: the current comparison has its inventory."
         )
         self.inventory_after_compare_button.setAccessibleName(
             "Inventory after comparison"
@@ -823,7 +843,7 @@ class MainWindow(QMainWindow):
             self._inventory_after_compare_changed
         )
         controls.addWidget(self.compare_button)
-        self.preserve_button = QToolButton()
+        self.preserve_button = _IndicatorToolButton()
         self.preserve_button.setObjectName("preserve-decisions")
         self.preserve_button.setAccessibleName("Preserve decisions")
         self.preserve_button.setCheckable(True)
@@ -1893,7 +1913,10 @@ class MainWindow(QMainWindow):
                 "Manual include and exclude decisions survive the next "
                 "comparison, even when the reported change of an item changed.\n"
                 "Click to turn it off and start fresh; Compare will then ask "
-                "for confirmation before discarding the decisions."
+                "for confirmation before discarding the decisions.\n\n"
+                "Green check: on.\n"
+                "Blue badge: earlier decisions were carried into the current "
+                "comparison."
             )
         if self.comparison.model.stale:
             return (
@@ -1915,9 +1938,25 @@ class MainWindow(QMainWindow):
         on = self.preserve_button.isChecked()
         forced_off = not on and self.comparison.model.stale
         self.preserve_button.setIcon(
-            preserve_icon(active=on, warning=forced_off)
+            preserve_icon(
+                on=on,
+                present=bool(getattr(self, "_decisions_preserved", False)),
+                warning=forced_off,
+            )
         )
         self.preserve_button.setToolTip(self._preserve_tooltip())
+
+    def _update_inventory_button(self) -> None:
+        """Refresh the Inventory toggle's check and loaded indicators."""
+        button = getattr(self, "inventory_after_compare_button", None)
+        if button is None:
+            return
+        button.setIcon(
+            inventory_toggle_icon(
+                on=button.isChecked(),
+                present=bool(getattr(self, "_unchanged_loaded", False)),
+            )
+        )
 
     def _set_preserve_checked(self, checked: bool) -> None:
         self.preserve_button.blockSignals(True)
@@ -2196,6 +2235,7 @@ class MainWindow(QMainWindow):
         self.inventory_after_compare_button.blockSignals(True)
         self.inventory_after_compare_button.setChecked(updated.inventory_after_compare)
         self.inventory_after_compare_button.blockSignals(False)
+        self._update_inventory_button()
         self.backup_edit.setText(updated.backup.directory)
         self.protect_backup.setChecked(updated.backup.protect_nested)
         self._backup_changed()
@@ -3371,6 +3411,7 @@ class MainWindow(QMainWindow):
             profile.inventory_after_compare
         )
         self.inventory_after_compare_button.blockSignals(False)
+        self._update_inventory_button()
         self._update_filter_summary(stale=False)
         self._update_backup_status()
         self._update_external_open_states()
@@ -4962,6 +5003,10 @@ class MainWindow(QMainWindow):
         self._set_state(f"Started {tool.name}.", "success")
 
     def _comparison_started(self) -> None:
+        self._decisions_preserved = False
+        self._unchanged_loaded = False
+        self._update_preserve_button()
+        self._update_inventory_button()
         self._comparison_announced = False
         self._active_compare_generation = self._compare_generation
         self._start_rsync_clock("dry run")
@@ -5080,7 +5125,13 @@ class MainWindow(QMainWindow):
                 "Some decisions no longer apply — review the highlighted items.",
                 "warning",
             )
+        self._decisions_preserved = bool(
+            getattr(self, "_preserve_for_compare", self._preserve_decisions)
+            and self.comparison.model.decisions.has_explicit()
+        )
         self.comparison.set_stale(False)
+        self._update_preserve_button()
+        self._update_inventory_button()
         self._set_location_baseline()
         if self._preserve_before_force is not None:
             restore = self._preserve_before_force
@@ -5651,6 +5702,8 @@ class MainWindow(QMainWindow):
                 f"hidden: {', '.join(hidden)}"
             )
         self._showing_unchanged = True
+        self._unchanged_loaded = True
+        self._update_inventory_button()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(100)
         self.progress_bar.setVisible(False)
@@ -6500,6 +6553,8 @@ class MainWindow(QMainWindow):
         self._set_cached_destination(result.destination_paths)
         self._inventory_cache_key = key
         self._inventory_cache = list(result.unchanged)
+        self._unchanged_loaded = True
+        self._update_inventory_button()
         # The listing knows the destination of every object, so the tree can
         # show its size and date.
         self.comparison.set_destination_metadata(
@@ -7045,6 +7100,7 @@ class MainWindow(QMainWindow):
             self._inventory_toggle_body(checked)
 
     def _inventory_toggle_body(self, checked: bool) -> None:
+        self._update_inventory_button()
         self._refresh_profile_marker()
         if not checked:
             # Disabling is only a profile setting. Stop a listing already in

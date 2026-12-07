@@ -235,6 +235,43 @@ def _badged_icon(base: QIcon, color: QColor | str) -> QIcon:
     return QIcon(pixmap)
 
 
+def checked_icon(base: QIcon) -> QIcon:
+    """Overlay Qt's green check on a toggle icon (the "on" indicator)."""
+    pixmap = QPixmap(ICON_SIZE, ICON_SIZE)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    base.paint(painter, 0, 0, ICON_SIZE, ICON_SIZE)
+    check = QPainterPath()
+    check.moveTo(QPointF(4.0, 13.0))
+    check.lineTo(QPointF(10.0, 19.0))
+    check.lineTo(QPointF(22.0, 5.0))
+    window = QColor("#ffffff")
+    app = QApplication.instance()
+    if app is not None:
+        window = app.palette().color(QPalette.ColorRole.Window)
+    outline = QPen(window, 9.0)
+    outline.setCapStyle(Qt.PenCapStyle.RoundCap)
+    outline.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(outline)
+    painter.drawPath(check)
+    pen = QPen(QColor("#16A34A"), 5.0)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.drawPath(check)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def toggle_icon(base: QIcon, *, on: bool = False, present: bool = False) -> QIcon:
+    """Qt toggle indicators: green check while on, blue badge when applied."""
+    icon = checked_icon(base) if on else base
+    if present:
+        icon = _badged_icon(icon, ACCENT)
+    return icon
+
+
 def _state_icon(base: QIcon, *, info: bool = False, warning: bool = False) -> QIcon:
     """Off, informational (blue) or warning (orange), like the other buttons."""
     if warning:
@@ -721,14 +758,28 @@ def search_next_icon() -> QIcon:
 
 
 @lru_cache(maxsize=None)
-def preserve_icon(*, active: bool = False, warning: bool = False) -> QIcon:
-    """Preserve-decisions icon: blue when on, orange when forced off."""
+def preserve_icon(
+    *, on: bool = False, present: bool = False, warning: bool = False,
+    active: bool = False,
+) -> QIcon:
+    """Preserve-decisions icon: green check when on, blue badge when applied.
+
+    ``active`` is the old name for ``on``. A forced-off (stale) preserve
+    keeps qpy's orange warning badge instead.
+    """
     base = _theme_icon(
         "anchor-symbolic",
         "anchor",
         fallback=QStyle.StandardPixmap.SP_BrowserReload,
     )
-    return _state_icon(base, info=active, warning=warning)
+    if warning:
+        return _badged_icon(base, "#f59e0b")
+    return toggle_icon(base, on=on or active, present=present)
+
+
+def inventory_toggle_icon(*, on: bool = False, present: bool = False) -> QIcon:
+    """Inventory toggle icon with the same two indicators as Preserve."""
+    return toggle_icon(inventory_mode_icon(), on=on, present=present)
 
 
 @lru_cache(maxsize=None)

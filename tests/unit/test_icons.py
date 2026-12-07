@@ -93,3 +93,19 @@ def test_action_toolbar_icons_prefer_qt_theme_names(monkeypatch) -> None:
         "auto-transition-symbolic",
         "folder-edit-sign-decrypted-symbolic",
     ]
+
+
+def test_toggle_icon_layers_check_and_badge() -> None:
+    app()
+    base = icons.preserve_icon()
+    checked = icons.toggle_icon(base, on=True)
+    both = icons.toggle_icon(base, on=True, present=True)
+    badged = icons.toggle_icon(base, present=True)
+
+    def image(icon):
+        return icon.pixmap(64, 64).toImage()
+
+    assert image(checked) != image(base)
+    assert image(both) != image(checked)
+    assert image(badged) != image(base)
+    assert image(both) != image(badged)

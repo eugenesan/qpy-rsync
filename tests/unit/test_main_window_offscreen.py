@@ -3607,3 +3607,34 @@ def test_profile_guard_discard_and_cancel(tmp_path, monkeypatch) -> None:
         window._baseline_profile = window._profile()
         window.close()
         application.processEvents()
+
+
+def test_preserve_and_inventory_indicators_track_applied_state(
+    tmp_path, monkeypatch
+) -> None:
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+
+    def icon_image(icon):
+        return icon.pixmap(64, 64).toImage()
+
+    preserve_off = window.preserve_button.icon()
+    window._decisions_preserved = True
+    window._update_preserve_button()
+    assert icon_image(window.preserve_button.icon()) != icon_image(preserve_off)
+    assert "Blue badge" in window.preserve_button.toolTip()
+
+    window._unchanged_loaded = False
+    window._update_inventory_button()
+    plain = window.inventory_after_compare_button.icon()
+    window._unchanged_loaded = True
+    window._update_inventory_button()
+    assert icon_image(window.inventory_after_compare_button.icon()) != icon_image(plain)
+    assert "Blue badge" in window.inventory_after_compare_button.toolTip()
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()
