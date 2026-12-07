@@ -3300,7 +3300,7 @@ def test_switching_profiles_discards_the_old_temp_profile(tmp_path, monkeypatch)
             Endpoint(EndpointKind.LOCAL, "/other-dst/"),
         ),
     )
-    monkeypatch.setattr(window, "_confirm_discard_profile", lambda: True)
+    monkeypatch.setattr(window, "_confirm_discard_profile", lambda *a, **k: True)
     window._open_recent_profile(other)
     assert not old_temp.exists()
     assert not lock_path.exists()
@@ -3557,3 +3557,53 @@ def test_compare_status_says_it_is_building_the_file_list() -> None:
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def _answer_profile_guard(application, label: str) -> None:
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMessageBox, QPushButton
+
+    def click() -> None:
+        boxes = [
+            widget
+            for widget in application.topLevelWidgets()
+            if isinstance(widget, QMessageBox) and widget.isVisible()
+        ]
+        assert len(boxes) == 1, boxes
+        box = boxes[0]
+        assert "unsaved changes" in box.text()
+        button = next(
+            b for b in box.findChildren(QPushButton) if b.text() == label
+        )
+        button.click()
+
+    QTimer.singleShot(0, click)
+
+
+def test_profile_guard_temp_profile_never_prompts(tmp_path, monkeypatch) -> None:
+    application, window, current, baseline = _modified_profile_window(
+        tmp_path, monkeypatch
+    )
+    try:
+        window._temp_profile = True
+        assert window._confirm_discard_profile("loading another profile") is True
+    finally:
+        window._temp_profile = False
+        window._baseline_profile = window._profile()
+        window.close()
+        application.processEvents()
+
+
+def test_profile_guard_discard_and_cancel(tmp_path, monkeypatch) -> None:
+    application, window, current, baseline = _modified_profile_window(
+        tmp_path, monkeypatch
+    )
+    try:
+        _answer_profile_guard(application, "Don't Save")
+        assert window._confirm_discard_profile("loading another profile") is True
+        _answer_profile_guard(application, "Cancel")
+        assert window._confirm_discard_profile("loading another profile") is False
+    finally:
+        window._baseline_profile = window._profile()
+        window.close()
+        application.processEvents()

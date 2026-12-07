@@ -3127,30 +3127,49 @@ class MainWindow(QMainWindow):
         reset = menu.addAction("Reset")
         reset.triggered.connect(self._unload_profile)
 
-    def _confirm_discard_profile(self) -> bool:
+    def _confirm_discard_profile(
+        self, action: str = "loading another profile"
+    ) -> bool:
         """Ask what to do with unsaved changes before switching profiles.
 
-        Returns True when the caller may load or reset, False when it must
-        stop. "Save" and "Save As" return True only after a successful save.
+        Temporary profiles never prompt here (Qt parity): they are discarded
+        by the switch itself once the new profile is locked. Save writes
+        directly, without the manual Save confirmation a second time.
         """
-        if not self._profile_is_modified():
+        if self._temp_profile or not self._profile_is_modified():
             return True
+        name = self._profile_path.name if self._profile_path else "(no profile file)"
         box = QMessageBox(self)
-        box.setWindowTitle("Unsaved profile changes")
+        box.setWindowTitle("Save profile")
         box.setText(
-            "The current profile has unsaved changes. What should happen to them?"
+            f"Profile: {name}\n\nThis profile has unsaved changes. "
+            f"Save them before {action}?"
         )
         save = box.addButton("Save", QMessageBox.ButtonRole.AcceptRole)
         save_as = box.addButton("Save As...", QMessageBox.ButtonRole.ActionRole)
-        discard = box.addButton("Ignore", QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
-        box.setDefaultButton(discard)
+        discard = box.addButton(
+            "Don't Save", QMessageBox.ButtonRole.DestructiveRole
+        )
+        cancel = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        if self._profile_path is None:
+            save.setEnabled(False)
+        box.setDefaultButton(save if self._profile_path else save_as)
+        box.setEscapeButton(cancel)
         box.exec()
         clicked = box.clickedButton()
-        if clicked is save:
-            if self._profile_path is None:
-                return self._save_profile() or False
-            self._save_current_profile()
+        if clicked is cancel or box.result() == QMessageBox.Rejected:
+            return False
+        if clicked is save and self._profile_path is not None:
+            try:
+                save_profile(self._profile_path, self._profile())
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(self, "Save profile", str(exc))
+                return False
+            self._remember_profile_path(self._profile_path)
+            self._baseline_profile = self._profile()
+            self._save_recent_profile()
+            self._refresh_profile_marker()
+            self._append_log(f"Profile saved: {self._profile_path}")
             return not self._profile_is_modified()
         if clicked is save_as:
             return bool(self._save_profile())
@@ -3161,7 +3180,7 @@ class MainWindow(QMainWindow):
             self._append_log(message)
 
     def _open_recent_profile(self, path: Path) -> None:
-        if not self._confirm_discard_profile():
+        if not self._confirm_discard_profile(f"loading {Path(path).stem}"):
             return
         diagnostic: list[str] = []
         try:
@@ -3251,7 +3270,7 @@ class MainWindow(QMainWindow):
         return True
 
     def _unload_profile(self) -> None:
-        if not self._confirm_discard_profile():
+        if not self._confirm_discard_profile("resetting the profile"):
             return
         answer = QMessageBox.question(
             self,
@@ -3288,7 +3307,7 @@ class MainWindow(QMainWindow):
         self._refresh_profile_marker()
 
     def _load_profile(self) -> None:
-        if not self._confirm_discard_profile():
+        if not self._confirm_discard_profile("loading another profile"):
             return
         path, _selected = QFileDialog.getOpenFileName(
             self, "Load Profile", str(profiles_directory()), "JSON (*.json)"
@@ -3298,13 +3317,14 @@ class MainWindow(QMainWindow):
         diagnostic: list[str] = []
         try:
             profile = load_profile(Path(path), diagnostic)
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             self._journal_profile_diagnostic(diagnostic)
-            raise
+            QMessageBox.warning(self, "Load profile", str(exc))
+            return
         self._journal_profile_diagnostic(diagnostic)
+        if not self._use_profile_path(profile, Path(path)):
+            return
         self._apply_profile(profile)
-        self._remember_profile_path(Path(path))
-        self._save_recent_profile()
         self._baseline_profile = self._profile()
         self._refresh_profile_marker()
         self._append_log(f"Profile loaded: {path}")

@@ -25,6 +25,9 @@
 - Profile editor gains a Defaults button (current tab only), fuller Qt
   tooltips, and a guard that keeps the Filters tab open while its rules are
   invalid; Settings tab edits are preserved across tab switches.
+- Profile switching guard follows Qt: temporary profiles never prompt,
+  the prompt names the profile and action, Save writes directly, and
+  Load… locks (or temp-copies) the new profile like recent-profile loading.
 - Logs are named `<profile>-journal.log` / `<profile>-rsync.log` in the XDG
   cache directory. The editable log path and `--log-file` are gone; raw rsync
   output carries one `[qt-rsync:<run>]` block header per run (Qt `cca86ec`,
