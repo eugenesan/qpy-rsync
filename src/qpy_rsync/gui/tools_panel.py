@@ -70,8 +70,10 @@ class ExternalToolDialog(QDialog):
         layout.addWidget(self.enabled_box)
         self.journal_box = QCheckBox("Send the tool's output to the journal", self)
         self.terminal_box = QCheckBox("Run the tool in a terminal window", self)
+        self.directories_box = QCheckBox("Allowed on directories", self)
         layout.addWidget(self.journal_box)
         layout.addWidget(self.terminal_box)
+        layout.addWidget(self.directories_box)
 
         self.warning = QLabel(self)
         self.warning.setWordWrap(True)
