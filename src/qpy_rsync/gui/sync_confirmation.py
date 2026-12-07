@@ -5,17 +5,19 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase, QTextOption
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QFontDatabase, QFontMetrics, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
     QGridLayout,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QPlainTextEdit,
+    QSizePolicy,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -45,6 +47,7 @@ class ConfirmationSummary:
     metadata: int
     deletions: int
     total_size: int
+    included_size: int
     backup: str
     nested_protection: str
     fingerprint: str
@@ -73,6 +76,7 @@ def confirmation_summary(profile: SyncProfile, plan: ExecutionPlan) -> Confirmat
         metadata=summary.metadata,
         deletions=summary.deletions,
         total_size=summary.total_size,
+        included_size=summary.included_size,
         backup=backup_text,
         nested_protection=protection,
         fingerprint=plan.profile_fingerprint[:12],
@@ -126,8 +130,11 @@ class SyncConfirmationDialog(QDialog):
         fuzzy_tree: bool = False,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Confirm synchronization")
-        self.resize(720, 700)
+        self.setWindowTitle("Review synchronization")
+        self.resize(1180, 600)
+        if parent is not None:
+            frame = parent.window().frameGeometry()
+            self.move(frame.center().x() - self.width() // 2, frame.top() + 60)
         summary = confirmation_summary(profile, plan)
 
         layout = QVBoxLayout(self)
@@ -138,27 +145,27 @@ class SyncConfirmationDialog(QDialog):
         )
         self.heading.setObjectName("confirmation-heading")
         self.heading.setWordWrap(True)
-        self.heading.setStyleSheet("font-weight: bold; font-size: 115%;")
+        self.heading.setStyleSheet("font-weight: bold;")
         layout.addWidget(self.heading)
 
         endpoints = QGridLayout()
-        endpoints.setHorizontalSpacing(12)
-        endpoints.setVerticalSpacing(4)
+        endpoints.setContentsMargins(0, 0, 0, 0)
         endpoints.setColumnStretch(1, 1)
         endpoint_rows = (
-            ("Source", summary.source),
-            ("Destination", summary.destination),
-            ("Backup", summary.backup),
-            ("Nested protection", summary.nested_protection),
+            ("Source", summary.source, "endpoint-source"),
+            ("Destination", summary.destination, "endpoint-destination"),
+            ("Backup", summary.backup, "endpoint-backup"),
         )
         self.path_labels: dict[str, QLabel] = {}
-        for row, (title, value) in enumerate(endpoint_rows):
+        for row, (title, value, object_name) in enumerate(endpoint_rows):
             name = QLabel(title)
             name.setAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
             path = _PathLabel(value)
-            path.setObjectName(f"confirmation-{title.lower().replace(' ', '-')}")
+            path.setObjectName(object_name)
+            path.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            path.setMinimumWidth(120)
             path.setAlignment(
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
             )
@@ -166,23 +173,37 @@ class SyncConfirmationDialog(QDialog):
             endpoints.addWidget(path, row, 1)
             self.path_labels[title] = path
         self.backup_label = self.path_labels["Backup"]
-        self.protection_label = self.path_labels["Nested protection"]
         layout.addLayout(endpoints)
+        layout.addSpacing(8)
 
-        stats = [
-            ("Included", str(summary.included)),
-            ("Total size", format_size(summary.total_size)),
-            ("Unchecked", str(summary.excluded)),
-            ("Retained in Destination", str(summary.retained_destination_only)),
-            ("Destructive", str(summary.destructive)),
-            ("Create", str(summary.creates)),
-            ("Update", str(summary.updates)),
-            ("Metadata", str(summary.metadata)),
-            ("Delete", str(summary.deletions)),
+        body = QHBoxLayout()
+        layout.addLayout(body, 1)
+
+        # Left column: what will happen.
+        left = QWidget(self)
+        left.setFixedWidth(400)
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(8)
+        body.addWidget(left)
+
+        stat_pairs = [
+            ("Included", str(summary.included), "Create", str(summary.creates)),
+            (
+                "Total size",
+                format_size(summary.included_size),
+                "Update",
+                str(summary.updates),
+            ),
+            ("Unchecked", str(summary.excluded), "Metadata", str(summary.metadata)),
+            (
+                "Retained in Destination",
+                str(summary.retained_destination_only),
+                "Delete",
+                str(summary.deletions),
+            ),
         ]
-        half = (len(stats) + 1) // 2
-        left, right = stats[:half], stats[half:]
-        self.stats = _StaticTableWidget(max(len(left), len(right)), 4)
+        self.stats = _StaticTableWidget(len(stat_pairs), 4)
         self.stats.setObjectName("confirmation-stats")
         self.stats.horizontalHeader().hide()
         self.stats.verticalHeader().hide()
@@ -190,10 +211,11 @@ class SyncConfirmationDialog(QDialog):
         self.stats.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.stats.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.stats.setWordWrap(True)
-        for row, pairs in enumerate(zip(left, right)):
-            for pair_index, (label, value) in enumerate(pairs):
-                self.stats.setItem(row, pair_index * 2, QTableWidgetItem(label))
-                self.stats.setItem(row, pair_index * 2 + 1, QTableWidgetItem(value))
+        for row, (label1, value1, label2, value2) in enumerate(stat_pairs):
+            self.stats.setItem(row, 0, QTableWidgetItem(label1))
+            self.stats.setItem(row, 1, QTableWidgetItem(value1))
+            self.stats.setItem(row, 2, QTableWidgetItem(label2))
+            self.stats.setItem(row, 3, QTableWidgetItem(value2))
         header = self.stats.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -207,19 +229,60 @@ class SyncConfirmationDialog(QDialog):
         )
         self.stats.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.stats.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        layout.addWidget(self.stats)
+        left_layout.addWidget(self.stats)
 
         self.warning = QLabel()
         self.warning.setWordWrap(True)
         if summary.destructive:
             self.warning.setText(
-                f"Warning: {summary.destructive} destructive item(s) will replace or delete destination items."
+                f"This plan contains {summary.destructive} destructive "
+                "operation(s). Destination files will be removed."
             )
             self.warning.setStyleSheet("color: #B91C1C; font-weight: bold;")
         else:
             self.warning.setText("No destructive operations are selected.")
-            self.warning.setStyleSheet("color: #15803D;")
-        layout.addWidget(self.warning)
+            self.warning.setStyleSheet("color: #15803D; font-weight: bold;")
+        reserved = QFontMetrics(self.warning.font()).boundingRect(
+            QRect(0, 0, 400, 100000),
+            Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft,
+            self.warning.text(),
+        )
+        self.warning.setMinimumHeight(reserved.height() + 2)
+        left_layout.addWidget(self.warning)
+
+        self.dry_run_checkbox = QCheckBox("Dry run instead of synchronizing", self)
+        self.dry_run_checkbox.setObjectName("confirmation-dry-run")
+        self.dry_run_checkbox.setToolTip(
+            "Run the synchronization command with --dry-run and stop there. "
+            "The journal and raw log show the advisory tree-basis lines, "
+            "mainly useful with --fuzzy-tree; no files are written."
+        )
+        self.review_log_checkbox = QCheckBox(
+            "Review the rsync log afterwards", self
+        )
+        self.review_log_checkbox.setObjectName("confirmation-review-log")
+        self.review_log_checkbox.setToolTip(
+            "Temporarily enable raw rsync logging for this run, without "
+            "changing the saved setting, so every itemized record is written "
+            "to the rsync log. --no-log-file still disables both logs for "
+            "the launch."
+        )
+        self.compare_after_checkbox = QCheckBox(
+            "Compare again after synchronization", self
+        )
+        self.compare_after_checkbox.setObjectName("compare-after-sync")
+        self.compare_after_checkbox.setChecked(True)
+        self.compare_after_checkbox.setToolTip(
+            "Run a fresh dry run as soon as the transfer completes so the "
+            "comparison and overview reflect the new state."
+        )
+        self.dry_run_checkbox.toggled.connect(
+            lambda checked: self.compare_after_checkbox.setEnabled(not checked)
+        )
+        left_layout.addWidget(self.dry_run_checkbox)
+        left_layout.addWidget(self.review_log_checkbox)
+        left_layout.addWidget(self.compare_after_checkbox)
+        left_layout.addStretch(1)
 
         effective = deepcopy(profile)
         effective.transfer.delete = any(
@@ -240,12 +303,12 @@ class SyncConfirmationDialog(QDialog):
         command_panel = QWidget(self)
         command_layout = QVBoxLayout(command_panel)
         command_layout.setContentsMargins(0, 0, 0, 0)
-        command_layout.setSpacing(2)
-        command_label = QLabel("rsync command")
-        command_label.setStyleSheet("font-weight: bold;")
-        command_layout.addWidget(command_label)
+        self.command_label = QLabel("Synchronize: rsync command", self)
+        self.command_label.setObjectName("command-label")
+        self.command_label.setStyleSheet("font-weight: bold;")
+        command_layout.addWidget(self.command_label)
         self.command = QPlainTextEdit()
-        self.command.setObjectName("confirmation-command")
+        self.command.setObjectName("command-preview")
         self.command.setReadOnly(True)
         self.command.setPlainText(command)
         self.command.setFont(
@@ -255,38 +318,38 @@ class SyncConfirmationDialog(QDialog):
         self.command.setWordWrapMode(
             QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere
         )
-        self.command.setMinimumHeight(82)
-        self.command.setToolTip(
-            "The full rsync command for this synchronization. The temporary "
-            "decision filter is created for this confirmation and removed "
-            "after the synchronization."
+        self.command.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
-        command_layout.addWidget(self.command, 1)
+        self.command.setToolTip(command)
+        command_layout.addWidget(self.command)
 
         rules_panel = QWidget(self)
         rules_layout = QVBoxLayout(rules_panel)
         rules_layout.setContentsMargins(0, 0, 0, 0)
-        rules_layout.setSpacing(2)
-        rules_title = "Decision rules"
         if filter_path is not None:
-            rules_title = f"Decision rules ({filter_path.name})"
+            rules_title = (
+                "Decision rules, used by Verify and Synchronize "
+                f"({filter_path.name})"
+            )
+        else:
+            rules_title = "Decision rules"
         self.rules_label = QLabel(rules_title)
         self.rules_label.setStyleSheet("font-weight: bold;")
         if filter_path is not None:
             self.rules_label.setToolTip(str(filter_path))
         rules_layout.addWidget(self.rules_label)
         self.rules = QPlainTextEdit()
-        self.rules.setObjectName("confirmation-rules")
+        self.rules.setObjectName("rules-preview")
         self.rules.setReadOnly(True)
-        self.rules.setPlainText(filter_text(plan).rstrip("\n"))
+        rule_text = filter_text(plan).rstrip("\n")
+        self.rules.setPlainText(
+            rule_text if rule_text else "# No rules: every compared change is selected."
+        )
         self.rules.setFont(
             QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         )
-        self.rules.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
-        self.rules.setWordWrapMode(
-            QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere
-        )
-        self.rules.setMinimumHeight(82)
+        self.rules.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         rules_tooltip = (
             "The temporary rsync filter rules that implement the selected "
             "decisions for this synchronization."
@@ -294,62 +357,46 @@ class SyncConfirmationDialog(QDialog):
         if filter_path is not None:
             rules_tooltip += f"\n{filter_path}"
         self.rules.setToolTip(rules_tooltip)
-        rules_layout.addWidget(self.rules, 1)
+        rules_layout.addWidget(self.rules)
 
-        self.preview_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.preview_splitter = QSplitter(Qt.Orientation.Vertical, self)
+        self.preview_splitter.setObjectName("confirmation-preview-splitter")
         self.preview_splitter.setChildrenCollapsible(False)
         self.preview_splitter.setHandleWidth(6)
         self.preview_splitter.addWidget(command_panel)
         self.preview_splitter.addWidget(rules_panel)
-        # The command is short and stops growing once it is fully visible;
-        # the decision rules can be long, so they keep the free space.
         self.preview_splitter.setStretchFactor(0, 0)
         self.preview_splitter.setStretchFactor(1, 1)
-        self.preview_splitter.setSizes([140, 300])
-        layout.addWidget(self.preview_splitter, 1)
+        self.preview_splitter.setSizes([120, 360])
+        body.addWidget(self.preview_splitter, 1)
 
         verification_note = (
             "This confirmation is based on a verified second dry run. "
             if verified
             else ""
         )
+        bottom = QHBoxLayout()
         self.details = QLabel(
             verification_note
-            + "Confirming will launch write-capable rsync for the reviewed "
-            "Source and Destination. The private decision filter is created "
-            "for this confirmation and removed after execution."
+            + "Confirming runs write-capable rsync for the reviewed plan; "
+            "its decision filter is temporary."
         )
         self.details.setObjectName("confirmation-details")
         self.details.setWordWrap(True)
-        details_font = self.details.font()
-        details_font.setBold(True)
-        self.details.setFont(details_font)
-        layout.addWidget(self.details)
-
-        self.dry_run_checkbox = QCheckBox("Dry run instead of synchronizing", self)
-        self.dry_run_checkbox.setObjectName("confirmation-dry-run")
-        self.dry_run_checkbox.setToolTip(
-            "Run the synchronization command with --dry-run and stop there. "
-            "The decision rules and counts are exactly the ones shown above."
-        )
-        layout.addWidget(self.dry_run_checkbox)
-        self.review_log_checkbox = QCheckBox("Review the rsync log afterwards", self)
-        self.review_log_checkbox.setObjectName("confirmation-review-log")
-        self.review_log_checkbox.setToolTip(
-            "Temporarily enable raw rsync logging for this run, without "
-            "changing the saved setting, so every itemized record is written "
-            "to the rsync log."
-        )
-        layout.addWidget(self.review_log_checkbox)
-
+        self.details.setStyleSheet("font-weight: bold;")
+        bottom.addWidget(self.details, 1)
         self.buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
         )
-        self.confirm_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self.confirm_button = self.buttons.button(
+            QDialogButtonBox.StandardButton.Ok
+        )
         self.confirm_button.setText("Synchronize Now")
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
-        layout.addWidget(self.buttons)
+        bottom.addWidget(self.buttons)
+        layout.addLayout(bottom)
 
     def dry_run_requested(self) -> bool:
         return self.dry_run_checkbox.isChecked()

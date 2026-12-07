@@ -72,7 +72,7 @@ def test_confirmation_is_ready_without_an_extra_acknowledgement() -> None:
     assert dialog.stats.item(1, 0).text() == "Total size"
     # Backup settings live with the endpoints, not in the statistics table.
     assert dialog.backup_label.toolTip() == "/recovery"
-    assert dialog.protection_label.toolTip() == "Not required"
+    assert "Nested protection" not in dialog.path_labels
     assert all(
         dialog.stats.item(row, column) is None
         or dialog.stats.item(row, column).text()
@@ -89,7 +89,7 @@ def test_confirmation_is_ready_without_an_extra_acknowledgement() -> None:
     )
     assert (
         dialog.rules.lineWrapMode()
-        == dialog.rules.LineWrapMode.WidgetWidth
+        == dialog.rules.LineWrapMode.NoWrap
     )
     assert (
         dialog.command.wordWrapMode()
@@ -135,7 +135,10 @@ def test_confirmation_command_uses_the_real_filter_path() -> None:
     command = dialog.command.toPlainText()
     assert str(filter_path) in command
     assert "<temporary decision filter>" not in command
-    assert dialog.rules_label.text() == f"Decision rules ({filter_path.name})"
+    assert dialog.rules_label.text() == (
+        "Decision rules, used by Verify and Synchronize "
+        f"({filter_path.name})"
+    )
     assert str(filter_path) in dialog.rules_label.toolTip()
     dialog.close()
     application.processEvents()
@@ -157,8 +160,9 @@ def test_command_and_rule_boxes_are_resizable_and_wrap() -> None:
     assert dialog.preview_splitter.count() == 2
     assert dialog.preview_splitter.widget(0).isAncestorOf(dialog.command)
     assert dialog.preview_splitter.widget(1).isAncestorOf(dialog.rules)
+    assert dialog.command.lineWrapMode() == dialog.command.LineWrapMode.WidgetWidth
+    assert dialog.rules.lineWrapMode() == dialog.rules.LineWrapMode.NoWrap
     for box in (dialog.command, dialog.rules):
-        assert box.lineWrapMode() == box.LineWrapMode.WidgetWidth
         assert (
             box.sizePolicy().verticalPolicy()
             == QSizePolicy.Policy.Expanding
