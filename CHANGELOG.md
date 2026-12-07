@@ -19,6 +19,9 @@
 - Log menu gains Open rsync log and a Clear logs… dialog with both sizes;
   clearing can target the journal, the raw log, or both. The Profiles menu
   shows exactly one backup entry (Open location or Configure).
+- Comparison context menus (Python and native-hybrid) follow Qt's order:
+  flattened tools/folding entries, Open with labels, keys 1-9, and
+  P/F/R/O/D/C/E/X/Del shortcuts on the relevant actions.
 - Logs are named `<profile>-journal.log` / `<profile>-rsync.log` in the XDG
   cache directory. The editable log path and `--log-file` are gone; raw rsync
   output carries one `[qt-rsync:<run>]` block header per run (Qt `cca86ec`,

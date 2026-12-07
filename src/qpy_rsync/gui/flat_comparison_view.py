@@ -1628,8 +1628,10 @@ class FlatComparisonView(QWidget):
                         f"Reset All Exclusions ({self.model.exclusions.count()})"
                     )
                     menu.addSeparator()
-                collapse_all = menu.addAction("Collapse All Folders")
-                expand_all = menu.addAction("Expand All Folders")
+                collapse_all = menu.addAction("Collapse All Folders\tC")
+                collapse_all.setShortcut("C")
+                expand_all = menu.addAction("Expand All Folders\tE")
+                expand_all.setShortcut("E")
                 selected = menu.exec(tree.viewport().mapToGlobal(point))
                 self._context_menu_closed_at = time.monotonic()
                 if selected is None:
@@ -1836,46 +1838,92 @@ class FlatComparisonView(QWidget):
         actions["copy_name"].setEnabled(path is not None)  # type: ignore[union-attr]
         actions["copy_relative"] = menu.addAction("Copy Relative Path\tR")
         actions["copy_relative"].setEnabled(path is not None)  # type: ignore[union-attr]
-        if path is not None and self._side_is_local(tree):
-            is_directory = bool(getattr(row, "is_directory", False))
-            menu.addSeparator()
-            if not is_directory:
-                actions["open_file"] = menu.addAction("Open File\tO")
-            actions["open_directory"] = menu.addAction(
-                "Open in Directory\tD" if not is_directory else "Open Directory\tD"
-            )
-        if not is_unchanged:
-            menu.addSeparator()
-            actions["diff"] = menu.addAction("Open in Diff Tool\t1")
-            actions["diff"].setShortcut("1")
-            actions["diff"].setEnabled(change is not None)  # type: ignore[union-attr]
-            if tree is self.action and path is not None:
-                menu.addSeparator()
-                actions["reset_one"] = menu.addAction("Reset This Decision")
-                actions["reset_subtree"] = menu.addAction("Reset Subtree Decisions")
-                actions["reset_all"] = menu.addAction("Reset All Decisions")
-                actions["reset_all"].setEnabled(  # type: ignore[union-attr]
-                    self.model.decisions.has_explicit()
-                )
-                if self.model.conflicts_visible and self.model.conflicts():
-                    actions["accept_conflicts"] = menu.addAction(
-                        "Accept rsync default for all changed decisions"
-                    )
-
-        # The filter entries of FreeFileSync, with rsync patterns.
+        for action, key in (
+            (actions["copy"], "P"),
+            (actions["copy_name"], "F"),
+            (actions["copy_relative"], "R"),
+        ):
+            action.setShortcut(key)  # type: ignore[union-attr]
         is_directory = bool(getattr(row, "is_directory", False))
+        if path is not None and self._side_is_local(tree):
+            menu.addSeparator()
+            if is_directory:
+                actions["open_directory"] = menu.addAction("Open Directory\tD")
+                actions["open_directory"].setShortcut("D")  # type: ignore[union-attr]
+            else:
+                actions["open_file"] = menu.addAction("Open File\tO")
+                actions["open_file"].setShortcut("O")  # type: ignore[union-attr]
+                actions["open_directory"] = menu.addAction(
+                    "Open File in a Directory\tD"
+                )
+                actions["open_directory"].setShortcut("D")  # type: ignore[union-attr]
+
+        # Tools are flattened like Qt: the diff tool first, then up to eight
+        # more direct entries (keys 1-9), with the rest under "Open with ...".
+        if path is not None:
+            enabled = [
+                tool
+                for tool in self._external_tools
+                if tool.enabled and (not is_directory or tool.directories)
+            ]
+            entries: list[tuple[str, object]] = []
+            if not is_unchanged and change is not None:
+                entries.append(("diff", "Diff Tool"))
+            entries.extend(("tool", tool) for tool in enabled)
+            if entries:
+                menu.addSeparator()
+                side = "destination" if tree is self.destination else "source"
+                overflow_menu = None
+                for position, (kind, entry) in enumerate(entries):
+                    direct = position < 9
+                    target = menu
+                    if not direct:
+                        if overflow_menu is None:
+                            overflow_menu = menu.addMenu("Open with ...")
+                        target = overflow_menu
+                    name = str(entry) if kind == "diff" else entry.name  # type: ignore[attr-defined]
+                    label = f"Open with {name}"
+                    if direct:
+                        key = str(position + 1)
+                        label += f"\t{key}"
+                    action = target.addAction(label)
+                    if direct:
+                        action.setShortcut(key)
+                        action.setToolTip(f"Shortcut: {key}")
+                    if kind == "diff":
+                        actions["diff"] = action
+                    else:
+                        action.setData((name, path, side, is_directory))
+                        actions["tools"].append(action)  # type: ignore[union-attr]
+            menu.addSeparator()
+
+        # Decision reset: this item, its subtree, or everything.
+        if tree is self.action and path is not None:
+            actions["reset_one"] = menu.addAction("Reset This Decision")
+            actions["reset_subtree"] = menu.addAction("Reset Subtree Decisions")
+            actions["reset_all"] = menu.addAction("Reset All Decisions")
+            actions["reset_all"].setEnabled(  # type: ignore[union-attr]
+                self.model.decisions.has_explicit()
+            )
+            if self.model.conflicts_visible and self.model.conflicts():
+                actions["accept_conflicts"] = menu.addAction(
+                    "Accept rsync default for all changed decisions"
+                )
+            menu.addSeparator()
+
         # Dive into a folder on both sides. Files and the virtual compared
         # folder have no subfolder to narrow the endpoints to.
         if path and is_directory:
-            menu.addSeparator()
             actions["use_as_location"] = menu.addAction(
                 "Use as Source/Destination..."
             )
-        if path:
             menu.addSeparator()
+
+        if path:
             phrases = phrases_for(path, is_directory=is_directory)
             if phrases:
-                filter_menu = menu.addMenu("Exclude via Filter")
+                filter_menu = menu.addMenu("Exclude via Filter\tX")
+                filter_menu.menuAction().setShortcut("X")
                 for phrase in phrases:
                     action = filter_menu.addAction(phrase.label)
                     action.setData(phrase.pattern)
@@ -1884,6 +1932,7 @@ class FlatComparisonView(QWidget):
             # Two ways to delete on the destination: a persistent sender-side
             # filter, or a decision that is applied only by the sync step.
             delete_menu = menu.addMenu("Delete on Destination\tDel")
+            delete_menu.menuAction().setShortcut("Del")
             for phrase in delete_phrases_for(path, is_directory=is_directory):
                 action = delete_menu.addAction(phrase.label)
                 action.setData(phrase.pattern)
@@ -1897,68 +1946,46 @@ class FlatComparisonView(QWidget):
                 "The sync hides it on the source so the destination copy is "
                 "removed, without changing the permanent filters."
             )
+            menu.addSeparator()
 
         # Excluding items from the run.
-        menu.addSeparator()
         exclusions = self.model.exclusions
         if path and exclusions.is_excluded(path):
             actions["restore"] = menu.addAction("Include Item")
+        elif (
+            path
+            and self.model.decisions.explicit(path) is ChangeDecision.DELETE
+        ):
+            actions["remove_delete"] = menu.addAction("Remove Delete Decision")
         elif path:
             actions["exclusion"] = menu.addAction("Exclude Item\tSpace")
+            if is_unchanged:
+                actions["exclusion"].setEnabled(False)  # type: ignore[union-attr]
+                actions["exclusion"].setToolTip(  # type: ignore[union-attr]
+                    "Unchanged items have nothing to synchronize. Use "
+                    "Exclude via Filter to keep them out of future comparisons."
+                )
         if exclusions:
             actions["reset_exclusions"] = menu.addAction(
                 f"Reset All Exclusions ({exclusions.count()})"
             )
-        if (
-            path
-            and self.model.decisions.explicit(path) is ChangeDecision.DELETE
-        ):
-            actions["remove_delete"] = menu.addAction(
-                "Remove Delete Decision"
-            )
-
-        # The tools the user configured for the items of the comparison.
-        if path:
-            is_directory = bool(getattr(row, "is_directory", False))
-            enabled = [
-                tool for tool in self._external_tools
-                if tool.enabled and (not is_directory or tool.directories)
-            ]
-            if enabled:
-                menu.addSeparator()
-                side = "destination" if tree is self.destination else "source"
-                direct = enabled[:9]
-                shortcuts = ("2", "3", "4", "5", "6", "7", "8", "9", "0")
-                for number, tool in zip(shortcuts, direct):
-                    action = menu.addAction(f"{tool.name}\t{number}")
-                    action.setShortcut(number)
-                    action.setToolTip(f"Shortcut: {number}")
-                    action.setData((tool.name, path, side, is_directory))
-                    actions["tools"].append(action)  # type: ignore[union-attr]
-                overflow = enabled[9:]
-                if overflow:
-                    tool_menu = menu.addMenu("More tools")
-                    for tool in overflow:
-                        action = tool_menu.addAction(tool.name)
-                        action.setData((tool.name, path, side, is_directory))
-                        actions["tools"].append(action)  # type: ignore[union-attr]
 
         # Folding is view-only: a folded item stays in the sync and in the
         # totals, it is only out of the way while the tree is examined.
         menu.addSeparator()
-        fold_menu = menu.addMenu("Collapse / Expand")
         if (
             path is not None
-            and getattr(row, "is_directory", False)
+            and is_directory
             and getattr(row, "has_children", False)
         ):
             if self.model.is_collapsed(path):
-                actions["expand"] = fold_menu.addAction("Expand Folder")
+                actions["expand"] = menu.addAction("Expand Folder")
             else:
-                actions["collapse"] = fold_menu.addAction("Collapse Folder")
-            fold_menu.addSeparator()
-        actions["collapse_all"] = fold_menu.addAction("Collapse All Folders\tC")
-        actions["expand_all"] = fold_menu.addAction("Expand All Folders\tE")
+                actions["collapse"] = menu.addAction("Collapse Folder")
+        actions["collapse_all"] = menu.addAction("Collapse All Folders\tC")
+        actions["collapse_all"].setShortcut("C")  # type: ignore[union-attr]
+        actions["expand_all"] = menu.addAction("Expand All Folders\tE")
+        actions["expand_all"].setShortcut("E")  # type: ignore[union-attr]
         return menu, actions
 
     def _request_diff(self, index: QModelIndex) -> None:

@@ -5922,7 +5922,8 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         use_as_location = menu.addAction("Use as Source/Destination...")
         menu.addSeparator()
-        filter_menu = menu.addMenu("Exclude via Filter")
+        filter_menu = menu.addMenu("Exclude via Filter\tX")
+        filter_menu.menuAction().setShortcut("X")
         filter_actions = []
         for phrase in phrases_for(path, is_directory=True):
             entry = filter_menu.addAction(phrase.label)
@@ -5962,40 +5963,78 @@ class MainWindow(QMainWindow):
         heading.setEnabled(False)
         menu.addSeparator()
         copy_path = menu.addAction("Copy Path\tP")
+        copy_path.setShortcut("P")
         copy_name = menu.addAction("Copy Filename\tF")
+        copy_name.setShortcut("F")
         copy_relative = menu.addAction("Copy Relative Path\tR")
+        copy_relative.setShortcut("R")
         open_file = None
         open_dir = None
         if path:
             menu.addSeparator()
-            open_dir = menu.addAction(
-                "Open Directory\tD" if is_dir else "Open in Directory\tD"
-            )
-            if not is_dir:
+            if is_dir:
+                open_dir = menu.addAction("Open Directory\tD")
+                open_dir.setShortcut("D")
+            else:
                 open_file = menu.addAction("Open File\tO")
+                open_file.setShortcut("O")
+                open_dir = menu.addAction("Open File in a Directory\tD")
+                open_dir.setShortcut("D")
+
+        # Tools flattened like Qt: diff first, then direct entries (keys
+        # 1-9), overflow under "Open with ...".
         diff = None
-        if change is not None:
+        tool_actions = []
+        if path:
+            enabled = [
+                tool
+                for tool in self._external_tools
+                if tool.enabled and (not is_dir or tool.directories)
+            ]
+            entries: list[tuple[str, object]] = []
+            if change is not None:
+                entries.append(("diff", "Diff Tool"))
+            entries.extend(("tool", tool) for tool in enabled)
+            if entries:
+                menu.addSeparator()
+                side = "destination" if pane == 2 else "source"
+                overflow_menu = None
+                for position, (kind, entry) in enumerate(entries):
+                    direct = position < 9
+                    target = menu
+                    if not direct:
+                        if overflow_menu is None:
+                            overflow_menu = menu.addMenu("Open with ...")
+                        target = overflow_menu
+                    name = str(entry) if kind == "diff" else entry.name  # type: ignore[attr-defined]
+                    label = f"Open with {name}"
+                    if direct:
+                        key = str(position + 1)
+                        label += f"\t{key}"
+                    action = target.addAction(label)
+                    if direct:
+                        action.setShortcut(key)
+                        action.setToolTip(f"Shortcut: {key}")
+                    if kind == "diff":
+                        diff = action
+                    else:
+                        action.setData((name, path, side, is_dir))
+                        tool_actions.append(action)
             menu.addSeparator()
-            diff = menu.addAction("Open in Diff Tool\t1")
-        menu.addSeparator()
-        decision = view.decision_for_path(path)
-        excluded = decision == 2
-        include_item = menu.addAction(
-            "Include Item" if excluded else "Exclude Item\tSpace"
-        )
-        remove_delete = (
-            menu.addAction("Remove Delete Decision") if decision == 3 else None
-        )
-        reset_one = menu.addAction("Reset This Decision") if path else None
-        reset_subtree = menu.addAction("Reset Subtree Decisions") if path else None
-        reset_all = menu.addAction("Reset All Decisions")
+
+        reset_one = reset_subtree = reset_all = None
+        if pane == 1 and path:
+            reset_one = menu.addAction("Reset This Decision")
+            reset_subtree = menu.addAction("Reset Subtree Decisions")
+            reset_all = menu.addAction("Reset All Decisions")
+            menu.addSeparator()
 
         # The virtual compared-folder row uses an internal \x01 path; it is
         # not a directory the endpoints can be narrowed to.
         use_as_location = None
         if is_dir and path and not path.startswith("\x01"):
-            menu.addSeparator()
             use_as_location = menu.addAction("Use as Source/Destination...")
+            menu.addSeparator()
 
         filter_actions = []
         delete_filter_actions = []
@@ -6003,12 +6042,14 @@ class MainWindow(QMainWindow):
         if path:
             phrases = phrases_for(path, is_directory=is_dir)
             if phrases:
-                filter_menu = menu.addMenu("Exclude via Filter")
+                filter_menu = menu.addMenu("Exclude via Filter\tX")
+                filter_menu.menuAction().setShortcut("X")
                 for phrase in phrases:
                     entry = filter_menu.addAction(phrase.label)
                     entry.setData(phrase.pattern)
                     filter_actions.append(entry)
             delete_menu = menu.addMenu("Delete on Destination\tDel")
+            delete_menu.menuAction().setShortcut("Del")
             for phrase in delete_phrases_for(path, is_directory=is_dir):
                 entry = delete_menu.addAction(phrase.label)
                 entry.setData(phrase.pattern)
@@ -6017,38 +6058,30 @@ class MainWindow(QMainWindow):
             delete_sync_action = delete_menu.addAction(
                 "Decision only (apply at sync)"
             )
+            menu.addSeparator()
 
-        tool_actions = []
-        enabled = [
-            tool for tool in self._external_tools
-            if tool.enabled and (not is_dir or tool.directories)
-        ]
-        if path and enabled:
-            side = "destination" if pane == 2 else "source"
-            shortcuts = ("2", "3", "4", "5", "6", "7", "8", "9", "0")
-            for number, tool in zip(shortcuts, enabled[:9]):
-                entry = menu.addAction(f"{tool.name}\t{number}")
-                entry.setShortcut(number)
-                entry.setToolTip(f"Shortcut: {number}")
-                entry.setData((tool.name, path, side, is_dir))
-                tool_actions.append(entry)
-            overflow = enabled[9:]
-            if overflow:
-                tool_menu = menu.addMenu("More tools")
-                for tool in overflow:
-                    entry = tool_menu.addAction(tool.name)
-                    entry.setData((tool.name, path, side, is_dir))
-                    tool_actions.append(entry)
+        decision = view.decision_for_path(path)
+        excluded = decision == 2
+        if excluded:
+            include_item = menu.addAction("Include Item")
+            remove_delete = None
+        elif decision == 3:
+            include_item = None
+            remove_delete = menu.addAction("Remove Delete Decision")
+        else:
+            include_item = menu.addAction("Exclude Item\tSpace")
+            remove_delete = None
 
-        fold_menu = menu.addMenu("Collapse / Expand")
+        menu.addSeparator()
         fold = None
         if path and is_dir:
-            fold = fold_menu.addAction(
+            fold = menu.addAction(
                 "Expand Folder" if view.is_collapsed(path) else "Collapse Folder"
             )
-            fold_menu.addSeparator()
-        collapse_all = fold_menu.addAction("Collapse All Folders\tC")
-        expand_all = fold_menu.addAction("Expand All Folders\tE")
+        collapse_all = menu.addAction("Collapse All Folders\tC")
+        collapse_all.setShortcut("C")
+        expand_all = menu.addAction("Expand All Folders\tE")
+        expand_all.setShortcut("E")
 
         chosen = menu.exec(QPoint(x, y))
         if chosen is None:

@@ -773,7 +773,8 @@ class OverviewPane(QWidget):
         menu.addSeparator()
         use_as_location = menu.addAction("Use as Source/Destination...")
         menu.addSeparator()
-        filter_menu = menu.addMenu("Exclude via Filter")
+        filter_menu = menu.addMenu("Exclude via Filter\tX")
+        filter_menu.menuAction().setShortcut("X")
         filter_actions = []
         for phrase in phrases_for(node.path, is_directory=True):
             action = filter_menu.addAction(phrase.label)

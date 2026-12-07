@@ -1376,8 +1376,13 @@ def test_context_menu_tools_have_nine_shortcuts_and_directory_filter() -> None:
         view.source, "docs/a.txt", index.data(Qt.ItemDataRole.UserRole), row
     )
     labels = [action.text() for action in menu.actions()]
-    assert sum("\t" in label for label in labels if "tool" in label) == 9
-    assert any(label.startswith("More tools") for label in labels)
+    # Diff takes key 1, so eight external tools are direct and the rest
+    # overflow into "Open with ...".
+    assert sum("\t" in label for label in labels if "tool" in label) == 8
+    assert any(label.startswith("Open with ...") for label in labels)
+    assert [action.text() for action in actions["tools"][-3:]] == [
+        "Open with tool8", "Open with tool9", "Open with tool10"
+    ]
 
     directory = view.model.index_for_path("docs")
     drow = view.model.row_data(directory.row())
@@ -1385,6 +1390,31 @@ def test_context_menu_tools_have_nine_shortcuts_and_directory_filter() -> None:
         view.source, "docs", directory.data(Qt.ItemDataRole.UserRole), drow
     )
     dlabels = [action.text() for action in dmenu.actions()]
-    assert any(label.startswith("tool0") for label in dlabels)
-    assert not any(label.startswith("tool1") for label in dlabels)
+    assert any(label.startswith("Open with tool0") for label in dlabels)
+    assert not any(label.startswith("Open with tool1") for label in dlabels)
+    assert not any(action.menu() is not None and action.text().startswith("Collapse / Expand") for action in dmenu.actions())
     view.close()
+
+
+def test_context_menu_actions_carry_the_qt_shortcuts() -> None:
+    application = app()
+    view = FlatComparisonView()
+    view.set_changes(_nested_changes())
+    index = view.model.index_for_path("docs/a.txt")
+    row = view.model.row_data(index.row())
+    menu, actions = view._build_context_menu(
+        view.source, "docs/a.txt", index.data(Qt.ItemDataRole.UserRole), row
+    )
+    by_text = {action.text(): action for action in menu.actions()}
+    assert actions["copy"].shortcut().toString() == "P"
+    assert actions["copy_name"].shortcut().toString() == "F"
+    assert actions["copy_relative"].shortcut().toString() == "R"
+    assert actions["open_file"].shortcut().toString() == "O"
+    assert actions["open_directory"].shortcut().toString() == "D"
+    assert actions["diff"].shortcut().toString() == "1"
+    assert actions["collapse_all"].shortcut().toString() == "C"
+    assert actions["expand_all"].shortcut().toString() == "E"
+    assert by_text["Exclude via Filter\tX"].shortcut().toString() == "X"
+    assert by_text["Delete on Destination\tDel"].shortcut().toString() == "Del"
+    view.close()
+    application.processEvents()
