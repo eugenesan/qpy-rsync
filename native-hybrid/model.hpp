@@ -466,6 +466,12 @@ struct DataStore {
     if (i < 0 || i >= static_cast<int>(paths.size())) return false;
     if (paths[i] == root_path() || paths[i].empty()) return false;
     if (overview_sync_mode) return sync_class(i) == 1;
+    // Visual counts what the list shows: an excluded row counts only while
+    // Show excluded keeps it on screen (the only-excluded mask included).
+    if (action_mask != -1 && !show_excluded &&
+        i < static_cast<int>(decisions.size()) && decisions[i] == Exclude) {
+      return false;
+    }
     const bool directory =
         i < static_cast<int>(is_dir.size()) && is_dir[i] != 0;
     if (directory && i < static_cast<int>(synthetic.size()) && synthetic[i]) {
