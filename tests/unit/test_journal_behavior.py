@@ -251,3 +251,33 @@ def test_raw_rsync_log_has_one_block_header_per_run(tmp_path, monkeypatch) -> No
     assert "third|qpy-rsync|record" in text
     window.close()
     application.processEvents()
+
+
+def test_per_run_raw_log_toggles_gate_output(tmp_path, monkeypatch) -> None:
+    from qpy_rsync.gui.main_window import MainWindow
+    from qpy_rsync.storage.settings import app_settings
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window._rsync_output_logging = True
+    window._log_file_enabled = True
+    window._rsync_log_compare = False
+    window._rsync_log_synchronization = True
+
+    window._start_rsync_clock("dry run")
+    window._append_rsync_log("compare-only|qpy-rsync|record")
+    window._flush_rsync_pending()
+    assert not window._rsync_log_path.exists() or "compare-only" not in window._rsync_log_path.read_text(encoding="utf-8")
+
+    window._start_rsync_clock("synchronization")
+    window._append_rsync_log("sync-only|qpy-rsync|record")
+    window._flush_rsync_pending()
+    text = window._rsync_log_path.read_text(encoding="utf-8")
+    assert "sync-only|qpy-rsync|record" in text
+    assert "compare-only" not in text
+    window.close()
+    application.processEvents()

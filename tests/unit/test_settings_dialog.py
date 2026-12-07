@@ -160,3 +160,37 @@ def test_defaults_button_resets_only_the_current_tab(monkeypatch) -> None:
     assert dialog.rsync_program_edit.text() == "rsync"
     assert dialog.size_warning_spin.value() == 1024
     dialog.close()
+
+
+def test_logging_tab_run_toggles_and_dependencies(monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    dialog, _holder, _log, _backup = _dialog(
+        logging_enabled=True,
+        rsync_output_logging=True,
+        rsync_log_compare=False,
+        rsync_log_synchronization=True,
+    )
+    assert dialog.logging_enabled() is True
+    assert dialog.rsync_output_logging() is True
+    assert dialog.rsync_log_compare() is False
+    assert dialog.rsync_log_metadata() is True
+    assert dialog.rsync_compare_checkbox.isEnabled()
+
+    dialog.session_logging_checkbox.setChecked(False)
+    assert dialog.rsync_output_logging() is False
+    assert not dialog.rsync_output_checkbox.isEnabled()
+    assert not dialog.rsync_compare_checkbox.isEnabled()
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.Yes),
+    )
+    dialog.tabs.setCurrentIndex(1)  # Logging
+    dialog._reset_defaults()
+    assert dialog.logging_enabled() is True
+    assert dialog.rsync_output_logging() is False
+    assert dialog.rsync_log_compare() is True
+    assert not dialog.rsync_compare_checkbox.isEnabled()
+    dialog.close()

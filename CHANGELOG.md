@@ -11,6 +11,9 @@
 
 ### Backports from qt-rsync
 
+- Settings Logging tab gains per-run raw rsync toggles (Compare, metadata,
+  Synchronization, Verification) with Qt's enable dependencies; the raw
+  toggle moved from Advanced to Logging and settings edits apply on OK.
 - Logs are named `<profile>-journal.log` / `<profile>-rsync.log` in the XDG
   cache directory. The editable log path and `--log-file` are gone; raw rsync
   output carries one `[qt-rsync:<run>]` block header per run (Qt `cca86ec`,

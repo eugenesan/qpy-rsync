@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QColorDialog,
     QDialog,
     QDialogButtonBox,
+    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -59,7 +60,12 @@ class SettingsDialog(QDialog):
         verification_enabled: bool = False,
         verification_rsync: bool = False,
         detect_inherited_conflicts: bool = False,
+        logging_enabled: bool = True,
         rsync_output_logging: bool = False,
+        rsync_log_compare: bool = True,
+        rsync_log_metadata: bool = True,
+        rsync_log_synchronization: bool = True,
+        rsync_log_verification: bool = True,
         metadata_two_pass: bool = False,
         inventory_preload: bool = False,
         python_view: bool = False,
@@ -176,35 +182,6 @@ class SettingsDialog(QDialog):
             "confirmed explicitly."
         )
         advanced_layout.addWidget(self.inherited_checkbox)
-        size_row = QHBoxLayout()
-        size_row.addWidget(
-            QLabel("Warn when the logs together grow above:", advanced)
-        )
-        self.size_warning_spin = QSpinBox(advanced)
-        self.size_warning_spin.setObjectName("size-warning-spin")
-        self.size_warning_spin.setRange(1, 1_000_000)
-        self.size_warning_spin.setSuffix(" MB")
-        self.size_warning_spin.setValue(int(size_warning_mb))
-        self.size_warning_spin.setToolTip(
-            "Write one warning when the journal and the raw rsync log "
-            "together reach this size; the warning names both files "
-            "separately. It appears once per session; use the Log button's "
-            "menu to clear either log. Default: 1024 MB."
-        )
-        size_row.addWidget(self.size_warning_spin)
-        size_row.addStretch(1)
-        advanced_layout.addLayout(size_row)
-        self.rsync_output_checkbox = QCheckBox(
-            "Log raw rsync output", advanced
-        )
-        self.rsync_output_checkbox.setChecked(bool(rsync_output_logging))
-        self.rsync_output_checkbox.setToolTip(
-            "Off by default. Writes every itemized rsync record to the rsync "
-            "log file. On a large tree this can add hundreds of MB per "
-            "comparison and costs measurable time in the Python log path. "
-            "Application events and timing lines are always logged."
-        )
-        advanced_layout.addWidget(self.rsync_output_checkbox)
         self.metadata_two_pass_checkbox = QCheckBox(
             "Use two rsync runs for destination metadata", advanced
         )
@@ -254,12 +231,30 @@ class SettingsDialog(QDialog):
             "error. Use this when reporting a performance problem or a "
             "failure that needs command details: reproduce it, then attach "
             "the session log from "
-            "$XDG_CACHE_HOME/qpy-rsync/app-<profile>.log.\n\n"
+            "$XDG_CACHE_HOME/qpy-rsync/<profile>-journal.log.\n\n"
             "Volume is normally low (a few lines per operation), but a large "
             "tree with this on can add many lines. Applies immediately; no "
             "restart needed."
         )
         advanced_layout.addWidget(self.timing_logging_checkbox)
+        size_row = QHBoxLayout()
+        size_row.addWidget(
+            QLabel("Warn when the logs together grow above:", advanced)
+        )
+        self.size_warning_spin = QSpinBox(advanced)
+        self.size_warning_spin.setObjectName("size-warning-spin")
+        self.size_warning_spin.setRange(1, 1_000_000)
+        self.size_warning_spin.setSuffix(" MB")
+        self.size_warning_spin.setValue(int(size_warning_mb))
+        self.size_warning_spin.setToolTip(
+            "Write one warning when the journal and the raw rsync log "
+            "together reach this size; the warning names both files "
+            "separately. It appears once per session; use the Log button's "
+            "menu to clear either log. Default: 1024 MB."
+        )
+        size_row.addWidget(self.size_warning_spin)
+        size_row.addStretch(1)
+        advanced_layout.addLayout(size_row)
         advanced_layout.addSpacing(24)
         advanced_hint = QLabel(
             "Verification checks are diagnostics, not gates: the "
@@ -280,8 +275,94 @@ class SettingsDialog(QDialog):
         self._rsync_toggle_changed(self.verification_rsync_checkbox.isChecked())
         advanced_layout.addStretch(1)
 
+        logging_tab = QWidget(self.tabs)
+        logging_layout = QFormLayout(logging_tab)
+        logging_layout.setContentsMargins(8, 8, 8, 8)
+        self.session_logging_checkbox = QCheckBox("Enable logging", logging_tab)
+        self.session_logging_checkbox.setObjectName("session-logging-checkbox")
+        self.session_logging_checkbox.setChecked(bool(logging_enabled))
+        self.session_logging_checkbox.setToolTip(
+            "Writes the journal to <profile>-journal.log in "
+            "$XDG_CACHE_HOME/qpy-rsync and allows the separate raw rsync log."
+        )
+        logging_layout.addRow("", self.session_logging_checkbox)
+        self.rsync_output_checkbox = QCheckBox("Log raw rsync output", logging_tab)
+        self.rsync_output_checkbox.setObjectName("rsync-output-checkbox")
+        self.rsync_output_checkbox.setChecked(bool(rsync_output_logging))
+        self.rsync_output_checkbox.setToolTip(
+            "Off by default. Writes every rsync output line to "
+            "<profile>-rsync.log beside the journal; the name comes from the "
+            "same profile. Needs Enable logging, can grow very large, and is "
+            "disabled for a launch by --no-log-file."
+        )
+        logging_layout.addRow("", self.rsync_output_checkbox)
+        runs_widget = QWidget(logging_tab)
+        runs_layout = QVBoxLayout(runs_widget)
+        runs_layout.setContentsMargins(24, 0, 0, 0)
+        self.rsync_compare_checkbox = QCheckBox("Compare (dry run)", runs_widget)
+        self.rsync_compare_checkbox.setObjectName("rsync-compare-checkbox")
+        self.rsync_compare_checkbox.setChecked(bool(rsync_log_compare))
+        self.rsync_compare_checkbox.setToolTip(
+            "Log the rsync dry run that builds the comparison."
+        )
+        self.rsync_metadata_checkbox = QCheckBox(
+            "Destination metadata listing(s)", runs_widget
+        )
+        self.rsync_metadata_checkbox.setObjectName("rsync-metadata-checkbox")
+        self.rsync_metadata_checkbox.setChecked(bool(rsync_log_metadata))
+        self.rsync_metadata_checkbox.setToolTip(
+            "Log the destination listing, including the optional second pass "
+            "for unchanged or hidden items."
+        )
+        self.rsync_synchronization_checkbox = QCheckBox(
+            "Synchronization", runs_widget
+        )
+        self.rsync_synchronization_checkbox.setObjectName(
+            "rsync-synchronization-checkbox"
+        )
+        self.rsync_synchronization_checkbox.setChecked(
+            bool(rsync_log_synchronization)
+        )
+        self.rsync_synchronization_checkbox.setToolTip(
+            "Log the write-capable synchronization run and a review-dialog "
+            "dry run."
+        )
+        self.rsync_verification_checkbox = QCheckBox(
+            "Verification (second dry run)", runs_widget
+        )
+        self.rsync_verification_checkbox.setObjectName(
+            "rsync-verification-checkbox"
+        )
+        self.rsync_verification_checkbox.setChecked(bool(rsync_log_verification))
+        self.rsync_verification_checkbox.setToolTip(
+            "Log the optional second dry run used by Verify."
+        )
+        for box in (
+            self.rsync_compare_checkbox,
+            self.rsync_metadata_checkbox,
+            self.rsync_synchronization_checkbox,
+            self.rsync_verification_checkbox,
+        ):
+            runs_layout.addWidget(box)
+        logging_layout.addRow("", runs_widget)
+        logging_note = QLabel(
+            "The journal is <profile>-journal.log and the optional raw rsync "
+            "log is <profile>-rsync.log under $XDG_CACHE_HOME/qpy-rsync; the "
+            "toolbar button opens the journal and its menu can clear either log.",
+            logging_tab,
+        )
+        logging_note.setWordWrap(True)
+        logging_layout.addRow("", logging_note)
+        self.session_logging_checkbox.toggled.connect(
+            self._update_logging_dependencies
+        )
+        self.rsync_output_checkbox.toggled.connect(
+            self._update_logging_dependencies
+        )
+        self._update_logging_dependencies()
+
         self.tabs.addTab(general, "General")
-        self.tabs.addTab(log_panel, "Logging")
+        self.tabs.addTab(logging_tab, "Logging")
         self.tabs.addTab(self.tools_panel, "Tools")
         self.tabs.addTab(advanced, "Advanced")
         self._verification_checkbox = self.verification_checkbox
@@ -336,8 +417,37 @@ class SettingsDialog(QDialog):
     def rsync_program(self) -> str:
         return self.rsync_program_edit.text().strip()
 
+    def logging_enabled(self) -> bool:
+        return self.session_logging_checkbox.isChecked()
+
+    def _update_logging_dependencies(self, _checked: bool | None = None) -> None:
+        session = self.session_logging_checkbox.isChecked()
+        self.rsync_output_checkbox.setEnabled(session)
+        if not session and self.rsync_output_checkbox.isChecked():
+            self.rsync_output_checkbox.setChecked(False)
+        runs_on = session and self.rsync_output_checkbox.isChecked()
+        for box in (
+            self.rsync_compare_checkbox,
+            self.rsync_metadata_checkbox,
+            self.rsync_synchronization_checkbox,
+            self.rsync_verification_checkbox,
+        ):
+            box.setEnabled(runs_on)
+
     def rsync_output_logging(self) -> bool:
         return self.rsync_output_checkbox.isChecked()
+
+    def rsync_log_compare(self) -> bool:
+        return self.rsync_compare_checkbox.isChecked()
+
+    def rsync_log_metadata(self) -> bool:
+        return self.rsync_metadata_checkbox.isChecked()
+
+    def rsync_log_synchronization(self) -> bool:
+        return self.rsync_synchronization_checkbox.isChecked()
+
+    def rsync_log_verification(self) -> bool:
+        return self.rsync_verification_checkbox.isChecked()
 
     def size_warning_mb(self) -> int:
         return self.size_warning_spin.value()
@@ -455,10 +565,17 @@ class SettingsDialog(QDialog):
             self.sound_checkbox.setChecked(False)
             self.set_action_colours(None)
         elif section == "logging":
-            from PySide6.QtWidgets import QCheckBox
-
-            for box in self._log_panel.findChildren(QCheckBox):
+            self.session_logging_checkbox.setChecked(True)
+            self.rsync_output_checkbox.setEnabled(True)
+            self.rsync_output_checkbox.setChecked(False)
+            for box in (
+                self.rsync_compare_checkbox,
+                self.rsync_metadata_checkbox,
+                self.rsync_synchronization_checkbox,
+                self.rsync_verification_checkbox,
+            ):
                 box.setChecked(True)
+            self._update_logging_dependencies()
         elif section == "tools":
             from qpy_rsync.services.external_tools import ExternalTool
 
@@ -468,7 +585,6 @@ class SettingsDialog(QDialog):
             self.verification_checkbox.setChecked(False)
             self.verification_rsync_checkbox.setChecked(False)
             self.inherited_checkbox.setChecked(False)
-            self.rsync_output_checkbox.setChecked(False)
             self.metadata_two_pass_checkbox.setChecked(False)
             self.inventory_preload_checkbox.setChecked(False)
             self.python_view_checkbox.setChecked(False)

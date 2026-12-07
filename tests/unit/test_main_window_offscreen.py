@@ -2851,6 +2851,7 @@ def test_unconfigured_buttons_point_at_their_settings(monkeypatch) -> None:
     monkeypatch.setattr(window, "_edit_profile", lambda section="options": calls.append(section))
     window.backup_edit.setText("")
     window.log_file_checkbox.setChecked(False)
+    window._logging_settings_changed()
     window._update_open_button_states()
     assert window.backup_open.isEnabled()
     assert window.log_file_open.isEnabled()

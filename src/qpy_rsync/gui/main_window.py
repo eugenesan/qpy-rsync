@@ -503,6 +503,18 @@ class MainWindow(QMainWindow):
         self._rsync_output_logging = settings.value(
             "logging/rsync_output", False, type=bool
         )
+        self._rsync_log_compare = settings.value(
+            "logging/rsync_compare", True, type=bool
+        )
+        self._rsync_log_metadata = settings.value(
+            "logging/rsync_metadata", True, type=bool
+        )
+        self._rsync_log_synchronization = settings.value(
+            "logging/rsync_synchronization", True, type=bool
+        )
+        self._rsync_log_verification = settings.value(
+            "logging/rsync_verification", True, type=bool
+        )
         self._timing_logging = settings.value(
             "logging/timing", False, type=bool
         )
@@ -1022,7 +1034,7 @@ class MainWindow(QMainWindow):
         self.protect_backup.setChecked(True)
         self._build_backup_panel()
 
-        self.log_file_checkbox = QCheckBox("Enable journal and rsync log")
+        self.log_file_checkbox = QCheckBox("Enable logging")
         self.log_file_checkbox.setChecked(True)
         self._build_log_panel()
 
@@ -1080,7 +1092,6 @@ class MainWindow(QMainWindow):
         self.destination_edit.textChanged.connect(self._endpoint_text_changed)
         self.backup_edit.editingFinished.connect(self._backup_changed)
         self.protect_backup.toggled.connect(self._backup_changed)
-        self.log_file_checkbox.toggled.connect(self._logging_settings_changed)
         self.backup_edit.textChanged.connect(self._update_external_open_states)
         self._update_external_open_states()
 
@@ -2301,7 +2312,12 @@ class MainWindow(QMainWindow):
             verification_enabled=self._verification_enabled,
             verification_rsync=self._verification_rsync,
             detect_inherited_conflicts=self._detect_inherited_conflicts,
+            logging_enabled=self._log_file_enabled,
             rsync_output_logging=self._rsync_output_logging,
+            rsync_log_compare=self._rsync_log_compare,
+            rsync_log_metadata=self._rsync_log_metadata,
+            rsync_log_synchronization=self._rsync_log_synchronization,
+            rsync_log_verification=self._rsync_log_verification,
             metadata_two_pass=self._metadata_two_pass,
             inventory_preload=self._inventory_preload,
             python_view=self._legacy_python,
@@ -2312,6 +2328,9 @@ class MainWindow(QMainWindow):
         # Apply the log and backup fields the dialog may have changed.
         accepted = dialog.exec()
         if accepted:
+            self.log_file_checkbox.blockSignals(True)
+            self.log_file_checkbox.setChecked(dialog.logging_enabled())
+            self.log_file_checkbox.blockSignals(False)
             self._logging_settings_changed()
             self._backup_changed()
             enabled = dialog.sound_enabled()
@@ -2331,8 +2350,32 @@ class MainWindow(QMainWindow):
             settings.setValue(
                 "decisions/detect-inherited", self._detect_inherited_conflicts
             )
-            self._rsync_output_logging = dialog.rsync_output_logging()
+            self._rsync_output_logging = bool(
+                self._log_file_enabled and dialog.rsync_output_logging()
+            )
+            self._rsync_log_compare = bool(
+                self._rsync_output_logging and dialog.rsync_log_compare()
+            )
+            self._rsync_log_metadata = bool(
+                self._rsync_output_logging and dialog.rsync_log_metadata()
+            )
+            self._rsync_log_synchronization = bool(
+                self._rsync_output_logging
+                and dialog.rsync_log_synchronization()
+            )
+            self._rsync_log_verification = bool(
+                self._rsync_output_logging and dialog.rsync_log_verification()
+            )
             settings.setValue("logging/rsync_output", self._rsync_output_logging)
+            settings.setValue("logging/rsync_compare", self._rsync_log_compare)
+            settings.setValue("logging/rsync_metadata", self._rsync_log_metadata)
+            settings.setValue(
+                "logging/rsync_synchronization",
+                self._rsync_log_synchronization,
+            )
+            settings.setValue(
+                "logging/rsync_verification", self._rsync_log_verification
+            )
             self._timing_logging = dialog.timing_logging()
             settings.setValue("logging/timing", self._timing_logging)
             self._log_size_warning_mb = dialog.size_warning_mb()
@@ -6423,10 +6466,29 @@ class MainWindow(QMainWindow):
         self._rsync_pending = []
         self._write_session_log("\n".join(lines), rsync=True)
 
+    def _should_log_rsync_run(self) -> bool:
+        """Whether the current rsync run label passes the per-run toggles."""
+        if getattr(self, "_restore_raw_logging_after_sync", None) is not None:
+            return True
+        label = getattr(self, "_rsync_run_label", "")
+        if label == "dry-run":
+            return bool(getattr(self, "_rsync_log_compare", True))
+        if label in ("destination-listing", "source-listing"):
+            return bool(getattr(self, "_rsync_log_metadata", True))
+        if label in (
+            "synchronization",
+            "synchronization-retry",
+            "synchronization-dry-run",
+        ):
+            return bool(getattr(self, "_rsync_log_synchronization", True))
+        if label == "verification":
+            return bool(getattr(self, "_rsync_log_verification", True))
+        return True
+
     def _append_rsync_log(self, text: str) -> None:
         # Raw rsync output is opt-in: on a large tree it can reach hundreds of
         # MB per run and costs measurable time in this single-threaded path.
-        if not self._rsync_output_logging:
+        if not self._rsync_output_logging or not self._should_log_rsync_run():
             return
         # A progress record is transient state. It belongs in the session log
         # (and on the progress bar), never as a journal line that outlives the
