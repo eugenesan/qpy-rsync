@@ -2855,7 +2855,7 @@ def test_unconfigured_buttons_point_at_their_settings(monkeypatch) -> None:
     assert window.backup_open.isEnabled()
     assert window.log_file_open.isEnabled()
     assert "Configure the backup directory" in window.backup_open.toolTip()
-    assert "Configure logging" in window.log_file_open.toolTip()
+    assert "Enable logging" in window.log_file_open.toolTip()
     window.backup_open_action.trigger()
     window.log_open_action.trigger()
     assert calls == ["backup", "logging"]

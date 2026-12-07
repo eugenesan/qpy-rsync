@@ -62,7 +62,23 @@ class ProfileEditorDialog(QDialog):
         self.checksum = QCheckBox("Compare files by checksum")
         self.partial_dir = QCheckBox("Keep partial files in .rsync-partial")
         self.inplace = QCheckBox("Update files in place")
-        self.fuzzy = QCheckBox("Use fuzzy transfers")
+        self.fuzzy_combo = QComboBox(self)
+        self.fuzzy_combo.setObjectName("fuzzy-combo")
+        self.fuzzy_combo.addItem("Off", 0)
+        self.fuzzy_combo.addItem("--fuzzy (same directory)", 1)
+        self.fuzzy_combo.addItem("--fuzzy-tree (whole destination)", 2)
+        self.fuzzy_combo.addItem("Both (tree first, fuzzy fallback)", 3)
+        fuzzy_current = (
+            3 if transfer.fuzzy and transfer.fuzzy_tree
+            else 2 if transfer.fuzzy_tree
+            else 1 if transfer.fuzzy
+            else 0
+        )
+        fuzzy_index = self.fuzzy_combo.findData(fuzzy_current)
+        if fuzzy_index >= 0:
+            self.fuzzy_combo.setCurrentIndex(fuzzy_index)
+        self.fuzzy_hint = QLabel("", self)
+        self.fuzzy_hint.setWordWrap(True)
         self.whole_file = QCheckBox("Use whole-file transfers")
         self.copy_links = QCheckBox("Copy symlinks as copies")
         self.one_file_system = QCheckBox("Do not cross file-system boundaries")
@@ -77,7 +93,6 @@ class ProfileEditorDialog(QDialog):
             (self.checksum, transfer.checksum),
             (self.partial_dir, bool(transfer.partial_dir)),
             (self.inplace, transfer.inplace),
-            (self.fuzzy, transfer.fuzzy),
             (self.whole_file, transfer.whole_file),
             (self.copy_links, transfer.copy_links),
             (self.one_file_system, transfer.one_file_system),
@@ -97,12 +112,17 @@ class ProfileEditorDialog(QDialog):
 
         behaviours_group = QGroupBox("Transfer options", options_tab)
         behaviours_layout = QVBoxLayout(behaviours_group)
+        fuzzy_row = QHBoxLayout()
+        fuzzy_row.addWidget(QLabel("Fuzzy basis:", options_tab))
+        fuzzy_row.addWidget(self.fuzzy_combo)
+        fuzzy_row.addStretch(1)
+        behaviours_layout.addLayout(fuzzy_row)
+        behaviours_layout.addWidget(self.fuzzy_hint)
         for checkbox in (
             self.compress,
             self.checksum,
             self.partial_dir,
             self.inplace,
-            self.fuzzy,
             self.whole_file,
             self.copy_links,
             self.one_file_system,
@@ -188,6 +208,8 @@ class ProfileEditorDialog(QDialog):
             self._profile.filters, self, text=self._profile.filter_text
         )
 
+        self.fuzzy_combo.currentIndexChanged.connect(self._sync_fuzzy_delete_timing)
+        self._sync_fuzzy_delete_timing()
         self._apply_tooltips()
 
         from PySide6.QtWidgets import QTabWidget
@@ -235,6 +257,34 @@ class ProfileEditorDialog(QDialog):
         if path is not None and path.is_dir():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
+    def _fuzzy_choice(self) -> int:
+        return int(self.fuzzy_combo.currentData() or 0)
+
+    def _sync_fuzzy_delete_timing(self) -> None:
+        forced = self._fuzzy_choice() in (1, 3)
+        if forced:
+            index = self.delete_timing.findData(DeleteTiming.AFTER)
+            if index >= 0:
+                self.delete_timing.setCurrentIndex(index)
+        self.delete_timing.setEnabled(not forced)
+        if forced:
+            self.fuzzy_hint.setText(
+                "Delete timing is forced to After while --fuzzy is enabled: a "
+                "same-directory basis stays until the transfer ends, and the "
+                "destination can temporarily hold roughly twice its data (plus "
+                "backups). Use --fuzzy-tree alone to keep Before/During/Delay."
+            )
+        elif self._fuzzy_choice() == 2:
+            self.fuzzy_hint.setText(
+                "Basis deletions are deferred; the selected delete timing "
+                "remains in effect."
+            )
+        else:
+            self.fuzzy_hint.setText(
+                "No fuzzy basis search. --fuzzy-tree can find moved or "
+                "renamed files and keeps all delete timings."
+            )
+
     def _apply_tooltips(self) -> None:
         """Show the rsync option behind every setting that adds one."""
         _rsync_tip(
@@ -246,7 +296,24 @@ class ProfileEditorDialog(QDialog):
         _rsync_tip(
             self.delete_timing,
             "--delete-before / --delete-during / --delete-delay / --delete-after",
-            "When rsync removes destination-only items during a Mirror sync.",
+            "When rsync removes destination-only items during a Mirror sync. "
+            "Selecting --fuzzy or Both forces After so a same-directory basis "
+            "is not removed before use.",
+        )
+        _rsync_tip(
+            self.fuzzy_combo,
+            "--fuzzy / --fuzzy-tree",
+            "--fuzzy looks only in the file's own directory. --fuzzy-tree "
+            "searches the whole destination tree and needs a patched rsync; "
+            "the startup journal reports whether the selected binary "
+            "supports it. Both tries the tree first and falls back to "
+            "--fuzzy. Both is rarely needed: the tree search also covers the "
+            "same directory, except when a same-directory basis is more than "
+            "4x smaller or larger, or when alternate basis trees are "
+            "configured (qpy-rsync does not set those).\n\n"
+            "Selecting --fuzzy or Both forces Delete timing to After. "
+            "--fuzzy-tree alone keeps the selected delete timing and defers "
+            "only the deletion of bases it uses.",
         )
         for widget, option, explanation in (
             (self.compress, "--compress / --no-compress", "Compress transfer data."),
@@ -256,8 +323,7 @@ class ProfileEditorDialog(QDialog):
                 "--partial-dir=.rsync-partial and --partial",
                 "Keep interrupted transfers in a side folder so they can resume.",
             ),
-            (self.inplace, "--inplace", "Write updated files directly instead of replacing them."),
-            (self.fuzzy, "--fuzzy", "Use a similar local file as the transfer basis."),
+            (self.inplace, "--inplace", "Write updated files directly instead of replacing them. With --fuzzy-tree, identical files are copied rather than linked and verify-then-link is skipped."),
             (self.whole_file, "--whole-file", "Copy whole files instead of using delta transfer."),
             (self.copy_links, "--copy-links", "Copy symlink targets as files or folders."),
             (self.one_file_system, "--one-file-system", "Do not cross mounted file-system boundaries."),
@@ -289,7 +355,8 @@ class ProfileEditorDialog(QDialog):
             checksum=self.checksum.isChecked(),
             partial_dir=".rsync-partial" if self.partial_dir.isChecked() else "",
             inplace=self.inplace.isChecked(),
-            fuzzy=self.fuzzy.isChecked(),
+            fuzzy=self._fuzzy_choice() in (1, 3),
+            fuzzy_tree=self._fuzzy_choice() in (2, 3),
             whole_file=self.whole_file.isChecked(),
             copy_links=self.copy_links.isChecked(),
             one_file_system=self.one_file_system.isChecked(),

@@ -14,6 +14,7 @@ from qpy_rsync.backend.sync_progress import (
     parse_sync_progress,
 )
 from qpy_rsync.backend.rsync_command import ProcessSpec, build_sync_spec
+from qpy_rsync.backend.tree_basis import TreeBasis, parse_tree_basis_line
 from qpy_rsync.core.changes import ChangeAction
 from qpy_rsync.core.enums import EndpointKind
 from qpy_rsync.core.execution_plan import ExecutionPlan, profile_fingerprint
@@ -62,6 +63,8 @@ class SyncService:
         self._filter_path: Path | None = None
         self._cancel_requested = False
         self._buffer = ""
+        self.last_exit_code = 0
+        self.last_stderr = ""
         self.on_started: Callable[[], None] = lambda: None
         self.on_finished: Callable[[SyncResult], None] = lambda _result: None
         self.on_error: Callable[[str, bool], None] = lambda _message, _cancelled=False: None
@@ -69,6 +72,7 @@ class SyncService:
         self.on_stderr: Callable[[str], None] = lambda _text: None
         self.on_progress: Callable[[SyncProgress], None] = lambda _progress: None
         self.on_transient: Callable[[str], None] = lambda _text: None
+        self.on_tree_basis: Callable[[TreeBasis], None] = lambda _basis: None
         self.on_spec: Callable[[object], None] = lambda _spec: None
         self._runner.on_started = lambda: self.on_started()
         self._runner.on_stdout = self._handle_stdout
@@ -85,6 +89,13 @@ class SyncService:
     def _handle_line(self, line: str) -> None:
         cleaned = line.strip()
         if not cleaned:
+            return
+        basis = parse_tree_basis_line(cleaned)
+        if basis is not None:
+            self.on_tree_basis(basis)
+            # Also route it through the raw-rsync path so the raw log keeps
+            # the advisory line exactly as rsync printed it.
+            self.on_stdout(cleaned)
             return
         progress = parse_sync_progress(cleaned)
         if progress is not None:
@@ -112,6 +123,7 @@ class SyncService:
         *,
         filter_path: Path | None = None,
         dry_run: bool = False,
+        fuzzy_tree: bool = False,
     ) -> ProcessSpec:
         enforce_execution_boundary(profile)
         if plan.profile_fingerprint != profile_fingerprint(profile):
@@ -134,15 +146,11 @@ class SyncService:
             self._filter_context = None
             self._filter_path = None
         spec = build_sync_spec(
-            effective_profile, filter_file=filter_path or self._filter_path
+            effective_profile,
+            filter_file=filter_path or self._filter_path,
+            fuzzy_tree=fuzzy_tree,
+            dry_run=dry_run,
         )
-        if dry_run:
-            # Insert after the setsid --wait wrapper, so the remote rsync
-            # receives --dry-run rather than setsid or the shell.
-            arguments = list(spec.arguments)
-            position = 2 if arguments[:1] == ["--wait"] else 0
-            arguments.insert(position, "--dry-run")
-            spec = ProcessSpec(spec.program, tuple(arguments), spec.environment)
         try:
             self.on_spec(spec)
             self._runner.start(spec)
@@ -189,6 +197,8 @@ class SyncService:
             self._buffer = ""
             if cleaned:
                 self._handle_line(cleaned)
+        self.last_exit_code = process.exit_code
+        self.last_stderr = process.stderr
         try:
             if self._cancel_requested or process.crashed:
                 self.on_error("Synchronization was cancelled or terminated.", True)

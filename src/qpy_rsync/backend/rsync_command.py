@@ -68,7 +68,10 @@ class InvalidProfileError(ValueError):
     pass
 
 
-def _common_arguments(profile: SyncProfile, *, filter_file: Path | None = None) -> list[str]:
+def _common_arguments(
+    profile: SyncProfile, *, filter_file: Path | None = None,
+    fuzzy_tree: bool = False,
+) -> list[str]:
     messages = validate_profile(profile)
     if has_errors(messages):
         detail = "; ".join(message.message for message in messages if message.severity.value == "error")
@@ -112,6 +115,8 @@ def _common_arguments(profile: SyncProfile, *, filter_file: Path | None = None) 
         args.append("--ignore-times")
     if transfer.fuzzy:
         args.append("--fuzzy")
+    if fuzzy_tree and transfer.fuzzy_tree and not transfer.whole_file:
+        args.extend(("--fuzzy-tree", "--info=copy1"))
 
     if transfer.mirror_enabled:
         timing = DeleteTiming.AFTER if transfer.fuzzy else transfer.delete_timing
@@ -215,26 +220,45 @@ def build_inventory_spec(profile: SyncProfile, endpoint: Endpoint) -> ProcessSpe
     return _process_spec(profile, args)
 
 
-def build_sync_spec(profile: SyncProfile, *, filter_file: Path | None = None) -> ProcessSpec:
-    args = _sync_arguments(profile, filter_file=filter_file)
+def build_sync_spec(
+    profile: SyncProfile, *, filter_file: Path | None = None,
+    fuzzy_tree: bool = False, dry_run: bool = False,
+) -> ProcessSpec:
+    args = _sync_arguments(
+        profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree,
+        dry_run=dry_run,
+    )
     return _process_spec(profile, args)
 
 
 def _sync_arguments(
-    profile: SyncProfile, *, filter_file: Path | None = None
+    profile: SyncProfile, *, filter_file: Path | None = None,
+    fuzzy_tree: bool = False, dry_run: bool = False,
 ) -> list[str]:
     args = ["--itemize-changes", "--info=progress2", "--stats", f"--out-format={DEFAULT_OUT_FORMAT}"]
+    if dry_run:
+        args.insert(0, "--dry-run")
     remote_shell = _remote_shell_argument(profile)
     if remote_shell is not None:
         args.extend(("-e", remote_shell))
-    args.extend(_common_arguments(profile, filter_file=filter_file))
+    args.extend(
+        _common_arguments(
+            profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree
+        )
+    )
     args.extend(("--", profile.source.rsync_operand(), profile.destination.rsync_operand()))
     return args
 
 
-def build_sync_argv(profile: SyncProfile, *, filter_file: Path | None = None) -> list[str]:
+def build_sync_argv(
+    profile: SyncProfile, *, filter_file: Path | None = None,
+    fuzzy_tree: bool = False, dry_run: bool = False,
+) -> list[str]:
     """Build the command line without requiring the runtime askpass session."""
-    args = _sync_arguments(profile, filter_file=filter_file)
+    args = _sync_arguments(
+        profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree,
+        dry_run=dry_run,
+    )
     program = current_rsync_program()
     if _has_remote_endpoint(profile):
         return ["setsid", "--wait", program, *args]

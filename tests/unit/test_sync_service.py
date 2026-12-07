@@ -131,3 +131,20 @@ def test_local_dry_run_puts_the_flag_first() -> None:
     service = SyncService(runner=runner)
     spec = service.synchronize(profile(), plan(profile()), dry_run=True)
     assert spec.arguments[0] == "--dry-run"
+
+
+def test_service_routes_tree_basis_advisories() -> None:
+    item = profile()
+    item.transfer.fuzzy_tree = True
+    runner = FakeRunner()
+    service = SyncService(runner=runner)
+    bases = []
+    service.on_tree_basis = bases.append
+    service.synchronize(item, plan(item), fuzzy_tree=True)
+    assert "--fuzzy-tree" in runner.spec.arguments
+    assert "--info=copy1" in runner.spec.arguments
+    runner.on_stdout("found tree basis: old/x => new/x (copy)\n")
+    assert len(bases) == 1
+    assert bases[0].kind == "copy"
+    runner.on_finished(ProcessResult(0, "", ""))
+    assert service.last_exit_code == 0

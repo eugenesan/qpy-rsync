@@ -84,9 +84,9 @@ def test_finalize_temp_profile_renames_logs(tmp_path: Path, monkeypatch) -> None
     window._finalize_temp_profile(target)
     assert not window._temp_profile
     assert not temp_profile.exists()
-    assert (tmp_path / "cache" / "qpy-rsync" / "app-saved.log").read_text() == "app"
+    assert (tmp_path / "cache" / "qpy-rsync" / "saved-journal.log").read_text() == "app"
     assert (
-        tmp_path / "cache" / "qpy-rsync" / "rsync-saved.log"
+        tmp_path / "cache" / "qpy-rsync" / "saved-rsync.log"
     ).read_text() == "rsync"
     window.close()
     application.processEvents()
@@ -195,10 +195,10 @@ def test_saving_temp_profile_renames_its_logs(tmp_path: Path, monkeypatch) -> No
     assert not temp.exists()
     assert not app_log.exists() and not rsync_log.exists()
     assert (
-        tmp_path / "cache" / "qpy-rsync" / "app-kept.log"
+        tmp_path / "cache" / "qpy-rsync" / "kept-journal.log"
     ).read_text().startswith("kept")
     assert (
-        tmp_path / "cache" / "qpy-rsync" / "rsync-kept.log"
+        tmp_path / "cache" / "qpy-rsync" / "kept-rsync.log"
     ).read_text().startswith("kept too")
     assert Path(str(app_settings().value("profile/current_path", ""))) == target
     window.close()

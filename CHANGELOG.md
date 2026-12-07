@@ -17,6 +17,10 @@
   queue item C9).
 - Decision rules and diff staging use one `<temp>/qt-rsync.<PID>/` root,
   acquired by the window and removed when it closes (Qt `cca86ec`, C10).
+- Optional patched-rsync `--fuzzy-tree`: per-profile Fuzzy basis combo
+  (Off / `--fuzzy` / `--fuzzy-tree` / Both), capability probe with startup
+  journal, sync-only flag gating, one-time remote retry without the flag, and
+  the `Tree basis:` journal aggregate (Qt `3c7d510` etc., queue item C22).
 - Excluded-directory decision rules now collapse to one `P`/`-` wildcard pair
   per top-level folder, so a large excluded tree no longer produces thousands
   of rsync filter patterns (Qt `7a59c29`, queue item C21).

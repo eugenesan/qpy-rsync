@@ -85,6 +85,13 @@ from qpy_rsync.backend.inventory import (
     unfiltered_profile,
 )
 from qpy_rsync.backend.process_runner import ProcessState
+from qpy_rsync.backend.rsync_capabilities import (
+    is_fuzzy_tree_unknown_option,
+    resolved_program,
+    supports_fuzzy_tree,
+    version_line,
+)
+from qpy_rsync.backend.tree_basis import TreeBasis, TreeBasisSummary
 from qpy_rsync.backend.sync_progress import parse_sync_progress
 from qpy_rsync.backend.rsync_command import (
     build_compare_spec,
@@ -395,7 +402,15 @@ class MainWindow(QMainWindow):
         self._diff_staging_directories: list[Path] = []
         self._last_backup_message: tuple[str, str] | None = None
         self._last_changed_changes: list[object] = []
+        self._tree_basis_summary = TreeBasisSummary()
+        self._fuzzy_tree_requested = False
+        self._fuzzy_tree_retried = False
+        self._fuzzy_tree_unavailable = False
+        self._sync_retry_dry_run = False
+        self._sync_retry_plan = None
+        self._sync_retry_filter_path = None
         self._sync_service = SyncService(self)
+        self._sync_service.on_tree_basis = self._record_tree_basis
         self._sync_service.on_started = self._sync_started
         self._sync_service.on_finished = self._sync_finished
         self._sync_service.on_error = self._sync_error
@@ -1088,6 +1103,7 @@ class MainWindow(QMainWindow):
         if options.rsync_program is not None:
             try:
                 set_rsync_program(options.rsync_program)
+                self._fuzzy_tree_unavailable = False
             except ValueError as exc:
                 self._set_status(str(exc), "error")
         if options.logging_enabled is not None:
@@ -1115,8 +1131,44 @@ class MainWindow(QMainWindow):
                 "Command-line Source and Destination loaded."
                 + (" Comparison will start automatically." if options.compare else " Click Compare to continue.")
             )
+        self._report_rsync_program()
         if options.compare:
             QTimer.singleShot(0, self._compare)
+
+    def _report_rsync_program(self) -> None:
+        """Journal the resolved rsync program, version and capability."""
+        program = current_rsync_program()
+        self._append_log(self._app_identity())
+        self._append_log(f"Rsync program: {resolved_program(program)}")
+        version = version_line(program)
+        if version:
+            self._append_log(f"rsync version: {version}")
+        self._append_log(
+            "rsync --fuzzy-tree: "
+            + ("supported" if supports_fuzzy_tree(program) else "not supported")
+        )
+
+    def _fuzzy_tree_enabled(self, profile: object | None = None) -> bool:
+        candidate = profile if profile is not None else self._active_profile
+        if candidate is None:
+            return False
+        transfer = getattr(candidate, "transfer", None)
+        if (
+            transfer is None
+            or not getattr(transfer, "fuzzy_tree", False)
+            or getattr(self, "_fuzzy_tree_unavailable", False)
+            or getattr(transfer, "whole_file", False)
+        ):
+            return False
+        return supports_fuzzy_tree(current_rsync_program())
+
+    def _record_tree_basis(self, basis: TreeBasis) -> None:
+        self._tree_basis_summary.record(basis)
+
+    def _journal_tree_basis_summary(self) -> None:
+        for line in self._tree_basis_summary.journal_lines():
+            self._append_log(line)
+        self._tree_basis_summary.reset()
 
     def _build_menus(self) -> None:
         """Create the application menu with its shortcuts."""
@@ -2227,6 +2279,7 @@ class MainWindow(QMainWindow):
             f"Log files cleared: {self._log_file_path}, {self._rsync_log_path}",
             severity="info",
         )
+        self._report_rsync_program()
         self._set_status("Log files cleared.")
 
     def _edit_settings(self, section: str = "general") -> None:
@@ -2286,6 +2339,7 @@ class MainWindow(QMainWindow):
             settings.setValue("logging/size_warning_mb", self._log_size_warning_mb)
             try:
                 set_rsync_program(dialog.rsync_program())
+                self._fuzzy_tree_unavailable = False
                 settings.setValue("advanced/rsync_program", current_rsync_program())
             except ValueError as exc:
                 self._set_status(str(exc), "error")
@@ -4122,12 +4176,14 @@ class MainWindow(QMainWindow):
         self._dialog_filter_context = filter_context
         started = False
         try:
+            use_fuzzy_tree = self._fuzzy_tree_enabled(self._active_profile)
             dialog = SyncConfirmationDialog(
                 self._active_profile,
                 plan,
                 self,
                 filter_path=filter_path,
                 verified=self._validated_plan is not None,
+                fuzzy_tree=use_fuzzy_tree,
             )
             checkbox = self._compare_after_checkbox(dialog)
             accepted = bool(dialog.exec())
@@ -4146,12 +4202,18 @@ class MainWindow(QMainWindow):
                 self._set_progress_status("Synchronization cancelled.")
                 self._set_state("Synchronization cancelled.", "warning")
                 return
+            self._fuzzy_tree_requested = use_fuzzy_tree
+            self._fuzzy_tree_retried = False
+            self._sync_retry_dry_run = dry_run
+            self._sync_retry_plan = plan
+            self._sync_retry_filter_path = filter_path
             try:
                 self._sync_service.synchronize(
                     self._active_profile,
                     plan,
                     filter_path=filter_path,
                     dry_run=dry_run,
+                    fuzzy_tree=use_fuzzy_tree,
                 )
                 started = True
             except ValueError as exc:
@@ -4261,7 +4323,44 @@ class MainWindow(QMainWindow):
         self._restore_raw_logging_after_sync = None
         self._rsync_output_logging = bool(previous)
 
+    def _retry_without_fuzzy_tree(self, message: str) -> bool:
+        """Repeat once without --fuzzy-tree when a remote rsync rejects it."""
+        if (
+            self._closing
+            or not getattr(self, "_fuzzy_tree_requested", False)
+            or getattr(self, "_fuzzy_tree_retried", False)
+            or self._active_profile is None
+            or getattr(self, "_sync_retry_plan", None) is None
+            or self._sync_retry_filter_path is None
+        ):
+            return False
+        exit_code = int(getattr(self._sync_service, "last_exit_code", 0) or 0)
+        stderr = str(getattr(self._sync_service, "last_stderr", "") or message)
+        if not is_fuzzy_tree_unknown_option(exit_code, stderr):
+            return False
+        self._fuzzy_tree_retried = True
+        self._fuzzy_tree_unavailable = True
+        self._fuzzy_tree_requested = False
+        self._append_log(
+            "Remote rsync does not support tree-basis detection; "
+            "repeating without it."
+        )
+        self._set_progress_status("Remote rsync has no --fuzzy-tree; repeating without it.")
+        try:
+            self._sync_service.synchronize(
+                self._active_profile,
+                self._sync_retry_plan,
+                filter_path=self._sync_retry_filter_path,
+                dry_run=self._sync_retry_dry_run,
+                fuzzy_tree=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - fall through to the real error
+            self._append_log(f"Retry without --fuzzy-tree failed: {exc}")
+            return False
+        return True
+
     def _sync_started(self) -> None:
+        self._tree_basis_summary.reset()
         self._start_rsync_clock("synchronization")
         self._begin_bulk_logging()
         self._set_hovered_action("synchronize")
@@ -4294,6 +4393,10 @@ class MainWindow(QMainWindow):
         if self._closing:
             return
         self._log_rsync_elapsed("synchronization")
+        self._journal_tree_basis_summary()
+        self._fuzzy_tree_requested = False
+        self._sync_retry_filter_path = None
+        self._sync_retry_plan = None
         self.progress_bar.setValue(100)
         self.progress_bar.setVisible(False)
         self._set_progress_status("Synchronization completed")
@@ -4334,11 +4437,17 @@ class MainWindow(QMainWindow):
 
     def _sync_error(self, message: str, cancelled: bool = False) -> None:
         self._cancel_requested = False
+        if not cancelled and self._retry_without_fuzzy_tree(message):
+            return
+        self._fuzzy_tree_requested = False
+        self._sync_retry_filter_path = None
+        self._sync_retry_plan = None
         self._cleanup_dialog_filter()
         self._restore_review_logging()
         if self._closing:
             return
         self._log_rsync_elapsed("synchronization")
+        self._journal_tree_basis_summary()
         if self._execution_gate.state is ExecutionGateState.EXECUTING:
             if cancelled:
                 self._execution_gate.execution_cancelled()

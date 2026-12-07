@@ -43,6 +43,8 @@ class TransferOptions:
     delete: bool = False  # legacy profile compatibility; migrated to sync_mode on load
     delete_timing: DeleteTiming = DeleteTiming.DURING
     fuzzy: bool = False
+    # Patched-rsync whole-tree fuzzy basis (see docs/qt-backport-queue.md C22).
+    fuzzy_tree: bool = False
     copy_links: bool = False
     whole_file: bool = False
     relative: bool = False

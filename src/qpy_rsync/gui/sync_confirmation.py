@@ -123,6 +123,7 @@ class SyncConfirmationDialog(QDialog):
         *,
         filter_path: Path | None = None,
         verified: bool = False,
+        fuzzy_tree: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Confirm synchronization")
@@ -231,6 +232,7 @@ class SyncConfirmationDialog(QDialog):
                     effective,
                     filter_file=filter_path
                     or Path("<temporary decision filter>"),
+                    fuzzy_tree=fuzzy_tree,
                 )
             )
         except ValueError as exc:

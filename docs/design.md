@@ -407,11 +407,22 @@ The profile editor supports the options that change the meaning of a run:
 | `--one-file-system` | Do not descend into additional mounted file systems |
 | `--sparse` | Recreate the sparse files where possible |
 | `--ignore-times` | Transfer every file regardless of the quick check |
+| `--fuzzy-tree` | Patched-rsync whole-tree basis search; optional and capability-gated |
 
-The delete timing can be *before*, *during*, *delay* or *after*. The fuzzy
-rename optimization selects `--delete-after` unless it is disabled explicitly.
-A centralized compatibility validator reports the unsafe or contradictory
-combinations.
+The delete timing can be *before*, *during*, *delay* or *after*. Selecting
+`--fuzzy` (or Both) in the profile editor's Fuzzy basis combo forces
+`--delete-after`; `--fuzzy-tree` alone keeps the selected timing because rsync
+defers deletion of bases it uses. A centralized compatibility validator
+reports the unsafe or contradictory combinations.
+
+`--fuzzy-tree` is an optional patched-rsync feature. The startup journal
+reports the resolved local rsync program, its version line and whether
+`--fuzzy-tree` is supported (probed from `rsync --help`, cached by path, size
+and mtime). The flag and `--info=copy1` are added only to synchronization
+commands when the local binary supports them and `--whole-file` is off. If a
+remote receiver rejects the forwarded flag with an unknown-option error, the
+run is repeated once without it for that session. Tree-basis advisory lines
+are aggregated into one `Tree basis: ...` journal summary per run.
 
 ## 9. Profiles and persistent settings
 

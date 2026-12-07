@@ -28,6 +28,7 @@ _SUMMARY_PREFIXES = (
     "Total file size:",
     "Total transferred file size:",
     "Literal data:",
+    "Number of 4 KiB logical blocks touched:",
     "Matched data:",
     "File list size:",
     "File list generation time:",
