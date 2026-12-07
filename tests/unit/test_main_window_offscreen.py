@@ -735,9 +735,8 @@ def test_help_menu_and_synchronize_tooltip() -> None:
     assert entries["How-To"] == "F1"
     assert entries["About qpy-rsync"] == ""
     tooltip = window.synchronize_button.toolTip()
-    assert "confirmation dialog" in tooltip
-    assert "optional diagnostic" in tooltip
-    assert "Shortcut: F9" in tooltip
+    assert "review dialog" in tooltip
+    assert "Shortcut: F8" in tooltip
     window.close()
     application.processEvents()
 
@@ -1910,12 +1909,14 @@ def test_mismatch_dialog_keeps_a_scrollable_detail_and_visible_buttons(monkeypat
     assert captured.get("shown") is True
     assert "500 missing" in str(captured.get("info"))
     assert str(captured.get("detail")).count("Missing:") == 500
-    assert "Synchronization is not blocked" in str(captured.get("text"))
+    assert "Review before continuing" in str(captured.get("text"))
     window.close()
     application.processEvents()
 
 
-def test_verify_button_is_hidden_unless_enabled_in_settings() -> None:
+def test_verify_button_lives_in_the_sync_dialog_not_the_toolbar() -> None:
+    # The legacy toolbar button/action stay hidden in both states; the
+    # setting now means "require verification" inside the dialog.
     application = app()
     app_settings().clear()
     settings = app_settings()
@@ -1926,8 +1927,8 @@ def test_verify_button_is_hidden_unless_enabled_in_settings() -> None:
     assert window.verify_action.isVisible() is False
     window._verification_enabled = True
     window._update_verification_visibility()
-    assert not window.validate_plan_button.isHidden()
-    assert window.verify_action.isVisible() or window.verify_action.isVisibleTo(window)
+    assert window.validate_plan_button.isHidden()
+    assert window.verify_action.isVisible() is False
     window.close()
     application.processEvents()
 
@@ -3666,9 +3667,8 @@ def test_verify_visibility_setting_applies_on_dialog_accept(
     window._edit_settings("advanced")
     application.processEvents()
     assert window._verification_enabled is True
-    assert not window.validate_plan_button.isHidden()
-    assert window.validate_plan_button.isVisible()
-    assert window.verify_action.isVisible()
+    assert window.validate_plan_button.isHidden()
+    assert window.verify_action.isVisible() is False
 
     def accept_unchecked(self) -> int:
         self.verification_checkbox.setChecked(False)

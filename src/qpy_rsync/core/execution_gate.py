@@ -38,6 +38,8 @@ class ExecutionGate:
     def __init__(self) -> None:
         self._state = ExecutionGateState.NO_COMPARISON
         self._before_confirmation = ExecutionGateState.SELECTION_READY
+        self._verifying_from_confirmation = False
+        self._verified_in_confirmation = False
 
     @property
     def state(self) -> ExecutionGateState:
@@ -57,20 +59,34 @@ class ExecutionGate:
         self.comparison_ready(included=included)
 
     def verification_started(self) -> None:
-        # Verifying again after a successful verification is allowed.
+        # Verifying again after a successful verification is allowed, as is
+        # verifying from inside the confirmation dialog (CONFIRMING).
         self._require_any(
             ExecutionGateState.SELECTION_READY,
             ExecutionGateState.VERIFIED,
+            ExecutionGateState.CONFIRMING,
+        )
+        self._verifying_from_confirmation = (
+            self._state is ExecutionGateState.CONFIRMING
         )
         self._state = ExecutionGateState.VERIFYING
 
     def verification_succeeded(self) -> None:
         self._require(ExecutionGateState.VERIFYING)
-        self._state = ExecutionGateState.VERIFIED
+        if self._verifying_from_confirmation:
+            self._verified_in_confirmation = True
+            self._state = ExecutionGateState.CONFIRMING
+        else:
+            self._state = ExecutionGateState.VERIFIED
+        self._verifying_from_confirmation = False
 
     def verification_failed(self) -> None:
         self._require(ExecutionGateState.VERIFYING)
-        self._state = ExecutionGateState.SELECTION_READY
+        if self._verifying_from_confirmation:
+            self._state = ExecutionGateState.CONFIRMING
+            self._verifying_from_confirmation = False
+        else:
+            self._state = ExecutionGateState.SELECTION_READY
 
     def confirmation_opened(self) -> None:
         # Verification is optional; a selection is enough to review and sync.
@@ -79,13 +95,19 @@ class ExecutionGate:
             ExecutionGateState.VERIFIED,
         )
         self._before_confirmation = self._state
+        self._verified_in_confirmation = False
+        self._verifying_from_confirmation = False
         self._state = ExecutionGateState.CONFIRMING
 
     def confirmation_cancelled(self) -> None:
         self._require(ExecutionGateState.CONFIRMING)
-        self._state = getattr(
-            self, "_before_confirmation", ExecutionGateState.SELECTION_READY
-        )
+        if getattr(self, "_verified_in_confirmation", False):
+            self._state = ExecutionGateState.VERIFIED
+        else:
+            self._state = getattr(
+                self, "_before_confirmation", ExecutionGateState.SELECTION_READY
+            )
+        self._verified_in_confirmation = False
 
     def execution_started(self) -> None:
         self._require(ExecutionGateState.CONFIRMING)
@@ -121,7 +143,11 @@ class ExecutionGate:
             state=state,
             can_compare=state not in {ExecutionGateState.VERIFYING, ExecutionGateState.EXECUTING},
             can_verify=state
-            in {ExecutionGateState.SELECTION_READY, ExecutionGateState.VERIFIED},
+            in {
+                ExecutionGateState.SELECTION_READY,
+                ExecutionGateState.VERIFIED,
+                ExecutionGateState.CONFIRMING,
+            },
             can_confirm=state is ExecutionGateState.VERIFIED,
             can_execute=state is ExecutionGateState.CONFIRMING,
             can_swap=state not in {ExecutionGateState.VERIFYING, ExecutionGateState.EXECUTING},

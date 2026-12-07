@@ -263,3 +263,41 @@ def test_review_options_default_to_off() -> None:
     assert dialog.review_log_requested() is True
     dialog.close()
     application.processEvents()
+
+
+def test_required_verification_gates_synchronize_until_verified() -> None:
+    application = app()
+    item = profile()
+    plan = build_execution_plan(
+        item,
+        [Change("new", ChangeAction.CREATE, ObjectKind.FILE, ">f+++++++++")],
+        ChangeDecisions(),
+    )
+    dialog = SyncConfirmationDialog(item, plan, required=True)
+    assert not dialog.verify_button.isHidden()
+    assert not dialog.confirm_button.isEnabled()
+    assert "required" in dialog.verification_state.text()
+    dialog.verification_started()
+    assert not dialog.verify_button.isEnabled()
+    assert not dialog.progress.isHidden()
+    assert dialog.cancel_button.text() == "Stop"
+    dialog.verification_finished(True, "Decisions verified.", second_dry_run=True)
+    assert dialog.confirm_button.isEnabled()
+    assert "verified second dry run" in dialog.details.text()
+    dialog.close()
+    application.processEvents()
+
+
+def test_optional_verification_leaves_synchronize_enabled() -> None:
+    application = app()
+    item = profile()
+    plan = build_execution_plan(
+        item,
+        [Change("new", ChangeAction.CREATE, ObjectKind.FILE, ">f+++++++++")],
+        ChangeDecisions(),
+    )
+    dialog = SyncConfirmationDialog(item, plan, required=False)
+    assert dialog.confirm_button.isEnabled()
+    assert dialog.verification_state.text() == "Verification is optional."
+    dialog.close()
+    application.processEvents()

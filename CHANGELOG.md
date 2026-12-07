@@ -11,6 +11,12 @@
 
 ### Backports from qt-rsync
 
+- Verify moved from the main toolbar into the Synchronize dialog (Qt
+  parity): the Advanced setting now means "Require verification before
+  synchronizing", the dialog shows verification state/progress and a Stop
+  cancel while verifying, and Synchronize Now stays disabled until Verify
+  succeeds when required. The 0.4.2 entry above describes the earlier
+  toolbar-button behaviour.
 - The Advanced "Show the Verify Decisions check" setting now applies its
   visibility immediately on dialog accept (and on every verify refresh).
 - Preserve and Inventory toggles use Qt's two indicators: plain-rendered

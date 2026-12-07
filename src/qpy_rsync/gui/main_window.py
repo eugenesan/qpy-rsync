@@ -411,6 +411,7 @@ class MainWindow(QMainWindow):
         self._inventory_cache_key: object | None = None
         self._inventory_cache: list[object] | None = None
         self._dialog_filter_context: object | None = None
+        self._sync_dialog = None
         # The tools the user may run on an item, and the diff tool command.
         self._external_tools: list[ExternalTool] = load_tools()
         self._diff_command: str = load_diff_command()
@@ -744,9 +745,10 @@ class MainWindow(QMainWindow):
         self.synchronize_button.setIcon(synchronize_icon())
         self.synchronize_button.setAccessibleName("Synchronize")
         self.synchronize_button.setToolTip(
-            "Open the confirmation dialog and review the exact rsync command,\n"
-            "decision rules and counts before writing. Verification is an\n"
-            "optional diagnostic and is not required to synchronize."
+            "Open the review dialog: the exact rsync command, the decision "
+            "rules and the counts. Verify the selected decisions there, then "
+            "synchronize. With verification required (Settings > Advanced), "
+            "Synchronize Now stays disabled until Verify succeeds."
         )
         self.synchronize_button.setEnabled(False)
         self.validate_plan_button.setEnabled(False)
@@ -857,8 +859,10 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.preserve_button)
         controls.addWidget(self.inventory_after_compare_button)
         controls.addWidget(vertical_separator())
+        # The Verify button lives in the Synchronize dialog (Qt parity); the
+        # toolbar widget is kept hidden for state/icon compatibility.
+        self.validate_plan_button.setVisible(False)
         for widget in (
-            self.validate_plan_button,
             self.synchronize_button,
             self.cancel_button,
             self.pause_button,
@@ -1097,8 +1101,7 @@ class MainWindow(QMainWindow):
             button.setProperty("previewAction", action)
         for button, shortcut in (
             (self.compare_button, "F5"),
-            (self.validate_plan_button, "F8"),
-            (self.synchronize_button, "F9"),
+            (self.synchronize_button, "F8"),
             (self.cancel_button, "F10"),
             (self.pause_button, "F11"),
             (self.filters_button, "F7"),
@@ -1274,10 +1277,10 @@ class MainWindow(QMainWindow):
         self._add_action(actions_menu, "Inventory", "F6", self._toggle_inventory)
         self._add_action(actions_menu, "Filters", "F7", self._edit_filters)
         self.verify_action = self._add_action(
-            actions_menu, "Verify Decisions", "F8", self._validate_selected_plan
+            actions_menu, "Verify Decisions", "", self._validate_selected_plan
         )
         self._add_action(
-            actions_menu, "Synchronize", "F9", self._show_sync_confirmation
+            actions_menu, "Synchronize", "F8", self._show_sync_confirmation
         )
         self._add_action(
             actions_menu, "Cancel", "F10", self._cancel_active_operation
@@ -2018,15 +2021,20 @@ class MainWindow(QMainWindow):
             self.action_filters.conflicts_box.setChecked(False)
 
     def _update_verification_visibility(self) -> None:
-        """Show the diagnostic only when it is enabled in Advanced settings."""
-        enabled = bool(getattr(self, "_verification_enabled", False))
+        """Keep Verify out of the toolbar/menu; it lives in the sync dialog.
+
+        ``_verification_enabled`` now means verification is *required*
+        before synchronizing (Qt semantics); the dialog reads it when it
+        opens. The legacy toolbar button/action stay hidden for state
+        compatibility.
+        """
         button = getattr(self, "validate_plan_button", None)
         if button is not None:
-            button.setVisible(enabled)
+            button.setVisible(False)
         action = getattr(self, "verify_action", None)
         if action is not None:
-            action.setVisible(enabled)
-            action.setEnabled(enabled)
+            action.setVisible(False)
+            action.setEnabled(False)
 
     def _update_decision_actions(self) -> None:
         """Enable the history actions from the decision model's state."""
@@ -3634,7 +3642,7 @@ class MainWindow(QMainWindow):
         else:
             self.validate_plan_button.setIcon(verify_icon(warning=stale))
             self.validate_plan_button.setAccessibleName("Verify Decisions")
-            self.validate_plan_button.setToolTip(with_shortcut(_VERIFY_TOOLTIP, "F8"))
+            self.validate_plan_button.setToolTip(_VERIFY_TOOLTIP)
 
     def _invalidate_plan_context(self) -> None:
         self._execution_gate.invalidate()
@@ -4174,7 +4182,13 @@ class MainWindow(QMainWindow):
             PlanValidationResult(mismatch.valid, mismatch, "", 0)
         )
 
+    def _stop_verification(self) -> None:
+        self._plan_validation.cancel()
+
     def _plan_validation_started(self) -> None:
+        dialog = getattr(self, "_sync_dialog", None)
+        if dialog is not None:
+            dialog.verification_started()
         self._start_rsync_clock("verification")
         self._begin_bulk_logging()
         self._set_verify_spec()
@@ -4219,6 +4233,16 @@ class MainWindow(QMainWindow):
             self._set_state("Selected decisions verified.", "success")
             self._append_log("STATE decisions-verified")
             self._end_bulk_logging()
+            dialog = getattr(self, "_sync_dialog", None)
+            if dialog is not None:
+                message = (
+                    f"Decisions verified ({summary.included} item(s))."
+                    if self._current_plan is not None
+                    else "Decisions verified."
+                )
+                dialog.verification_finished(
+                    True, message, second_dry_run=self._verification_rsync
+                )
             return
         self._validated_plan = None
         self._verified_plan = None
@@ -4244,8 +4268,7 @@ class MainWindow(QMainWindow):
         box.setText(
             "The second rsync run saw a different set of changes than the "
             "comparison you reviewed. This is expected on a live directory "
-            "that changes between the two runs. Synchronization is not "
-            "blocked; review before continuing."
+            "that changes between the two runs. Review before continuing."
         )
         box.setInformativeText(
             f"{len(result.mismatch.missing)} missing, "
@@ -4256,6 +4279,11 @@ class MainWindow(QMainWindow):
         )
         if detail:
             box.setDetailedText(detail)
+        dialog = getattr(self, "_sync_dialog", None)
+        if dialog is not None:
+            dialog.verification_finished(
+                False, "Verification found a mismatch."
+            )
         box.setStandardButtons(QMessageBox.StandardButton.Ok)
         for line in detail.splitlines()[:50]:
             self._append_log(line, severity="error")
@@ -4265,6 +4293,9 @@ class MainWindow(QMainWindow):
         self._set_state("Verification found a mismatch.", "warning")
 
     def _plan_validation_cancelled(self) -> None:
+        dialog = getattr(self, "_sync_dialog", None)
+        if dialog is not None:
+            dialog.verification_finished(False, "Verification was cancelled.")
         self._cancel_requested = False
         if self._closing:
             return
@@ -4284,6 +4315,9 @@ class MainWindow(QMainWindow):
         self._end_bulk_logging()
 
     def _plan_validation_error(self, message: str) -> None:
+        dialog = getattr(self, "_sync_dialog", None)
+        if dialog is not None:
+            dialog.verification_finished(False, message)
         self._log_rsync_elapsed("verification")
         self._set_operation_controls(False)
         self._validated_plan = None
@@ -4377,6 +4411,19 @@ class MainWindow(QMainWindow):
         started = False
         try:
             use_fuzzy_tree = self._fuzzy_tree_enabled(self._active_profile)
+            verify_command = ""
+            if self._verification_rsync:
+                try:
+                    verify_command = shlex.join(
+                        [
+                            str(item)
+                            for item in build_compare_spec(
+                                self._active_profile, filter_file=filter_path
+                            ).argv()
+                        ]
+                    )
+                except ValueError:
+                    verify_command = ""
             dialog = SyncConfirmationDialog(
                 self._active_profile,
                 plan,
@@ -4384,9 +4431,15 @@ class MainWindow(QMainWindow):
                 filter_path=filter_path,
                 verified=self._validated_plan is not None,
                 fuzzy_tree=use_fuzzy_tree,
+                required=self._verification_enabled,
+                verify_command=verify_command,
             )
+            dialog.verify_requested.connect(self._validate_selected_plan)
+            dialog.stop_requested.connect(self._stop_verification)
+            self._sync_dialog = dialog
             checkbox = self._compare_after_checkbox(dialog)
             accepted = bool(dialog.exec())
+            self._sync_dialog = None
             self._compare_after_sync = checkbox.isChecked()
             dry_run = bool(getattr(dialog, "dry_run_requested", lambda: False)())
             if getattr(dialog, "review_log_requested", lambda: False)():

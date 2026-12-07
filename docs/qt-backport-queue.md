@@ -462,10 +462,12 @@ qpy:
   unstable; qpy has an installed base and `tools/convert-profiles.py`. Keep
   qpy's migrations; only C11 (diagnostics) is worth porting.
 - **In-dialog verification / F8 review dialog / required verification /
-  mismatch reports.** Qt-only redesign; qpy documents verification as a
-  diagnostic, not a gate. Large scope — consider only with explicit product
-  parity demand.
-- **Overview Visual/Sync modes.** Qt-only. Large scope.
+  mismatch reports.** Superseded after the queue was written: the Verify
+  button now lives in the Synchronize dialog with Qt's required/optional
+  semantics (see `af2ca29` follow-ups). Mismatch *reports* (files) remain
+  Qt-only; qpy keeps the dialog/journal reporting.
+- **Overview Visual/Sync modes.** Superseded: implemented in both views
+  with the decisions-toolbar checkbox (see the 0.4.2 changelog entry).
 - **Qt 6.4 minimum.** Not applicable to PySide6.
 
 ## Status

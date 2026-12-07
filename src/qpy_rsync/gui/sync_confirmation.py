@@ -5,7 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QEvent, QRect, Qt, Signal
 from PySide6.QtGui import QFontDatabase, QFontMetrics, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
     QSizePolicy,
     QSplitter,
     QTableWidget,
@@ -119,6 +121,9 @@ class _StaticTableWidget(QTableWidget):
 class SyncConfirmationDialog(QDialog):
     """Final review required before write-capable synchronization."""
 
+    verify_requested = Signal()
+    stop_requested = Signal()
+
     def __init__(
         self,
         profile: SyncProfile,
@@ -128,6 +133,8 @@ class SyncConfirmationDialog(QDialog):
         filter_path: Path | None = None,
         verified: bool = False,
         fuzzy_tree: bool = False,
+        required: bool = False,
+        verify_command: str = "",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Review synchronization")
@@ -136,6 +143,14 @@ class SyncConfirmationDialog(QDialog):
             frame = parent.window().frameGeometry()
             self.move(frame.center().x() - self.width() // 2, frame.top() + 60)
         summary = confirmation_summary(profile, plan)
+        self._required = bool(required)
+        self._verified = bool(verified)
+        self._verifying = False
+        self._verify_command_text = verify_command or (
+            "No rsync run: the selected decisions are checked against the "
+            "comparison you reviewed. Enable \"Verify with a second rsync "
+            "dry run\" in Settings > Advanced for a dry run with these rules."
+        )
 
         layout = QVBoxLayout(self)
         reviewed = "verified" if verified else "selected"
@@ -300,6 +315,7 @@ class SyncConfirmationDialog(QDialog):
             )
         except ValueError as exc:
             command = f"Command unavailable: {exc}"
+        self._sync_command_text = command
         command_panel = QWidget(self)
         command_layout = QVBoxLayout(command_panel)
         command_layout.setContentsMargins(0, 0, 0, 0)
@@ -385,6 +401,39 @@ class SyncConfirmationDialog(QDialog):
         self.details.setWordWrap(True)
         self.details.setStyleSheet("font-weight: bold;")
         bottom.addWidget(self.details, 1)
+        self.verification_state = QLabel(self)
+        self.verification_state.setObjectName("verification-state")
+        self.verification_state.setWordWrap(True)
+        if verified:
+            self.verification_state.setText("Verified.")
+            self.verification_state.setStyleSheet(
+                "color: #15803D; font-weight: bold;"
+            )
+        elif required:
+            self.verification_state.setText(
+                "Verification is required before synchronizing."
+            )
+        else:
+            self.verification_state.setText("Verification is optional.")
+        bottom.addWidget(self.verification_state, 1)
+        self.progress = QProgressBar(self)
+        self.progress.setObjectName("verification-progress")
+        self.progress.setRange(0, 0)
+        self.progress.setFixedWidth(120)
+        self.progress.hide()
+        bottom.addWidget(self.progress)
+        self.verify_button = QPushButton("Verify", self)
+        self.verify_button.setObjectName("verify-button")
+        self.verify_button.setAutoDefault(False)
+        self.verify_button.setToolTip(
+            verify_command
+            or "Check the selected decisions against the reviewed "
+            "comparison (no rsync run)."
+        )
+        self.verify_button.clicked.connect(self.verify_requested.emit)
+        self.verify_button.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.verify_button.installEventFilter(self)
+        bottom.addWidget(self.verify_button)
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
             | QDialogButtonBox.StandardButton.Cancel
@@ -393,13 +442,106 @@ class SyncConfirmationDialog(QDialog):
             QDialogButtonBox.StandardButton.Ok
         )
         self.confirm_button.setText("Synchronize Now")
+        self.confirm_button.setAutoDefault(False)
+        self.confirm_button.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+        self.confirm_button.installEventFilter(self)
+        self.cancel_button = self.buttons.button(
+            QDialogButtonBox.StandardButton.Cancel
+        )
+        if self.cancel_button is not None:
+            self.cancel_button.setAutoDefault(False)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         bottom.addWidget(self.buttons)
         layout.addLayout(bottom)
+        self._show_command(self._required and not self._verified)
+        self._refresh_buttons()
 
     def dry_run_requested(self) -> bool:
         return self.dry_run_checkbox.isChecked()
 
     def review_log_requested(self) -> bool:
         return self.review_log_checkbox.isChecked()
+
+    def _show_command(self, verify: bool) -> None:
+        if verify:
+            self.command_label.setText("Verify")
+            self.command.setPlainText(self._verify_command_text)
+        else:
+            self.command_label.setText("Synchronize: rsync command")
+            self.command.setPlainText(self._sync_command_text)
+        self.command.setToolTip(self.command.toPlainText())
+
+    def _refresh_buttons(self) -> None:
+        self.verify_button.setEnabled(not self._verifying)
+        self.confirm_button.setEnabled(
+            not self._verifying and (not self._required or self._verified)
+        )
+        self.dry_run_checkbox.setEnabled(not self._verifying)
+        self.compare_after_checkbox.setEnabled(
+            not self._verifying and not self.dry_run_checkbox.isChecked()
+        )
+        self.progress.setVisible(self._verifying)
+        if self.cancel_button is not None:
+            self.cancel_button.setText(
+                "Stop" if self._verifying else "Cancel"
+            )
+            self.cancel_button.setToolTip(
+                "Stop the verification."
+                if self._verifying
+                else "Close without synchronizing."
+            )
+
+    def verification_started(self) -> None:
+        self._verifying = True
+        self.verification_state.setText("Verifying the selected decisions...")
+        self.verification_state.setStyleSheet("")
+        self._refresh_buttons()
+
+    def verification_finished(
+        self, valid: bool, message: str = "", *, second_dry_run: bool = False
+    ) -> None:
+        self._verifying = False
+        self._verified = bool(valid)
+        if valid:
+            self.verification_state.setText(message or "Decisions verified.")
+            self.verification_state.setStyleSheet(
+                "color: #15803D; font-weight: bold;"
+            )
+            note = (
+                "This confirmation is based on a verified second dry run. "
+                if second_dry_run
+                else "This confirmation is based on decisions verified "
+                "against the reviewed comparison. "
+            )
+            self.details.setText(
+                note
+                + "Confirming runs write-capable rsync for the reviewed "
+                "plan; its decision filter is temporary."
+            )
+            self._show_command(False)
+        else:
+            self.verification_state.setText(
+                message or "Verification failed."
+            )
+            self.verification_state.setStyleSheet(
+                "color: #B91C1C; font-weight: bold;"
+            )
+        self._refresh_buttons()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if event is not None and event.type() == QEvent.Type.HoverEnter:
+            if watched is self.verify_button:
+                self._show_command(True)
+            elif watched is self.confirm_button:
+                self._show_command(False)
+        elif event is not None and event.type() == QEvent.Type.HoverLeave:
+            if watched in (self.verify_button, self.confirm_button):
+                self._show_command(self._required and not self._verified)
+        return super().eventFilter(watched, event)  # type: ignore[arg-type]
+
+    def reject(self) -> None:
+        if self._verifying:
+            self.stop_requested.emit()
+            return
+        super().reject()

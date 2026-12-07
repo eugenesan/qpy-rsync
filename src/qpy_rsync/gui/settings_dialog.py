@@ -133,13 +133,13 @@ class SettingsDialog(QDialog):
         advanced = QWidget(self.tabs)
         advanced_layout = QVBoxLayout(advanced)
         self.verification_checkbox = QCheckBox(
-            "Show the Verify Decisions check", advanced
+            "Require verification before synchronizing", advanced
         )
         self.verification_checkbox.setChecked(bool(verification_enabled))
         self.verification_checkbox.setToolTip(
-            "Off by default. Shows an optional consistency check between the "
-            "selected decisions and the execution plan. Synchronization does "
-            "not depend on it."
+            "Off by default: Verify in the review dialog (Synchronize, F8) "
+            "is optional, and a mismatch only warns. On: Synchronize Now "
+            "stays disabled until Verify succeeds."
         )
         self.rsync_program_edit = QLineEdit(advanced)
         self.rsync_program_edit.setObjectName("rsync-program-edit")

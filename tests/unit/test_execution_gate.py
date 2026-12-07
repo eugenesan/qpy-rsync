@@ -74,3 +74,15 @@ def test_verification_can_run_again_after_a_success() -> None:
     assert gate.state is ExecutionGateState.VERIFYING
     gate.verification_succeeded()
     assert gate.state is ExecutionGateState.VERIFIED
+
+
+def test_verification_inside_confirmation_returns_to_confirming() -> None:
+    gate = ExecutionGate()
+    gate.comparison_ready(included=1)
+    gate.confirmation_opened()
+    gate.verification_started()
+    assert gate.state is ExecutionGateState.VERIFYING
+    gate.verification_succeeded()
+    assert gate.state is ExecutionGateState.CONFIRMING
+    gate.confirmation_cancelled()
+    assert gate.state is ExecutionGateState.VERIFIED
