@@ -1,3 +1,15 @@
+qpy-rsync (0.4.2-0) resolute; urgency=medium
+
+  * 0.4.2: Qt parity release. Excluded-directory rules collapse to one
+    wildcard per folder, remote runs no longer require askpass/display,
+    logs are profile-named with per-run raw toggles, the overview gains
+    Visual/Sync modes with destination-weighted shares, and the
+    Synchronize dialog, context menus, settings/profile editors,
+    Preserve/Inventory indicators and profile-switch guard match Qt.
+    Optional patched-rsync --fuzzy-tree support is included.
+
+ -- Eugene San (eugenesan) <eugenesan@gmail.com>  Sun, 06 Dec 2026 20:00:00 -0700
+
 qpy-rsync (0.4.1-0) resolute; urgency=medium
 
   * 0.4.1: post-0.4.0 maintenance release. Search and pane shortcuts are
