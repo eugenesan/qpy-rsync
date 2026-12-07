@@ -2829,12 +2829,15 @@ def test_backup_and_log_menus_open_the_buttons_own_menu() -> None:
         assert button.popupMode() == QToolButton.ToolButtonPopupMode.InstantPopup
     assert [action.text() for action in window.backup_menu.actions()] == [
         "Open the backup directory",
-        "Configure...",
+        "Backup settings...",
     ]
     assert [action.text() for action in window.log_menu.actions()] == [
-        "Open the log file",
-        "Clear Log",
-        "Configure...",
+        "Open journal log",
+        "Open rsync log",
+        "",
+        "Clear logs...",
+        "",
+        "Logging settings...",
     ]
     window.close()
     application.processEvents()
@@ -2865,18 +2868,33 @@ def test_unconfigured_buttons_point_at_their_settings(monkeypatch) -> None:
 
 
 def test_clear_log_asks_for_approval(monkeypatch) -> None:
-    from PySide6.QtWidgets import QDialog, QMessageBox
-
     application = app()
     app_settings().clear()
     window = MainWindow()
     window._log_file_path.write_text("keep this line\n", encoding="utf-8")
-    answers = iter((QDialog.DialogCode.Rejected, QDialog.DialogCode.Accepted))
-    monkeypatch.setattr(QMessageBox, "exec", lambda _self: next(answers))
+    answers = iter((None, (True, False)))
+    monkeypatch.setattr(
+        window, "_clear_logs_dialog", lambda rsync_only=False: next(answers)
+    )
     window.log_clear_action.trigger()
     assert "keep this line" in window._log_file_path.read_text(encoding="utf-8")
     window.log_clear_action.trigger()
     assert "keep this line" not in window._log_file_path.read_text(encoding="utf-8")
+    window.close()
+    application.processEvents()
+
+
+def test_clear_log_can_clear_only_the_raw_rsync_log(tmp_path, monkeypatch) -> None:
+    application = app()
+    app_settings().clear()
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    window = MainWindow()
+    window._log_file_path.parent.mkdir(parents=True, exist_ok=True)
+    window._log_file_path.write_text("journal keep\n", encoding="utf-8")
+    window._rsync_log_path.write_text("rsync drop\n", encoding="utf-8")
+    window._clear_log(journal=False, rsync=True)
+    assert "journal keep" in window._log_file_path.read_text(encoding="utf-8")
+    assert window._rsync_log_path.read_text(encoding="utf-8") == ""
     window.close()
     application.processEvents()
 
@@ -3399,8 +3417,9 @@ def test_toolbar_order_and_profile_backup_entries() -> None:
 
     window.profile_menu.aboutToShow.emit()
     labels = [action.text() for action in window.profile_menu.actions()]
-    assert labels.index("Open profiles directory") < labels.index("Open backup location")
-    assert labels.index("Open backup location") < labels.index("Configure backup dir")
+    # Qt shows exactly one backup entry, depending on configuration.
+    assert "Open profiles directory" in labels
+    assert ("Open backup location" in labels) != ("Configure backup dir" in labels)
     window.close()
     application.processEvents()
 

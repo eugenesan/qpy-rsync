@@ -16,6 +16,9 @@
   toggle moved from Advanced to Logging and settings edits apply on OK.
 - Action-toolbar checkbox icons follow Qt's themed-first choices for
   Excluded, Unchanged and Directories (with the drawn glyph fallbacks).
+- Log menu gains Open rsync log and a Clear logs… dialog with both sizes;
+  clearing can target the journal, the raw log, or both. The Profiles menu
+  shows exactly one backup entry (Open location or Configure).
 - Logs are named `<profile>-journal.log` / `<profile>-rsync.log` in the XDG
   cache directory. The editable log path and `--log-file` are gone; raw rsync
   output carries one `[qt-rsync:<run>]` block header per run (Qt `cca86ec`,

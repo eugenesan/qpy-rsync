@@ -2222,17 +2222,40 @@ class MainWindow(QMainWindow):
 
         menu = QMenu(button)
         if section == "logging":
-            open_label = "Open the log file"
+            open_label = "Open journal log"
             first_slot = self._open_log_file
         else:
             open_label = "Open the backup directory"
             first_slot = self._open_backup_directory
         open_action = menu.addAction(open_label)
         open_action.triggered.connect(first_slot)
+        open_rsync_action = None
+        clear_action = None
         if section == "logging":
-            clear_action = menu.addAction("Clear Log")
+            open_rsync_action = menu.addAction("Open rsync log")
+            open_rsync_action.setToolTip(
+                "Open <profile>-rsync.log with the default text viewer. "
+                "Requires Enable logging and Log raw rsync output in "
+                "Settings > Logging; --no-log-file disables it for the launch."
+            )
+            open_rsync_action.triggered.connect(self._open_rsync_log_file)
+            menu.aboutToShow.connect(
+                lambda _a=open_rsync_action: _a.setEnabled(
+                    bool(self._log_file_enabled and self._rsync_output_logging)
+                )
+            )
+            menu.addSeparator()
+            clear_action = menu.addAction("Clear logs...")
+            clear_action.setToolTip(
+                "Clear the journal, the raw rsync log, or both. The dialog "
+                "shows both sizes; clearing stays available after logging "
+                "is disabled."
+            )
             clear_action.triggered.connect(self._confirm_and_clear_log)
-        configure_action = menu.addAction("Configure...")
+            menu.addSeparator()
+        configure_action = menu.addAction(
+            "Logging settings..." if section == "logging" else "Backup settings..."
+        )
         configure_action.triggered.connect(
             lambda _checked=False, s=section: (
                 self._edit_profile("backup")
@@ -2246,6 +2269,7 @@ class MainWindow(QMainWindow):
         if section == "logging":
             self.log_menu = menu
             self.log_open_action = open_action
+            self.log_open_rsync_action = open_rsync_action
             self.log_clear_action = clear_action
             self.log_configure_action = configure_action
         else:
@@ -2253,45 +2277,110 @@ class MainWindow(QMainWindow):
             self.backup_open_action = open_action
             self.backup_configure_action = configure_action
 
-    def _confirm_and_clear_log(self) -> None:
-        """Ask for approval before truncating the current session log."""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle("Clear Log")
-        box.setText(
-            "Clear the current session log? This cannot be undone."
-        )
-        approve = box.addButton("Approve", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(approve)
-        if box.exec() != QDialog.DialogCode.Accepted:
-            return
-        self._clear_log()
+    def _clear_logs_dialog(
+        self, rsync_only: bool = False
+    ) -> tuple[bool, bool] | None:
+        """Choose the journal and/or raw rsync log to clear (Qt parity)."""
+        from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QLabel, QVBoxLayout
 
-    def _clear_log(self) -> None:
-        """Empty both log files of the current profile and keep logging."""
-        self._close_session_log()
-        self._close_rsync_log()
+        def size_of(path: Path) -> int:
+            try:
+                return path.stat().st_size
+            except OSError:
+                return 0
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Clear Logs")
+        dialog.setObjectName("clear-logs-dialog")
+        layout = QVBoxLayout(dialog)
+        note = QLabel("Choose the logs to clear. This cannot be undone.", dialog)
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        journal_box = QCheckBox(
+            f"Session journal ({format_size(size_of(self._log_file_path))})",
+            dialog,
+        )
+        journal_box.setObjectName("clear-journal-checkbox")
+        journal_box.setChecked(not rsync_only)
+        rsync_box = QCheckBox(
+            f"Raw rsync log ({format_size(size_of(self._rsync_log_path))})",
+            dialog,
+        )
+        rsync_box.setObjectName("clear-rsync-checkbox")
+        rsync_box.setChecked(True)
+        layout.addWidget(journal_box)
+        layout.addWidget(rsync_box)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel,
+            dialog,
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return journal_box.isChecked(), rsync_box.isChecked()
+
+    def _confirm_and_clear_log(self, rsync_only: bool = False) -> None:
+        choices = self._clear_logs_dialog(rsync_only=rsync_only)
+        if choices is None:
+            return
+        journal, rsync = choices
+        self._clear_log(journal=journal, rsync=rsync)
+
+    def _clear_log(
+        self, *, journal: bool = True, rsync: bool = True
+    ) -> None:
+        """Empty the selected log files and keep logging."""
+        cleared_paths: list[Path] = []
         try:
-            for path in (self._log_file_path, self._rsync_log_path):
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("", encoding="utf-8")
+            if journal:
+                self._close_session_log()
+                self._log_file_path.parent.mkdir(parents=True, exist_ok=True)
+                self._log_file_path.write_text("", encoding="utf-8")
+                cleared_paths.append(self._log_file_path)
+            if rsync:
+                self._close_rsync_log()
+                self._rsync_log_path.parent.mkdir(parents=True, exist_ok=True)
+                self._rsync_log_path.write_text("", encoding="utf-8")
+                cleared_paths.append(self._rsync_log_path)
         except OSError as exc:
             self._set_status(f"Could not clear the log files: {exc}", "error")
             return
         self._log_size_warned = False
-        self._last_rsync_label = ""
-        name = self._profile_path.stem if self._profile_path else "none"
-        self._write_session_log(
-            f"Journal cleared — profile: {name}, "
-            f"program: {current_rsync_program()}, {self._app_identity()}"
+        cleared: list[str] = []
+        if journal:
+            self._last_rsync_label = ""
+            name = self._profile_path.stem if self._profile_path else "none"
+            self._write_session_log(
+                f"Journal cleared — profile: {name}, "
+                f"program: {current_rsync_program()}, {self._app_identity()}"
+            )
+            self._append_log(
+                "Log files cleared: "
+                + ", ".join(str(path) for path in cleared_paths),
+                severity="info",
+            )
+            self._report_rsync_program()
+            cleared.append("journal")
+        if rsync:
+            self._last_rsync_label = ""
+            cleared.append("rsync log")
+        self._set_status(
+            f"Cleared: {', '.join(cleared)}." if cleared else "No logs cleared."
         )
-        self._append_log(
-            f"Log files cleared: {self._log_file_path}, {self._rsync_log_path}",
-            severity="info",
-        )
-        self._report_rsync_program()
-        self._set_status("Log files cleared.")
+
+    def _open_rsync_log_file(self) -> None:
+        if not (self._log_file_enabled and self._rsync_output_logging):
+            self._set_status(
+                "Raw rsync logging is disabled (Settings > Logging).", "warning"
+            )
+            return
+        if not self._rsync_log_path.exists():
+            self._set_status("The rsync log has no records yet.", "warning")
+            return
+        self._open_path(self._rsync_log_path, "rsync log")
 
     def _edit_settings(self, section: str = "general") -> None:
         """Open the settings dialog on the given section."""
@@ -3027,12 +3116,14 @@ class MainWindow(QMainWindow):
         save_as.triggered.connect(self._save_profile)
         open_dir = menu.addAction("Open profiles directory")
         open_dir.triggered.connect(self._open_profiles_directory)
-        backup_open_action = menu.addAction("Open backup location")
-        backup_open_action.triggered.connect(self._open_backup_directory)
-        backup_configure_action = menu.addAction("Configure backup dir")
-        backup_configure_action.triggered.connect(
-            lambda _checked=False: self._edit_profile("backup")
-        )
+        if self._backup_configured():
+            backup_action = menu.addAction("Open backup location")
+            backup_action.triggered.connect(self._open_backup_directory)
+        else:
+            backup_action = menu.addAction("Configure backup dir")
+            backup_action.triggered.connect(
+                lambda _checked=False: self._edit_profile("backup")
+            )
         reset = menu.addAction("Reset")
         reset.triggered.connect(self._unload_profile)
 
