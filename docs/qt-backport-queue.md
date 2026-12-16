@@ -560,24 +560,26 @@ lists, no binary state.
 ### C37 — Decisions header marker and painting (Low)
 
 Qt (`0ddc1a5`, `c3d664f`, `06330f5`, `330530a`, `eabc398`, `d2134c1`,
-`83ed4c0`, `19a91e3`): the Decisions column header is a centered `=>`
-marker in a fixed 58px pane, tinted bold orange while decisions are
-modified; the word and a brief explanation live in its tooltip, which
-now also states changed/unchanged and how many decisions differ from
-the default (the header shows no count — the excluded toggle and the
-overview already show it). Because Breeze paints no background or side
-separators for this lone section (and stylesheet variants each broke
-something else — dark bottom edge, protruding box, invisible borders),
-the section is painted directly: background pixels copied from the
-neighboring Size header section (identical on any theme), the missing
-right separator drawn on the viewport, and the marker centered with
-the model's bold/orange roles. Tests:
-`decisionsHeaderFollowsEachDecision`, `decisionsTooltipIsInformative`,
-`startupControlsAndDialogDefaults`.
+`83ed4c0`, `19a91e3`, `1b46fb9`, `e84daef`): the Decisions column header
+is a centered heavy-arrow marker (`🠲`, U+1F832) in a fixed 58px pane,
+tinted bold orange while decisions are modified; the word and a brief
+explanation live in its tooltip, which now also states
+changed/unchanged and how many decisions differ from the default (the
+header shows no count — the excluded toggle and the overview already
+show it). The arrow glyph needs a symbol-font fallback (Noto Sans
+Symbols 2) in the header font and in the bold modified-state font.
+The panes now live in a real `QSplitter` like qpy's own compare view
+(thin groove handles delimit the column groups and can be dragged to
+rebalance source/destination; the decisions pane stays fixed), and
+the header is outline-less — earlier custom painting/overlay
+separators for the lone section were removed once the splitter
+handles delimited the pane. Tests: `decisionsHeaderFollowsEachDecision`,
+`decisionsTooltipIsInformative`, `startupControlsAndDialogDefaults`,
+`comparisonPanesHaveSpacing`.
 
-qpy: verify current header text/styling. Scope: header text/tooltip/
-roles are trivial; the custom painting is only needed if qpy's header
-shows the same lone-section artifacts — check before porting that part.
+qpy: already has the splitter, so only the header text/tooltip/roles
+and the arrow glyph fallback remain to port; no custom painting is
+needed on either side anymore.
 
 ### C38 — Undo selection, pane pointer focus, Ctrl+9 (Low, bug fixes)
 
