@@ -643,6 +643,8 @@ class HybridDelegate : public QStyledItemDelegate {
       // The root row and delete decisions carry no checkbox.
       if (store.paths[id] == DataStore::root_path() ||
           !index.data(Qt::CheckStateRole).isValid()) {
+        // Consuming the press must not lose the pane its focus.
+        if (s.views[1] != nullptr) s.views[1]->setFocus(Qt::MouseFocusReason);
         return true;
       }
       const int group_width = 16 + 8 + 16;
@@ -668,6 +670,14 @@ class HybridDelegate : public QStyledItemDelegate {
         const int decision = store.decisions[ids.front()] == Exclude
                                  ? Inherit
                                  : Exclude;
+        // The delegate consumes the press, so the view's own
+        // click-to-focus never runs: focus the pane and land on the
+        // clicked row here (the ids above were gathered first, so a
+        // multi-row toggle keeps its rows). The refresh below then
+        // restores the clicked row (or its nearest visible neighbour
+        // when the edit hid it) with the pane focused.
+        if (s.views[1] != nullptr) s.views[1]->setFocus(Qt::MouseFocusReason);
+        select_path_id_impl(s, id, false);
         for (int selected_id : ids) {
           s.store.set_decision_id(selected_id, decision, true);
           if (g_native_decision_hook != nullptr) {

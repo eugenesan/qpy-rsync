@@ -191,13 +191,13 @@ def test_directory_filter_sits_right_of_unchanged_and_uses_number_nine() -> None
     bar.toggle_shortcut(9)
     assert bar.directory_filter_box.isChecked()
     bar.toggle_shortcut(9, inverted=True)
-    # The inverted click shows only this filter, as it does for every other
-    # checkbox; Alt+9 then switches it off again.
-    assert bar.directory_filter_box.isChecked()
-    assert not any(box.isChecked() for box in bar._boxes.values())
-    bar.toggle_shortcut(9)
+    # Ctrl+9 inverts only the directories toggle: it flips off and every
+    # action filter keeps its state. Alt+9 then switches it on again.
     assert not bar.directory_filter_box.isChecked()
-    assert seen == [True, False]
+    assert all(box.isChecked() for box in bar._boxes.values())
+    bar.toggle_shortcut(9)
+    assert bar.directory_filter_box.isChecked()
+    assert seen == [True, False, True]
 
 
 def test_the_ninth_filter_shortcuts_are_application_wide() -> None:

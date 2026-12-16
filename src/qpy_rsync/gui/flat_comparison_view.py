@@ -155,6 +155,13 @@ class ActionColumnDelegate(UniformRowDelegate):
                 styled.rect.contains(point)
                 and point.x() <= styled.rect.center().x() + 8
             ):
+                # The delegate consumes the press, so the view's own
+                # click-to-focus never runs: focus the pane here. The
+                # decision edit itself re-selects the clicked row (or
+                # its nearest visible neighbour when the edit hid it)
+                # through the view's decision_edited restore.
+                if widget is not None:
+                    widget.setFocus(Qt.FocusReason.MouseFocusReason)
                 checked = (
                     index.data(Qt.ItemDataRole.CheckStateRole)
                     != Qt.CheckState.Checked
@@ -1142,6 +1149,45 @@ class FlatComparisonView(QWidget):
         if path:
             self._restore_decision_focus(path)
 
+    def _selection_snapshot(self) -> tuple[str | None, list[str]]:
+        """The current path and the visible paths, before a decision reset."""
+        return (
+            self._current_path(),
+            [
+                path
+                for row in range(self.model.rowCount())
+                if (path := self.model.row_path(row))
+            ],
+        )
+
+    def _restore_affected_selection(
+        self,
+        snapshot: tuple[str | None, list[str]],
+        affected: list[str],
+    ) -> None:
+        """Land on the first affected row that is visible after a change.
+
+        Undo/redo/resets route here (like a single decision edit): the
+        first affected item in the old visible order wins, then an
+        affected item that the change made visible, and otherwise the
+        nearest visible neighbour of the row that had the cursor.
+        """
+        current, old_paths = snapshot
+        affected_set = set(affected)
+        for path in old_paths:
+            if path in affected_set and self.model.index_for_path(path).isValid():
+                self.select_path(path)
+                return
+        for path in affected:
+            if path and self.model.index_for_path(path).isValid():
+                self.select_path(path)
+                return
+        fallback = current
+        if fallback is None and affected:
+            fallback = affected[0]
+        if fallback:
+            self._restore_decision_focus(fallback)
+
     def _toggle_excluded(self) -> bool:
         """Exclude or include the selected items. True when it handled them."""
         paths = self._selected_paths()
@@ -1159,16 +1205,34 @@ class FlatComparisonView(QWidget):
     def undo_decision(self) -> bool:
         """Undo the last decision edit."""
         with timed("view.undo_decision"):
+            snapshot = self._selection_snapshot()
+            before = self.model._snapshot()
             if not self.model.undo_decision():
                 return False
+            after = self.model._snapshot()
+            affected = [
+                path
+                for path in before.keys() | after.keys()
+                if before.get(path) != after.get(path)
+            ]
+            self._restore_affected_selection(snapshot, affected)
             self.changes_updated.emit("decision")
         return True
 
     def redo_decision(self) -> bool:
         """Redo the last undone decision edit."""
         with timed("view.redo_decision"):
+            snapshot = self._selection_snapshot()
+            before = self.model._snapshot()
             if not self.model.redo_decision():
                 return False
+            after = self.model._snapshot()
+            affected = [
+                path
+                for path in before.keys() | after.keys()
+                if before.get(path) != after.get(path)
+            ]
+            self._restore_affected_selection(snapshot, affected)
             self.changes_updated.emit("decision")
         return True
 
@@ -1241,8 +1305,11 @@ class FlatComparisonView(QWidget):
     def reset_exclusions(self) -> None:
         """Restore every excluded item."""
         with timed("view.reset_exclusions"):
+            snapshot = self._selection_snapshot()
+            affected = sorted(self.model.exclusions.paths())
             self.model.clear_exclusion()
             self._refresh_exclusions()
+            self._restore_affected_selection(snapshot, affected)
 
     def excluded_paths(self) -> set[str]:
         """The paths excluded from the comparison by a manual decision."""
@@ -1600,7 +1667,10 @@ class FlatComparisonView(QWidget):
             QMessageBox.StandardButton.Cancel,
         )
         if answer == QMessageBox.StandardButton.Reset:
+            snapshot = self._selection_snapshot()
+            affected = list(self.model._snapshot())
             self.model.reset_all_decisions()
+            self._restore_affected_selection(snapshot, affected)
 
     # ------------------------------------------------------------------
     # Context menu
@@ -1668,13 +1738,24 @@ class FlatComparisonView(QWidget):
         elif selected is actions["open_directory"] and path is not None:
             self._open_local_directory(tree, path)
         elif selected is actions["reset_one"] and path is not None:
+            snapshot = self._selection_snapshot()
             self.model.reset_decision(path)
+            self._restore_affected_selection(snapshot, [path])
         elif selected is actions["reset_subtree"] and path is not None:
+            snapshot = self._selection_snapshot()
+            prefix = path.rstrip("/") + "/"
+            affected = [
+                item
+                for item in self.model._snapshot()
+                if item == path.rstrip("/") or item.startswith(prefix)
+            ]
             self.model.reset_subtree_decisions(path)
+            self._restore_affected_selection(snapshot, affected or [path])
         elif selected is actions["reset_all"]:
             self.reset_all_decisions()
         elif selected is actions["accept_conflicts"]:
-            self.model.accept_defaults_for_conflicts()
+            with self._keeping_the_selection():
+                self.model.accept_defaults_for_conflicts()
         elif selected is actions["exclusion"] and path is not None:
             self.exclude_path(path)
         elif selected is actions["restore"] and path is not None:

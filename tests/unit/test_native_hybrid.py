@@ -105,6 +105,56 @@ def test_undo_restores_the_excluded_row_and_cursor() -> None:
     view.shutdown()
 
 
+def test_decisions_pane_pointer_click_focuses_pane() -> None:
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
+
+    application = QApplication.instance() or QApplication([])
+    changes = [
+        Change("docs/a.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", 10),
+        Change("docs/b.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", 10),
+    ]
+    view = NativeHybridView()
+    view.set_changes(changes)
+    view.widget.show()
+    application.processEvents()
+    tables = sorted(view.widget.findChildren(QTableView), key=lambda t: t.x())
+    source, action = tables[0], tables[1]
+    view.select_path("docs/b.txt")
+    source.setFocus()
+    application.processEvents()
+    assert not action.hasFocus()
+
+    row = next(
+        index for index in range(view.row_count())
+        if view.path_of_row(index) == "docs/b.txt"
+    )
+    rect = action.visualRect(action.model().index(row, 4))
+    # The native hit rect is the painted checkbox itself, centred in
+    # the cell as a 16px indicator inside a 40px checkbox+icon group.
+    indicator_x = rect.left() + max(0, (rect.width() - 40) // 2) + 8
+    local = QPointF(indicator_x, rect.center().y())
+    global_point = QPointF(action.viewport().mapToGlobal(local.toPoint()))
+    for event_type, buttons in (
+        (QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton),
+        (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton),
+    ):
+        QApplication.sendEvent(
+            action.viewport(),
+            QMouseEvent(
+                event_type, local, global_point, Qt.MouseButton.LeftButton,
+                buttons, Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+    application.processEvents()
+    # The delegate consumes the checkbox press; the pane must still take
+    # keyboard focus, and the click toggles the clicked row's decision.
+    assert action.hasFocus()
+    assert view.decision_for_path("docs/b.txt") == 2
+    assert view.decision_for_path("docs/a.txt") == 0
+    view.shutdown()
+
+
 def test_excluding_a_symlink_hides_its_row() -> None:
     """A symlink whose listing path still carries `` -> target`` must behave
     like every other item when it is excluded."""

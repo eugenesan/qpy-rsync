@@ -379,6 +379,11 @@ class ActionFilterBar(QWidget):
         "only excluded" and the default bar.
         """
         boxes = self._all_boxes()
+        if box is self.directory_filter_box:
+            # Ctrl+9 inverts only the directories toggle; the action
+            # filters and the other toggles keep their state.
+            self._set_states({box: not box.isChecked()})
+            return
         if box is self.excluded_box:
             # The excluded box has exactly two ctrl+click states: "only
             # excluded" and the default bar. Whatever else is checked (an

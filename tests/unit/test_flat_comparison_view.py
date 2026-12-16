@@ -1046,6 +1046,76 @@ def test_undo_redo_restores_an_excluded_and_hidden_item() -> None:
     application.processEvents()
 
 
+def test_undo_redo_and_reset_land_on_the_affected_item() -> None:
+    from qpy_rsync.core.changes import ChangeDecision
+
+    application = app()
+    view = FlatComparisonView()
+    view.set_changes([file_change("docs/a.txt"), file_change("docs/b.txt")])
+    application.processEvents()
+
+    def current() -> str:
+        row = view.source.currentIndex().row()
+        return str(view.model.row_path(row))
+
+    index = view.model.index_for_path("docs/a.txt")
+    view.model.setData(
+        view.model.index(index.row(), view.model.ACTION),
+        Qt.CheckState.Unchecked,
+        Qt.ItemDataRole.CheckStateRole,
+    )
+    assert view.model.decisions.explicit("docs/a.txt") is ChangeDecision.EXCLUDE
+
+    view.select_path("docs/b.txt")
+    assert view.undo_decision()
+    assert current() == "docs/a.txt"
+
+    assert view.redo_decision()
+    assert current() == "docs/b.txt"
+
+    view.reset_exclusions()
+    assert current() == "docs/a.txt"
+    view.close()
+    application.processEvents()
+
+
+def test_decisions_pane_pointer_click_focuses_pane() -> None:
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
+
+    application = app()
+    view = FlatComparisonView()
+    view.set_changes([file_change("docs/a.txt"), file_change("docs/b.txt")])
+    view.show()
+    application.processEvents()
+    view.select_path("docs/a.txt")
+    view.source.setFocus()
+    application.processEvents()
+
+    index = view.model.index_for_path("docs/b.txt")
+    rect = view.action.visualRect(index.siblingAtColumn(view.model.ACTION))
+    local = QPointF(rect.center())
+    global_point = QPointF(view.action.viewport().mapToGlobal(rect.center()))
+    for event_type, buttons in (
+        (QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton),
+        (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton),
+    ):
+        QApplication.sendEvent(
+            view.action.viewport(),
+            QMouseEvent(
+                event_type, local, global_point, Qt.MouseButton.LeftButton,
+                buttons, Qt.KeyboardModifier.NoModifier,
+            ),
+        )
+    application.processEvents()
+    # The delegate consumes the checkbox press; the pane must still take
+    # keyboard focus, and the click toggles the clicked row's decision.
+    assert view.action.hasFocus()
+    assert view.model.exclusions.is_excluded("docs/b.txt")
+    view.close()
+    application.processEvents()
+
+
 def test_new_comparison_clears_the_decision_history() -> None:
     application = app()
     model = FlatChangeModel()
