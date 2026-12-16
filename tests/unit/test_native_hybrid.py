@@ -87,6 +87,42 @@ def test_native_view_handoff_and_decision_diff() -> None:
     view.shutdown()
 
 
+def test_native_overview_total_shows_the_net_change() -> None:
+    from PySide6.QtWidgets import QTreeView
+
+    application = QApplication.instance() or QApplication([])
+    changes = [
+        Change("new1.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", 2048),
+        Change("new2.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", 1024),
+        Change("upd1.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", 3000),
+        Change("upd2.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", 500),
+        Change("del1.txt", ChangeAction.DELETE, ObjectKind.FILE, "*deleting"),
+        Change("meta1.txt", ChangeAction.UPDATE_METADATA, ObjectKind.FILE, ".f", 100),
+        Change(
+            "keep1.txt",
+            ChangeAction.DESTINATION_ONLY,
+            ObjectKind.FILE,
+            "*deleting",
+        ),
+    ]
+    view = NativeHybridView()
+    view.set_changes(changes)
+    view.set_destination_metadata(
+        {
+            "upd1.txt": (1000, "t"),
+            "upd2.txt": (1500, "t"),
+            "del1.txt": (4096, "t"),
+            "meta1.txt": (100, "t"),
+            "keep1.txt": (700, "t"),
+        }
+    )
+    application.processEvents()
+    tree = view.overview_widget.findChildren(QTreeView)[0]
+    total = tree.model().index(0, 0)
+    assert tree.model().data(total) == "Total - Δ -24 B"
+    view.shutdown()
+
+
 def test_undo_restores_the_excluded_row_and_cursor() -> None:
     application = QApplication.instance() or QApplication([])
     changes = [

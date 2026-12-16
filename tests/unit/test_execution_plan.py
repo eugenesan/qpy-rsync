@@ -146,6 +146,29 @@ def test_deleted_size_includes_reported_file_sizes_without_metadata() -> None:
     assert plan.summary.deleted_size == 1500
 
 
+def test_plan_summary_reports_per_action_sizes() -> None:
+    changes = [
+        Change("new.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=2048),
+        Change("upd.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", size=3000),
+        Change("meta.txt", ChangeAction.UPDATE_METADATA, ObjectKind.FILE, ".f", size=100),
+        Change("old.txt", ChangeAction.DELETE, ObjectKind.FILE, "*deleting"),
+        Change("extra.txt", ChangeAction.DESTINATION_ONLY, ObjectKind.FILE, "*deleting"),
+    ]
+    metadata = {
+        "upd.txt": (1000, "t"),
+        "meta.txt": (100, "t"),
+        "old.txt": (4096, "t"),
+        "extra.txt": (700, "t"),
+    }
+    plan = build_execution_plan(profile(), changes, ChangeDecisions(), metadata)
+    summary = plan.summary
+    assert summary.created_size == 2048
+    assert summary.updated_delta == 2000
+    assert summary.metadata_size == 100
+    assert summary.deleted_size == 4096
+    assert summary.kept_size == 700
+
+
 def test_incremental_fingerprint_matches_full_rebuild() -> None:
     items = tuple(
         PlanItem(

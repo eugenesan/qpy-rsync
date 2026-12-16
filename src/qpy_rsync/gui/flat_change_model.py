@@ -290,6 +290,8 @@ class FlatChangeModel(QAbstractTableModel):
         self._visual_stats: dict[str, int] = {
             "count": 0, "size": 0, "creates": 0, "updates": 0,
             "metadata": 0, "deletions": 0, "deleted_size": 0, "kept": 0,
+            "created_size": 0, "updated_delta": 0, "metadata_size": 0,
+            "kept_size": 0,
         }
         # Decisions are rare compared with filter changes, so the effective
         # action of each change is computed once and reused by every pass.
@@ -1207,6 +1209,8 @@ class FlatChangeModel(QAbstractTableModel):
         visual_stats = {
             "count": 0, "size": 0, "creates": 0, "updates": 0,
             "metadata": 0, "deletions": 0, "deleted_size": 0, "kept": 0,
+            "created_size": 0, "updated_delta": 0, "metadata_size": 0,
+            "kept_size": 0,
         }
         change_destination_sizes = self._change_destination_sizes
         row_dir_index = self._row_dir_index
@@ -1291,15 +1295,21 @@ class FlatChangeModel(QAbstractTableModel):
                 )
                 if visual_action is ChangeAction.CREATE:
                     visual_stats["creates"] += 1
+                    visual_stats["created_size"] += object_size
                 elif visual_action is ChangeAction.UPDATE_CONTENT:
                     visual_stats["updates"] += 1
+                    visual_stats["updated_delta"] += (
+                        object_size - change_destination_sizes[ci]
+                    )
                 elif visual_action is ChangeAction.UPDATE_METADATA:
                     visual_stats["metadata"] += 1
+                    visual_stats["metadata_size"] += object_size
                 elif visual_action is ChangeAction.DELETE:
                     visual_stats["deletions"] += 1
                     visual_stats["deleted_size"] += change_destination_sizes[ci]
                 elif visual_action is ChangeAction.DESTINATION_ONLY:
                     visual_stats["kept"] += 1
+                    visual_stats["kept_size"] += change_destination_sizes[ci]
                 if not row_is_excluded:
                     visible_change_indices.add(ci)
                     size = change_sizes[ci]
@@ -1460,6 +1470,8 @@ class FlatChangeModel(QAbstractTableModel):
         visual_stats = {
             "count": 0, "size": 0, "creates": 0, "updates": 0,
             "metadata": 0, "deletions": 0, "deleted_size": 0, "kept": 0,
+            "created_size": 0, "updated_delta": 0, "metadata_size": 0,
+            "kept_size": 0,
         }
         row_dir_index = self._row_dir_index
         change_sizes = self._change_sizes
@@ -1516,15 +1528,21 @@ class FlatChangeModel(QAbstractTableModel):
                 )
                 if visual_action is ChangeAction.CREATE:
                     visual_stats["creates"] += 1
+                    visual_stats["created_size"] += object_size
                 elif visual_action is ChangeAction.UPDATE_CONTENT:
                     visual_stats["updates"] += 1
+                    visual_stats["updated_delta"] += (
+                        object_size - self._change_destination_sizes[ci]
+                    )
                 elif visual_action is ChangeAction.UPDATE_METADATA:
                     visual_stats["metadata"] += 1
+                    visual_stats["metadata_size"] += object_size
                 elif visual_action is ChangeAction.DELETE:
                     visual_stats["deletions"] += 1
                     visual_stats["deleted_size"] += self._change_destination_sizes[ci]
                 elif visual_action is ChangeAction.DESTINATION_ONLY:
                     visual_stats["kept"] += 1
+                    visual_stats["kept_size"] += self._change_destination_sizes[ci]
                 if not row.excluded:
                     visible_change_indices.add(ci)
             if (
@@ -1624,6 +1642,10 @@ class FlatChangeModel(QAbstractTableModel):
             metadata=stats.get("metadata", 0),
             deletions=stats.get("deletions", 0),
             deleted_size=stats.get("deleted_size", 0),
+            created_size=stats.get("created_size", 0),
+            updated_delta=stats.get("updated_delta", 0),
+            metadata_size=stats.get("metadata_size", 0),
+            kept_size=stats.get("kept_size", 0),
             retained_destination_only=stats.get("kept", 0),
             excluded=0,
             modified=0,

@@ -12,3 +12,12 @@ def format_size(size: int | None) -> str:
             return f"{int(value)} {unit}" if unit == "B" else f"{value:.1f} {unit}"
         value /= 1024
     return ""
+
+
+def format_signed_size(size: int) -> str:
+    """Format a size change: a leading sign for nonzero add/remove amounts."""
+    if size > 0:
+        return "+" + format_size(size)
+    if size < 0:
+        return "-" + format_size(-size)
+    return format_size(0)

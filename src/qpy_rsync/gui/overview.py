@@ -20,10 +20,10 @@ from PySide6.QtWidgets import (
 )
 
 from qpy_rsync.core.changes import Change, ChangeAction, ObjectKind
-from qpy_rsync.core.units import format_size
+from qpy_rsync.core.units import format_signed_size, format_size
 
 from .flat_comparison_view import _StretchableHeader
-from .icons import ACTION_LABELS, ACCENT, action_icon
+from .icons import ACCENT, action_icon
 
 # The name FreeFileSync gives to the objects that live in the compared
 # folder itself.
@@ -92,6 +92,29 @@ class OverviewModel(QAbstractItemModel):
         self._visible_children: dict[int, list[OverviewNode]] = {}
         self._full_structure = False
         self._applied_counts: dict[str, tuple[int, int]] = {}
+        # Estimated net destination size change, shown in the Total root
+        # row's label ("Total - Δ ...") once statistics have selected it.
+        self._change_size: int | None = None
+
+    def _total_name(self) -> str:
+        if self._change_size is None:
+            return "Total"
+        return f"Total - Δ {format_signed_size(self._change_size)}"
+
+    def set_change_size(self, size: int | None) -> None:
+        """Show the estimated net destination size change in the Total row."""
+        self._change_size = None if size is None else int(size)
+        if not self.root.children:
+            return
+        total = self.root.children[0]
+        total.name = self._total_name()
+        index = self.index(0, 0)
+        if index.isValid():
+            self.dataChanged.emit(
+                index,
+                index,
+                [Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole],
+            )
 
     def set_statistics(self, summary: object | None, *, estimate: bool = False) -> None:
         """Show the selected amounts below the overview."""
@@ -272,7 +295,7 @@ class OverviewModel(QAbstractItemModel):
         self._folder_nodes = folders
         base.compute_totals()
         # A single Total root carries every row of the overview.
-        total = OverviewNode("Total", "", self.root, is_total=True)
+        total = OverviewNode(self._total_name(), "", self.root, is_total=True)
         total.children = base.children
         for child in total.children:
             child.parent = total
@@ -595,88 +618,87 @@ def _header_height(widget: QWidget) -> int:
 
 
 class StatisticsBar(QWidget):
-    """The selected amounts, the way FreeFileSync shows them.
+    """One-line statistics strip for the overview.
 
-    One line with the total and one line with an icon and a count per action,
-    so the effect of the current selection is visible without reading the
-    journal.
+    The per-action counts and sizes: Create shows the new total, Update the
+    signed differential (new - old), Metadata the metadata-only total, Delete
+    the freed total and Keep the destination-only total. The item total and
+    the net size change Δ live in the overview tree's Total row. Labels
+    rather than painted text, so long entries cannot be clipped.
     """
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("statistics-bar")
-        self._rows: dict[str, QLabel] = {}
-        layout = QVBoxLayout(self)
+        layout = QHBoxLayout(self)
         # Same height as the overview tree's header row, so the strip under
         # the tree lines up with that header instead of standing a few
-        # pixels taller. The row is vertically centered, so no vertical
+        # pixels taller. The labels are vertically centered, so no vertical
         # layout margins are needed.
         layout.setContentsMargins(6, 0, 6, 0)
-        layout.setSpacing(0)
+        layout.setSpacing(4)
         self.setFixedHeight(_header_height(self))
-
-        actions_row = QHBoxLayout()
-        actions_row.setContentsMargins(0, 0, 0, 0)
-        actions_row.setSpacing(4)
-        self.summary = QLabel("")
-        self.summary.setObjectName("statistics-summary")
+        self._values: list[QLabel] = []
         tooltip = (
-            "Selected: the items that are checked in the comparison,\n"
-            "with their total size and the count of each change type. The icons "
-            "below are the same types."
+            "Create — new items: count and total size added on the destination\n"
+            "Update — content-changed items: count and size differential\n"
+            "Metadata only — metadata-only changes: count and total size "
+            "(content unchanged)\n"
+            "Delete — deleted items: count and total size freed on the "
+            "destination\n"
+            "Keep in Destination — kept destination-only items: count and "
+            "their total size"
         )
-        self.summary.setToolTip(tooltip)
         self.setToolTip(tooltip)
-        actions_row.addWidget(self.summary)
-        actions_row.addSpacing(8)
-        for action, key in (
-            (ChangeAction.CREATE, "created"),
-            (ChangeAction.UPDATE_CONTENT, "updated"),
-            (ChangeAction.UPDATE_METADATA, "metadata"),
-            (ChangeAction.DELETE, "deleted"),
-            (ChangeAction.DESTINATION_ONLY, "kept"),
+        for index, action in enumerate(
+            (
+                ChangeAction.CREATE,
+                ChangeAction.UPDATE_CONTENT,
+                ChangeAction.UPDATE_METADATA,
+                ChangeAction.DELETE,
+                ChangeAction.DESTINATION_ONLY,
+            )
         ):
-            label_text = ACTION_LABELS.get(action, action.value)
-            icon = QLabel()
+            if index > 0:
+                separator = QLabel("⁞", self)
+                # Hover must reach the strip itself (which owns the one
+                # tooltip); the display-only labels would otherwise swallow it.
+                separator.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                layout.addWidget(separator)
+            icon = QLabel(self)
             icon.setPixmap(action_icon(action).pixmap(16, 16))
-            icon.setToolTip(label_text)
-            value = QLabel("0")
-            value.setToolTip(label_text)
+            icon.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            value = QLabel("0 0 B", self)
+            value.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             value.setMinimumWidth(26)
-            actions_row.addWidget(icon)
-            actions_row.addWidget(value)
-            self._rows[key] = value
-            if key == "deleted":
-                self.deleted_size_label = QLabel("")
-                self.deleted_size_label.setToolTip("Total size of deleted items")
-                actions_row.addWidget(self.deleted_size_label)
-        actions_row.addStretch(1)
-        layout.addLayout(actions_row)
+            layout.addWidget(icon)
+            layout.addWidget(value)
+            self._values.append(value)
+        layout.addStretch(1)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def set_summary(self, summary: object | None, *, estimate: bool = False) -> None:
         """Show the numbers of the current plan, or clear them."""
         if summary is None:
-            self.summary.setText("")
-            for label in self._rows.values():
-                label.setText("0")
-            self.deleted_size_label.setText("")
-            return
-        marker = " (estimate)" if estimate else ""
-        self.summary.setText(
-            f"{summary.included:,} item(s), {format_size(summary.included_size)}{marker}"
-        )
-        values = {
-            "created": summary.creates,
-            "updated": summary.updates,
-            "metadata": summary.metadata,
-            "deleted": summary.deletions,
-            "kept": summary.retained_destination_only,
-        }
-        for key, value in values.items():
-            self._rows[key].setText(f"{value:,}")
-        size = getattr(summary, "deleted_size", 0)
-        self.deleted_size_label.setText(f"({format_size(size)})")
+            counts = (0, 0, 0, 0, 0)
+            sizes = ("0 B", "0 B", "0 B", "0 B", "0 B")
+        else:
+            counts = (
+                summary.creates,
+                summary.updates,
+                summary.metadata,
+                summary.deletions,
+                summary.retained_destination_only,
+            )
+            sizes = (
+                format_signed_size(int(getattr(summary, "created_size", 0))),
+                format_signed_size(int(getattr(summary, "updated_delta", 0))),
+                format_size(int(getattr(summary, "metadata_size", 0))),
+                format_signed_size(-int(getattr(summary, "deleted_size", 0))),
+                format_size(int(getattr(summary, "kept_size", 0))),
+            )
+        for label, count, size in zip(self._values, counts, sizes):
+            label.setText(f"{count} {size}")
 
 
 class OverviewPane(QWidget):
@@ -804,6 +826,15 @@ class OverviewPane(QWidget):
     def set_statistics(self, summary: object | None, *, estimate: bool = False) -> None:
         """Show the selected amounts below the overview."""
         self.statistics.set_summary(summary, estimate=estimate)
+        if summary is None:
+            self.model.set_change_size(None)
+            return
+        change = (
+            int(getattr(summary, "created_size", 0))
+            - int(getattr(summary, "deleted_size", 0))
+            + int(getattr(summary, "updated_delta", 0))
+        )
+        self.model.set_change_size(change)
 
     def set_changes(self, changes: list[Change], root_name: str = "") -> None:
         header = self.tree.header()

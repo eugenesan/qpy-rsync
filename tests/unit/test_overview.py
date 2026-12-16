@@ -157,6 +157,69 @@ def test_overview_total_tracks_the_changes_it_receives() -> None:
     assert model.data(total.siblingAtColumn(3)) == "100 B"
 
 
+def test_overview_stats_show_sizes_and_change() -> None:
+    from PySide6.QtWidgets import QLabel
+
+    from qpy_rsync.gui.overview import OverviewPane
+
+    application = app()
+    changes = [
+        Change("new1.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=2048),
+        Change("new2.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=1024),
+        Change("upd1.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", size=3000),
+        Change("upd2.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", size=500),
+        Change("del1.txt", ChangeAction.DELETE, ObjectKind.FILE, "*deleting"),
+        Change("meta1.txt", ChangeAction.UPDATE_METADATA, ObjectKind.FILE, ".f", size=100),
+        Change(
+            "keep1.txt",
+            ChangeAction.DESTINATION_ONLY,
+            ObjectKind.FILE,
+            "*deleting",
+        ),
+    ]
+    from qpy_rsync.gui.flat_comparison_view import FlatComparisonView
+
+    view = FlatComparisonView()
+    view.set_changes(changes)
+    view.merge_destination_metadata(
+        {
+            "upd1.txt": (1000, "t"),
+            "upd2.txt": (1500, "t"),
+            "del1.txt": (4096, "t"),
+            "meta1.txt": (100, "t"),
+            "keep1.txt": (700, "t"),
+        }
+    )
+    application.processEvents()
+    summary = view.model.visual_summary()
+    pane = OverviewPane()
+    pane.set_changes(view.model.changes)
+    pane.set_statistics(summary)
+    application.processEvents()
+    texts = [
+        label.text()
+        for label in pane.statistics.findChildren(QLabel)
+        if label.text()
+    ]
+    assert texts == [
+        "2 +3.0 KiB",
+        "⁞",
+        "2 +1000 B",
+        "⁞",
+        "1 100 B",
+        "⁞",
+        "1 -4.0 KiB",
+        "⁞",
+        "1 700 B",
+    ]
+    # Create 3072 - Deleted 4096 + Update differential 1000 = -24.
+    total = pane.model.index(0, 0)
+    assert pane.model.data(total) == "Total - Δ -24 B"
+    view.close()
+    pane.close()
+    application.processEvents()
+
+
 def test_statistics_strip_matches_the_overview_header_height() -> None:
     application = app()
     pane = OverviewPane()

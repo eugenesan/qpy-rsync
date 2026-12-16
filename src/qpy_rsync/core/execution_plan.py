@@ -10,6 +10,7 @@ from qpy_rsync.backend.diagnostics import timed
 from qpy_rsync.backend.destination_sizes import (
     build_destination_size_index,
     deleted_size,
+    destination_size,
 )
 
 from .changes import (
@@ -34,6 +35,8 @@ class PlanItem:
     # A decision-only delete: the item is still present on the source during
     # Compare, so the sync must hide it there with a sender-side rule.
     synthetic_delete: bool = False
+    # The destination size used for the Update differential and Keep total.
+    destination_size: int | None = None
 
     @property
     def identity(self) -> tuple[str, ChangeAction, ObjectKind]:
@@ -57,6 +60,11 @@ class PlanSummary:
     # The size of every included item, whether or not its content is
     # transferred. This is the number the overview shows as "Selected".
     included_size: int = 0
+    # Per-action sizes for the overview statistics strip.
+    created_size: int = 0
+    updated_delta: int = 0
+    metadata_size: int = 0
+    kept_size: int = 0
 
 
 @dataclass(slots=True, frozen=True)
@@ -177,6 +185,7 @@ def build_execution_plan(
     total_size = 0
     included_size = 0
     total_deleted = 0
+    created_size = updated_delta = metadata_size = kept_size = 0
     with timed("plan.destination_index", entries=len(destination_metadata or {})):
         metadata = build_destination_size_index(destination_metadata or {})
     with timed("plan.modified_count", changes=len(changes_list)):
@@ -210,6 +219,12 @@ def build_execution_plan(
                     else action
                 )
             is_destructive = selected and effective_action is ChangeAction.DELETE
+            dest_size: int | None = None
+            if action in (
+                ChangeAction.UPDATE_CONTENT,
+                ChangeAction.DESTINATION_ONLY,
+            ):
+                dest_size = int(destination_size(change, metadata))
             item = PlanItem(
                 path=clean,
                 action=effective_action,
@@ -219,6 +234,7 @@ def build_execution_plan(
                 destructive=is_destructive,
                 size=change.size,
                 synthetic_delete=delete_decision and action is not ChangeAction.DELETE,
+                destination_size=dest_size,
             )
             items.append(item)
             if selected:
@@ -233,10 +249,16 @@ def build_execution_plan(
                     total_size += size
                 if effective_action is ChangeAction.CREATE:
                     creates += 1
+                    if change.kind is not ObjectKind.DIRECTORY:
+                        created_size += size
                 elif effective_action is ChangeAction.UPDATE_CONTENT:
                     updates += 1
+                    if change.kind is not ObjectKind.DIRECTORY:
+                        updated_delta += size - int(dest_size or 0)
                 elif effective_action is ChangeAction.UPDATE_METADATA:
                     metadata_count += 1
+                    if change.kind is not ObjectKind.DIRECTORY:
+                        metadata_size += size
                 elif effective_action is ChangeAction.DELETE:
                     deletions += 1
                     delete_paths.add(clean)
@@ -251,6 +273,8 @@ def build_execution_plan(
                     )
             elif action is ChangeAction.DESTINATION_ONLY:
                 retained_destination_only += 1
+                if change.kind is not ObjectKind.DIRECTORY:
+                    kept_size += int(dest_size or 0)
             else:
                 excluded += 1
 
@@ -288,6 +312,10 @@ def build_execution_plan(
         backup_enabled=profile.backup.enabled,
         total_size=total_size,
         included_size=included_size,
+        created_size=created_size,
+        updated_delta=updated_delta,
+        metadata_size=metadata_size,
+        kept_size=kept_size,
     )
     with timed("plan.digest"):
         signature = decision_signature(decisions)

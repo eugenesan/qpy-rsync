@@ -1566,14 +1566,23 @@ def test_deleted_size_updates_after_metadata_arrives() -> None:
     window._comparison_finished(
         CompareResult(ParseResult([change], []), "", 0)
     )
-    assert window.overview.statistics.deleted_size_label.text() == "(0 B)"
+
+    def delete_value() -> str:
+        labels = [
+            label.text()
+            for label in window.overview.statistics.findChildren(QLabel)
+            if label.text()
+        ]
+        return labels[6]
+
+    assert delete_value() == "1 0 B"
 
     window._metadata_token = 7
     result = InventoryResult(
         [], {"old.txt": (12345, "2026/11/16-10:00:00")}
     )
     window._metadata_finished(7, result)
-    assert window.overview.statistics.deleted_size_label.text() == "(12.1 KiB)"
+    assert delete_value() == "1 -12.1 KiB"
     window.close()
     application.processEvents()
 

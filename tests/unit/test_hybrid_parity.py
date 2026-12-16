@@ -236,7 +236,7 @@ def test_overview_hierarchy_matches(monkeypatch) -> None:
 
         py_outline = outline(python)
         native_outline = outline(native)
-        assert py_outline[0][1] == native_outline[0][1] == "Total"
+        assert py_outline[0][1] == native_outline[0][1] == "Total - Δ +6 B"
         # Folder rows keep expandable children in both views; direct files are
         # presented differently, which is not part of this parity check.
         assert {"a", "b"}.issubset({name for _depth, name, _children in py_outline})
@@ -322,7 +322,9 @@ def test_native_overview_totals_update_immediately_on_exclusions(
                 for row in range(model.rowCount(parent)):
                     index = model.index(row, 0, parent)
                     label = str(model.data(index))
-                    if label == name:
+                    if label == name or (
+                        name == "Total" and label.startswith("Total - Δ ")
+                    ):
                         return model.data(model.index(row, 2, parent))
                     found = walk(index, path + [label])
                     if found is not None:

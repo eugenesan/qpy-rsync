@@ -44,6 +44,12 @@ inline QString qpy_format_size(long long bytes) {
   return {};
 }
 
+inline QString qpy_format_size_signed(long long bytes) {
+  if (bytes > 0) return QStringLiteral("+") + qpy_format_size(bytes);
+  if (bytes < 0) return QStringLiteral("-") + qpy_format_size(-bytes);
+  return qpy_format_size(0);
+}
+
 struct DataStore {
   std::vector<std::string> paths;
   std::vector<int> actions;
@@ -1317,7 +1323,7 @@ class OverviewModel : public QAbstractItemModel {
     structure_changed_ = true;
     root_ = new OverviewNode{"", "", 0, 0, 0, 0, nullptr, {}};
     nodes_.push_back(root_);
-    auto* total = new OverviewNode{"Total", "", 0, 0, 0, 0, root_, {}};
+    auto* total = new OverviewNode{totalName().toStdString(), "", 0, 0, 0, 0, root_, {}};
     root_->children.push_back(total);
     nodes_.push_back(total);
 
@@ -1403,6 +1409,21 @@ class OverviewModel : public QAbstractItemModel {
     mark_empty_nodes();
     refresh_visible_children();
     endResetModel();
+  }
+
+  // Estimated net size change on the destination, shown in the Total
+  // root row's label ("Total - Δ ..."). Set by the stats recount.
+  void setChangeSize(long long bytes) {
+    change_size_ = bytes;
+    change_size_set_ = true;
+    if (root_ == nullptr || root_->children.empty()) return;
+    OverviewNode* total = root_->children[0];
+    total->name = totalName().toStdString();
+    const QModelIndex total_index = index(0, 0);
+    if (total_index.isValid()) {
+      emit dataChanged(total_index, total_index,
+                       {Qt::DisplayRole, Qt::ToolTipRole});
+    }
   }
 
   void sort(int column, Qt::SortOrder order = Qt::AscendingOrder) override {
@@ -1544,6 +1565,12 @@ class OverviewModel : public QAbstractItemModel {
   }
 
  private:
+  QString totalName() const {
+    return change_size_set_
+               ? QStringLiteral("Total - Δ ") + qpy_format_size_signed(change_size_)
+               : QStringLiteral("Total");
+  }
+
   static void compute_totals(OverviewNode* node) {
     for (OverviewNode* child : node->children) compute_totals(child);
     node->total_count = node->count;
@@ -1669,6 +1696,8 @@ class OverviewModel : public QAbstractItemModel {
   std::vector<OverviewNode*> nodes_;
   OverviewNode* root_ = nullptr;
   long long grand_total_ = 1;
+  long long change_size_ = 0;
+  bool change_size_set_ = false;
   std::vector<OverviewNode*> node_by_id_;
   std::unordered_map<OverviewNode*, OverviewNode*> files_nodes_;
   std::unordered_map<std::string, OverviewNode*> nodes_by_path_;

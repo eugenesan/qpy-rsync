@@ -69,6 +69,7 @@ from qpy_rsync.backend.decision_filters import temporary_decision_filter
 from qpy_rsync.backend.destination_sizes import (
     build_destination_size_index,
     deleted_size,
+    destination_size,
 )
 from qpy_rsync.backend.diagnostics import (
     clean_qt_noise,
@@ -104,7 +105,7 @@ from qpy_rsync.backend.rsync_command import (
     set_rsync_program,
 )
 from qpy_rsync.backend.rsync_filters import filter_text_to_rules, shorten_filter_text
-from qpy_rsync.core.changes import ChangeAction, ChangeDecision
+from qpy_rsync.core.changes import ChangeAction, ChangeDecision, ObjectKind
 from qpy_rsync.core.endpoints import parse_endpoint
 from qpy_rsync.storage.profile_store import (
     load_profile,
@@ -3695,6 +3696,18 @@ class MainWindow(QMainWindow):
                 "updates": int(item.action is ChangeAction.UPDATE_CONTENT),
                 "metadata": int(item.action is ChangeAction.UPDATE_METADATA),
                 "deletions": int(item.action is ChangeAction.DELETE),
+                "created_size": size
+                if item.action is ChangeAction.CREATE
+                else 0,
+                "updated_delta": (
+                    size - int(item.destination_size or 0)
+                    if item.action is ChangeAction.UPDATE_CONTENT
+                    else 0
+                ),
+                "metadata_size": size
+                if item.action is ChangeAction.UPDATE_METADATA
+                else 0,
+                "kept_size": 0,
                 "excluded": 0,
                 "retained_destination_only": 0,
             }
@@ -3709,17 +3722,22 @@ class MainWindow(QMainWindow):
                     "updates",
                     "metadata",
                     "deletions",
+                    "created_size",
+                    "updated_delta",
+                    "metadata_size",
+                    "kept_size",
                 ),
                 0,
             )
             if item.comparison_action is ChangeAction.DESTINATION_ONLY:
                 delta["retained_destination_only"] = 1
+                delta["kept_size"] = int(item.destination_size or 0)
             else:
                 delta["excluded"] = 1
         return delta
 
     def _update_plan_deleted_size(self) -> bool:
-        """Refresh only the deleted-size summary after destination metadata."""
+        """Refresh destination-dependent summary sizes after metadata."""
         plan = self._current_plan
         if plan is None or not self._plan_paths:
             return False
@@ -3752,10 +3770,43 @@ class MainWindow(QMainWindow):
             total += deleted_size(
                 path, change.kind, index, own_sizes, delete_paths
             )
-        if total != plan.summary.deleted_size:
+        updated_delta = 0
+        kept_size = 0
+        changed_items = []
+        for position, item in enumerate(plan.items):
+            if item.action is not ChangeAction.UPDATE_CONTENT and (
+                item.comparison_action is not ChangeAction.DESTINATION_ONLY
+            ):
+                continue
+            change = self._plan_changes.get(item.path)
+            if change is None:
+                continue
+            dest = int(destination_size(change, index))
+            if dest != item.destination_size:
+                item = replace(item, destination_size=dest)
+                changed_items.append((position, item))
+            if item.included and item.action is ChangeAction.UPDATE_CONTENT:
+                updated_delta += int(item.size or 0) - dest
+            elif (
+                not item.included
+                and item.comparison_action is ChangeAction.DESTINATION_ONLY
+            ):
+                kept_size += dest
+        summary = replace(
+            plan.summary,
+            deleted_size=total,
+            updated_delta=updated_delta,
+            kept_size=kept_size,
+        )
+        if changed_items:
+            items = list(plan.items)
+            for position, item in changed_items:
+                items[position] = item
             self._current_plan = replace(
-                plan, summary=replace(plan.summary, deleted_size=total)
+                plan, items=tuple(items), summary=summary
             )
+        elif summary != plan.summary:
+            self._current_plan = replace(plan, summary=summary)
         self._show_plan_summary(log=False)
         return True
 
@@ -3991,6 +4042,7 @@ class MainWindow(QMainWindow):
         )
         included = excluded_count = destructive = 0
         total_size = included_size = deleted_size = 0
+        created_size = updated_delta = metadata_size = kept_size = 0
         for change in changes:
             action = change.action
             if action in {ChangeAction.NO_CHANGE, ChangeAction.MESSAGE}:
@@ -4008,6 +4060,10 @@ class MainWindow(QMainWindow):
             if not selected:
                 if action is ChangeAction.DESTINATION_ONLY:
                     counts["kept"] += 1
+                    if change.kind is not ObjectKind.DIRECTORY:
+                        kept_size += int(
+                            self.comparison.model._destination_size(change) or 0
+                        )
                 else:
                     excluded_count += 1
                 continue
@@ -4018,10 +4074,18 @@ class MainWindow(QMainWindow):
                 total_size += size
             if action is ChangeAction.CREATE:
                 counts["creates"] += 1
+                if change.kind is not ObjectKind.DIRECTORY:
+                    created_size += size
             elif action is ChangeAction.UPDATE_CONTENT:
                 counts["updates"] += 1
+                if change.kind is not ObjectKind.DIRECTORY:
+                    updated_delta += size - int(
+                        self.comparison.model._destination_size(change) or 0
+                    )
             elif action is ChangeAction.UPDATE_METADATA:
                 counts["metadata"] += 1
+                if change.kind is not ObjectKind.DIRECTORY:
+                    metadata_size += size
             elif action is ChangeAction.DELETE:
                 counts["deletions"] += 1
                 destructive += 1
@@ -4044,6 +4108,10 @@ class MainWindow(QMainWindow):
             ),
             total_size=total_size,
             included_size=included_size,
+            created_size=created_size,
+            updated_delta=updated_delta,
+            metadata_size=metadata_size,
+            kept_size=kept_size,
         )
 
     def _refresh_verify_button(self) -> None:

@@ -398,7 +398,8 @@ class StatsWidget : public QWidget {
   QSize sizeHint() const override {
     int width = 4;
     for (const auto& entry : entries_) {
-      width += 20 + fontMetrics().horizontalAdvance(entry.second) + 14;
+      if (!entry.first.isNull()) width += 20;
+      width += fontMetrics().horizontalAdvance(entry.second) + 14;
     }
     return QSize(width, qMax(16, fontMetrics().height() + 2));
   }
@@ -411,8 +412,8 @@ class StatsWidget : public QWidget {
     for (const auto& entry : entries_) {
       if (!entry.first.isNull()) {
         entry.first.paint(&painter, QRect(x, y, 16, 16));
+        x += 20;
       }
-      x += 20;
       painter.save();
       painter.setPen(palette().color(QPalette::Text));
       painter.drawText(x, height() / 2 + fontMetrics().ascent() / 2 - 1,
@@ -1316,8 +1317,9 @@ void update_stats(Session& s) {
     if (model != nullptr) model->headerDataChanged(Qt::Horizontal, 4, 4);
   }
   if (s.stats_widget == nullptr) return;
-  long long count = 0, size = 0, creates = 0, updates = 0, metadata = 0,
-            deletes = 0, kept = 0, deleted_size = 0;
+  long long creates = 0, updates = 0, metadata = 0, deletes = 0, kept = 0;
+  long long created_size = 0, updated_delta = 0, metadata_size = 0;
+  long long deleted_size = 0, kept_size = 0;
   const bool sync_mode = s.store.overview_sync_mode;
   for (int id = 0; id < static_cast<int>(s.store.paths.size()); ++id) {
     if (id < 0 || id >= static_cast<int>(s.store.is_dir.size())) continue;
@@ -1333,36 +1335,51 @@ void update_stats(Session& s) {
     }
     int action = id < static_cast<int>(s.store.actions.size())
                      ? s.store.actions[id] : NoChange;
-    ++count;
-    size += s.store.object_size(id);
     if (id < static_cast<int>(s.store.decisions.size()) &&
         s.store.decisions[id] == DeleteRequest) {
       action = Delete;
     }
-    if (action == Create) ++creates;
-    else if (action == Update) ++updates;
-    else if (action == Metadata) ++metadata;
-    else if (action == Delete) {
+    const long long source_size =
+        id < static_cast<int>(s.store.sizes.size())
+            ? qMax(0LL, s.store.sizes[id]) : 0LL;
+    const long long dest_size =
+        id < static_cast<int>(s.store.dest_sizes.size())
+            ? qMax(0LL, s.store.dest_sizes[id]) : 0LL;
+    if (action == Create) {
+      ++creates;
+      created_size += source_size;
+    } else if (action == Update) {
+      ++updates;
+      updated_delta += source_size - dest_size;
+    } else if (action == Metadata) {
+      ++metadata;
+      metadata_size += source_size;
+    } else if (action == Delete) {
       ++deletes;
-      deleted_size += id < static_cast<int>(s.store.dest_sizes.size())
-                          ? s.store.dest_sizes[id] : 0;
-    } else if (action == DestOnly) ++kept;
+      deleted_size += dest_size;
+    } else if (action == DestOnly) {
+      ++kept;
+      kept_size += dest_size;
+    }
   }
   auto icon_for = [&](int action) -> QIcon {
     return action >= 0 && action < static_cast<int>(s.action_icons.size())
                ? s.action_icons[action] : QIcon();
   };
   std::vector<std::pair<QIcon, QString>> entries;
-  entries.emplace_back(QIcon(), QString("%1 item(s), %2")
-                                    .arg(count).arg(qpy_format_size(size)));
-  entries.emplace_back(icon_for(Create), QString::number(creates));
-  entries.emplace_back(icon_for(Update), QString::number(updates));
-  entries.emplace_back(icon_for(Metadata), QString::number(metadata));
-  entries.emplace_back(icon_for(Delete),
-                       QString("%1 (%2)").arg(deletes).arg(
-                           qpy_format_size(deleted_size)));
-  entries.emplace_back(icon_for(DestOnly), QString::number(kept));
+  auto add_entry = [&](const QIcon& icon, long long count, const QString& size) {
+    if (!entries.empty()) entries.emplace_back(QIcon(), QStringLiteral("⁞"));
+    entries.emplace_back(icon, QString("%1 %2").arg(count).arg(size));
+  };
+  add_entry(icon_for(Create), creates, qpy_format_size_signed(created_size));
+  add_entry(icon_for(Update), updates, qpy_format_size_signed(updated_delta));
+  add_entry(icon_for(Metadata), metadata, qpy_format_size(metadata_size));
+  add_entry(icon_for(Delete), deletes, qpy_format_size_signed(-deleted_size));
+  add_entry(icon_for(DestOnly), kept, qpy_format_size(kept_size));
   s.stats_widget->setEntries(entries);
+  if (s.overview != nullptr) {
+    s.overview->setChangeSize(created_size - deleted_size + updated_delta);
+  }
 }
 
 }  // namespace
@@ -1483,6 +1500,7 @@ NB_MODULE(native_hybrid, m) {
           Session& s = session();
           s.store.apply_destination_metadata(metadata, merge);
           refresh_native_models(s);
+          update_stats(s);
         });
 
   m.def("focus_lists", []() {
