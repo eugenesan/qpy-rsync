@@ -120,6 +120,7 @@ def test_backup_options_and_protection_precede_user_filters() -> None:
     expected = [
         "--backup",
         "--backup-dir=/dst/.backup",
+        "--info=backup1",
         "--filter",
         "P /.backup/***",
         "--filter",

@@ -2853,6 +2853,8 @@ def test_backup_and_log_menus_open_the_buttons_own_menu() -> None:
     assert [action.text() for action in window.log_menu.actions()] == [
         "Open journal log",
         "Open rsync log",
+        "View journal log",
+        "View rsync log",
         "",
         "Clear logs...",
         "",

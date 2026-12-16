@@ -27,12 +27,17 @@ class DialogSizeSaver(QObject):
         if event.type() == QEvent.Type.Hide and isinstance(watched, QWidget):
             width, height = watched.width(), watched.height()
             if width > 0 and height > 0:
-                settings = app_settings()
-                settings.setValue(
-                    f"dialogs/{self._name}/size",
-                    ints_to_text((width, height)),
-                )
-                settings.sync()
+                try:
+                    settings = app_settings()
+                    settings.setValue(
+                        f"dialogs/{self._name}/size",
+                        ints_to_text((width, height)),
+                    )
+                    settings.sync()
+                except RuntimeError:
+                    # The Qt application is shutting down and the cached
+                    # QSettings backend is already gone.
+                    pass
         return super().eventFilter(watched, event)
 
 

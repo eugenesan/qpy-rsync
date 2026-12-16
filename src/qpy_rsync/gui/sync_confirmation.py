@@ -287,6 +287,14 @@ class SyncConfirmationDialog(QDialog):
             "to the rsync log. --no-log-file still disables both logs for "
             "the launch."
         )
+        self.live_output_checkbox = QCheckBox(
+            "Show live rsync output", self
+        )
+        self.live_output_checkbox.setObjectName("confirmation-live-output")
+        self.live_output_checkbox.setToolTip(
+            "Open a small window that follows rsync's output while this run "
+            "is in progress. The window stays open after the run finishes."
+        )
         self.compare_after_checkbox = QCheckBox(
             "Compare again after synchronization", self
         )
@@ -301,6 +309,7 @@ class SyncConfirmationDialog(QDialog):
         )
         left_layout.addWidget(self.dry_run_checkbox)
         left_layout.addWidget(self.review_log_checkbox)
+        left_layout.addWidget(self.live_output_checkbox)
         left_layout.addWidget(self.compare_after_checkbox)
         left_layout.addStretch(1)
 
@@ -467,6 +476,9 @@ class SyncConfirmationDialog(QDialog):
 
     def review_log_requested(self) -> bool:
         return self.review_log_checkbox.isChecked()
+
+    def live_output_requested(self) -> bool:
+        return self.live_output_checkbox.isChecked()
 
     def _show_command(self, verify: bool) -> None:
         if verify:

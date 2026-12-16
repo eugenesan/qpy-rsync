@@ -74,6 +74,7 @@ class SyncService:
         self.on_transient: Callable[[str], None] = lambda _text: None
         self.on_tree_basis: Callable[[TreeBasis], None] = lambda _basis: None
         self.on_spec: Callable[[object], None] = lambda _spec: None
+        self.on_live_line: Callable[[str], None] = lambda _line: None
         self._runner.on_started = lambda: self.on_started()
         self._runner.on_stdout = self._handle_stdout
         self._runner.on_stderr = lambda text: self._handle_stderr(text)
@@ -84,12 +85,14 @@ class SyncService:
         for line in re.split(r"[\r\n]", text):
             cleaned = line.strip()
             if cleaned and is_rsync_summary_line(cleaned):
+                self.on_live_line(cleaned)
                 self.on_stderr(cleaned)
 
     def _handle_line(self, line: str) -> None:
         cleaned = line.strip()
         if not cleaned:
             return
+        self.on_live_line(cleaned)
         basis = parse_tree_basis_line(cleaned)
         if basis is not None:
             self.on_tree_basis(basis)

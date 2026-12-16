@@ -444,8 +444,13 @@ class MainWindow(QMainWindow):
         self._sync_service.on_stdout = self._append_rsync_log
         self._sync_service.on_stderr = self._append_rsync_log
         self._sync_service.on_progress = self._sync_progress
-        self._sync_service.on_spec = self._log_spec
+        self._sync_service.on_spec = self._sync_spec
+        self._sync_service.on_live_line = self._append_live_line
         self._sync_service.on_transient = self._append_transient_log
+        self._live_output_requested = False
+        self._live_output_window = None
+        self._viewer_window = None
+        self._sync_dry_run = False
         self._last_plan_summary: str | None = None
         self._verify_state = "idle"
         self._filters: list[FilterRule] = []
@@ -2294,6 +2299,8 @@ class MainWindow(QMainWindow):
         open_action.triggered.connect(first_slot)
         open_rsync_action = None
         clear_action = None
+        view_journal_action = None
+        view_rsync_action = None
         if section == "logging":
             open_rsync_action = menu.addAction("Open rsync log")
             open_rsync_action.setToolTip(
@@ -2305,6 +2312,26 @@ class MainWindow(QMainWindow):
             menu.aboutToShow.connect(
                 lambda _a=open_rsync_action: _a.setEnabled(
                     bool(self._log_file_enabled and self._rsync_output_logging)
+                )
+            )
+            view_journal_action = menu.addAction("View journal log")
+            view_journal_action.setToolTip(
+                "Open the session journal in the built-in log viewer."
+            )
+            view_journal_action.triggered.connect(self._view_journal_log)
+            view_rsync_action = menu.addAction("View rsync log")
+            view_rsync_action.setToolTip(
+                "Open the raw rsync log in the built-in log viewer."
+            )
+            view_rsync_action.triggered.connect(self._view_rsync_log)
+            menu.aboutToShow.connect(
+                lambda _a=view_journal_action: _a.setEnabled(
+                    self._log_file_path.exists()
+                )
+            )
+            menu.aboutToShow.connect(
+                lambda _a=view_rsync_action: _a.setEnabled(
+                    self._rsync_log_path.exists()
                 )
             )
             menu.addSeparator()
@@ -2335,6 +2362,8 @@ class MainWindow(QMainWindow):
             self.log_open_rsync_action = open_rsync_action
             self.log_clear_action = clear_action
             self.log_configure_action = configure_action
+            self.log_view_journal_action = view_journal_action
+            self.log_view_rsync_action = view_rsync_action
         else:
             self.backup_menu = menu
             self.backup_open_action = open_action
@@ -2435,6 +2464,19 @@ class MainWindow(QMainWindow):
         self._set_status(
             f"Cleared: {', '.join(cleared)}." if cleared else "No logs cleared."
         )
+
+    def _view_journal_log(self) -> None:
+        self._show_log_viewer("journal log", self._log_file_path)
+
+    def _view_rsync_log(self) -> None:
+        self._show_log_viewer("rsync log", self._rsync_log_path)
+
+    def _show_log_viewer(self, title: str, path: object) -> None:
+        from .output_window import RsyncOutputWindow
+
+        if self._viewer_window is None:
+            self._viewer_window = RsyncOutputWindow(self)
+        self._viewer_window.show_log_file(title, str(path))
 
     def _open_rsync_log_file(self) -> None:
         if not (self._log_file_enabled and self._rsync_output_logging):
@@ -2646,6 +2688,10 @@ class MainWindow(QMainWindow):
         self.comparison.model.action_colours_changed()
         if self._hybrid_view is not None:
             self._hybrid_view.set_action_colours()
+        if self._live_output_window is not None:
+            self._live_output_window.set_action_colours()
+        if self._viewer_window is not None:
+            self._viewer_window.set_action_colours()
 
     def _add_filter_phrase(self, label: str, path: object) -> None:
         """Add an rsync exclude rule produced by the context menu."""
@@ -4552,10 +4598,15 @@ class MainWindow(QMainWindow):
             self._sync_dialog = None
             self._compare_after_sync = checkbox.isChecked()
             dry_run = bool(getattr(dialog, "dry_run_requested", lambda: False)())
+            self._live_output_requested = bool(
+                getattr(dialog, "live_output_requested", lambda: False)()
+            )
+            self._sync_dry_run = dry_run
             if getattr(dialog, "review_log_requested", lambda: False)():
                 self._restore_raw_logging_after_sync = self._rsync_output_logging
                 self._rsync_output_logging = True
             if not accepted:
+                self._live_output_requested = False
                 self._restore_review_logging()
                 self._execution_gate.confirmation_cancelled()
                 self.synchronize_button.setEnabled(True)
@@ -4738,6 +4789,38 @@ class MainWindow(QMainWindow):
         self._set_status("Synchronization is running. The selected decisions are applied now.", "warning")
         self._append_log("STATE synchronization-started")
 
+    def _sync_spec(self, spec: object) -> None:
+        self._log_spec(spec)
+        if not self._live_output_requested:
+            return
+        from .output_window import RsyncOutputWindow
+
+        if self._live_output_window is None:
+            self._live_output_window = RsyncOutputWindow(self)
+        argv = spec.argv() if hasattr(spec, "argv") else [str(spec)]
+        title = (
+            "synchronization dry run"
+            if getattr(self, "_sync_dry_run", False)
+            else "synchronization"
+        )
+        self._live_output_window.begin_run(
+            title, shlex.join([str(item) for item in argv])
+        )
+
+    def _append_live_line(self, line: str) -> None:
+        if not self._live_output_requested or self._live_output_window is None:
+            return
+        self._live_output_window.append_live_raw(line)
+
+    def _finish_live_output(self, status: str) -> None:
+        if not self._live_output_requested:
+            return
+        self._live_output_requested = False
+        if self._live_output_window is None:
+            return
+        self._live_output_window._flush_live_batch()
+        self._live_output_window.finish_run(status)
+
     def _sync_progress(self, progress: object) -> None:
         if self._closing:
             return
@@ -4753,6 +4836,9 @@ class MainWindow(QMainWindow):
     def _sync_finished(self, result: SyncResult) -> None:
         self._cleanup_dialog_filter()
         self._restore_review_logging()
+        self._finish_live_output(
+            "Complete" if result.exit_code == 0 else "Failed"
+        )
         if self._closing:
             return
         self._log_rsync_elapsed("synchronization")
@@ -4802,6 +4888,7 @@ class MainWindow(QMainWindow):
         self._cancel_requested = False
         if not cancelled and self._retry_without_fuzzy_tree(message):
             return
+        self._finish_live_output("Cancelled" if cancelled else "Failed")
         self._fuzzy_tree_requested = False
         self._sync_retry_filter_path = None
         self._sync_retry_plan = None

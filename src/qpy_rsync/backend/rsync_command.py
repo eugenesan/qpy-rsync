@@ -128,7 +128,11 @@ def _common_arguments(
         args.append("--ignore-existing")
 
     if profile.backup.enabled:
-        args.extend(("--backup", f"--backup-dir={destination_backup_directory(profile)}"))
+        args.extend((
+            "--backup",
+            f"--backup-dir={destination_backup_directory(profile)}",
+            "--info=backup1",
+        ))
 
     args.extend(backup_protection_arguments(profile))
     if filter_file is not None:
