@@ -30,6 +30,7 @@ from qpy_rsync.gui.icons import ACTION_LABELS
 from qpy_rsync.services.external_tools import ExternalTool
 
 from .action_colours import DEFAULT_COLOURS
+from .window_hints import apply_close_only_hints
 
 from .tools_panel import ToolsPanel
 
@@ -74,6 +75,7 @@ class SettingsDialog(QDialog):
         rsync_program: str = "rsync",
     ) -> None:
         super().__init__(parent)
+        apply_close_only_hints(self)
         self.setWindowTitle("Settings")
         self.resize(720, 600)
         self._holder = holder

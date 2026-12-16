@@ -35,6 +35,8 @@ from qpy_rsync.core.units import format_size
 from qpy_rsync.core.execution_plan import ExecutionPlan
 from qpy_rsync.core.models import SyncProfile
 
+from .window_hints import apply_close_only_hints
+
 
 @dataclass(slots=True, frozen=True)
 class ConfirmationSummary:
@@ -137,6 +139,7 @@ class SyncConfirmationDialog(QDialog):
         verify_command: str = "",
     ) -> None:
         super().__init__(parent)
+        apply_close_only_hints(self)
         self.setWindowTitle("Review synchronization")
         self.resize(1180, 600)
         if parent is not None:

@@ -3,7 +3,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, Qt
+from PySide6.QtCore import QCoreApplication, QObject, Qt
 from PySide6.QtWidgets import QApplication, QLabel
 
 from qpy_rsync.gui.controls import CONTROL_SIZE
@@ -1861,17 +1861,26 @@ def test_mismatch_dialog_keeps_a_scrollable_detail_and_visible_buttons(monkeypat
 
     captured: dict[str, object] = {}
 
-    class FakeBox:
+    class FakeBox(QObject):
         Icon = SimpleNamespace(Critical=1, Warning=2)
         StandardButton = SimpleNamespace(Ok=2)
 
         def __init__(self, parent=None) -> None:
-            pass
+            super().__init__()
 
         def setIcon(self, value) -> None:
             pass
 
         def setWindowTitle(self, value) -> None:
+            pass
+
+        def windowFlags(self):
+            return Qt.WindowType.Dialog
+
+        def setWindowFlags(self, flags) -> None:
+            pass
+
+        def installEventFilter(self, object) -> None:
             pass
 
         def setText(self, value) -> None:

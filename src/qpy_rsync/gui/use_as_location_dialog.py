@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .window_hints import apply_close_only_hints
+
 
 class UseAsLocationDialog(QDialog):
     """Offer to use a comparison folder as both Source and Destination."""
@@ -29,6 +31,7 @@ class UseAsLocationDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
+        apply_close_only_hints(self)
         self.setWindowTitle("Use folder as Source or Destination")
         self.resize(560, 260)
 

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from qpy_rsync.gui.flat_change_model import STALE_HELP_TEXT
+from qpy_rsync.gui.window_hints import apply_close_only_hints
 
 HOW_TO_TEXT = """\
 qpy-rsync compares two locations and only writes after you reviewed the
@@ -140,6 +141,7 @@ class HowToDialog(QDialog):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        apply_close_only_hints(self)
         self.setWindowTitle("How-To")
         self.resize(720, 620)
         layout = QVBoxLayout(self)

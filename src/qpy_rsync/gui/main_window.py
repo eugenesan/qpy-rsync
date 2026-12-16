@@ -308,6 +308,7 @@ from .icons import (
 )
 from .overview import OverviewPane
 from .filter_editor import FilterEditorDialog
+from .window_hints import apply_close_only_hints
 from .backup_settings import decode_backup, encode_backup
 from .sync_confirmation import SyncConfirmationDialog
 
@@ -2341,6 +2342,7 @@ class MainWindow(QMainWindow):
                 return 0
 
         dialog = QDialog(self)
+        apply_close_only_hints(dialog)
         dialog.setWindowTitle("Clear Logs")
         dialog.setObjectName("clear-logs-dialog")
         layout = QVBoxLayout(dialog)
@@ -2888,6 +2890,7 @@ class MainWindow(QMainWindow):
         class LockedProfileDialog(QDialog):
             def __init__(self) -> None:
                 super().__init__(outer)
+                apply_close_only_hints(self)
                 self.setWindowTitle("Profile already open")
                 labels = (
                     "Use temporary profile",
@@ -3192,6 +3195,7 @@ class MainWindow(QMainWindow):
             return True
         name = self._profile_path.name if self._profile_path else "(no profile file)"
         box = QMessageBox(self)
+        apply_close_only_hints(box)
         box.setWindowTitle("Save profile")
         box.setText(
             f"Profile: {name}\n\nThis profile has unsaved changes. "
@@ -3260,6 +3264,7 @@ class MainWindow(QMainWindow):
             return
         state = "Changed" if self._profile_is_modified() else "Unchanged"
         box = QMessageBox(self)
+        apply_close_only_hints(box)
         box.setWindowTitle("Save profile")
         box.setText(
             f"Profile: {self._profile_path.name}\nState: {state}\n\n"
@@ -4263,6 +4268,7 @@ class MainWindow(QMainWindow):
         # A live tree can produce thousands of mismatches. Keep the dialog
         # bounded: the detail area scrolls and the buttons stay reachable.
         box = QMessageBox(self)
+        apply_close_only_hints(box)
         box.setIcon(QMessageBox.Icon.Warning)
         box.setWindowTitle("Verification mismatch")
         box.setText(
@@ -7286,6 +7292,7 @@ class MainWindow(QMainWindow):
                         "them under a new name, or leave them unsaved?"
                     )
                 box = QMessageBox(self)
+                apply_close_only_hints(box)
                 box.setWindowTitle("Save profile")
                 box.setText(question)
                 save = box.addButton("Save", QMessageBox.ButtonRole.AcceptRole)

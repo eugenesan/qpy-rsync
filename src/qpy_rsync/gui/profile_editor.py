@@ -27,6 +27,7 @@ from qpy_rsync.core.models import FilterRule, PreservationOptions, SyncProfile, 
 
 from .filter_editor import FilterEditorWidget
 from .icons import folder_open_icon, open_icon
+from .window_hints import apply_close_only_hints
 
 SECTIONS = ("options", "preservation", "backup", "filters")
 
@@ -50,6 +51,7 @@ class ProfileEditorDialog(QDialog):
 
     def __init__(self, profile: SyncProfile, parent=None, section: str = "transfer") -> None:
         super().__init__(parent)
+        apply_close_only_hints(self)
         self.setWindowTitle("Edit profile")
         self.resize(640, 560)
         self._profile = deepcopy(profile)

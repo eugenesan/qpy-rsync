@@ -31,6 +31,8 @@ from qpy_rsync.services.external_tools import (
     unknown_placeholders,
 )
 
+from .window_hints import apply_close_only_hints
+
 COLUMNS = ("Name", "Command", "Options", "Enabled", "Journal", "Terminal", "Dirs")
 
 
@@ -43,6 +45,7 @@ class ExternalToolDialog(QDialog):
         tool: ExternalTool | None = None,
     ) -> None:
         super().__init__(parent)
+        apply_close_only_hints(self)
         self.setWindowTitle("External tool")
         self.resize(560, 460)
 

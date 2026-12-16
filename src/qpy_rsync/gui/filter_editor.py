@@ -35,6 +35,8 @@ from qpy_rsync.backend.rsync_filters import (
 from qpy_rsync.core.enums import FilterRuleType
 from qpy_rsync.core.models import FilterRule
 
+from .window_hints import apply_close_only_hints
+
 _RSFILTER_HELP = '''rsync filter rules
 
 Each non-empty, non-comment line is one rule, applied in order; rsync
@@ -370,6 +372,7 @@ class FilterEditorWidget(QWidget):
         from PySide6.QtWidgets import QPlainTextEdit as _QPlainTextEdit
 
         dialog = QDialog(self)
+        apply_close_only_hints(dialog)
         dialog.setWindowTitle("Rsync filters")
         dialog.resize(640, 520)
         layout = QVBoxLayout(dialog)
@@ -403,6 +406,7 @@ class FilterEditorWidget(QWidget):
 class FilterEditorDialog(QDialog):
     def __init__(self, rules=None, parent=None) -> None:
         super().__init__(parent)
+        apply_close_only_hints(self)
         self.setWindowTitle("Rsync include/exclude filters")
         self.resize(760, 520)
         self.widget = FilterEditorWidget(rules, self)
