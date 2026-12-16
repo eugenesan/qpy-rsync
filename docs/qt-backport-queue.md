@@ -422,6 +422,180 @@ qpy already has the search shortcuts and native focus preservation; verify
 whether Tab cycling and the Esc origin restore are missing before adding
 code. Add one offscreen test if ported.
 
+### C31 — Live rsync output window and log viewer overhaul (Medium)
+
+Qt (`88bfc9d`, `0d9cf4d`, `3f34012`, `acce727`, `fa5e573`): the review
+dialog gained **Show live rsync output** — a modeless tail window for
+both dry runs and real syncs, showing readable itemized lines
+(`<code> <path>`) with progress updates collapsed onto one line and
+operation colors (create/update/metadata/delete decision colors,
+commands yellow, backups pink, tree-basis matches blue; `--info=backup1`
+when backups are enabled). The Log menu's **View journal/rsync log**
+reuses the same window in viewer mode: journal timestamps dropped,
+itemized records formatted readably, entry navigation (beginning,
+previous/next entry, end), Reload, Follow tail, polling for appended
+lines with truncation reload, and at most the last 8,000 lines. Two
+freeze fixes matter for big runs: lines are batched per spool tick
+(painting off during insert, one coalesced follow-scroll, no wrap
+layout, cheapest field-split formatting, oversized bursts keep the
+newest 2,000 lines with a skipped marker), and viewer loads/polls are
+capped and bulk-trimmed instead of feeding a 16 MB tail into the
+block-capped document line by line. Tests:
+`syncLiveOutputWindowTailsRuns`, `syncLiveOutputHandlesManyLines`,
+`logViewerShowsJournalAndRsyncLogs`, `logViewerHandlesLargeLog`.
+
+qpy: no live-output tail window (verify against the current sync
+dialog); the journal shows summaries only. Scope: a modeless
+`QPlainTextEdit` tail fed from the rsync process's stdout in batches
+with the same caps, a "Show live output" review checkbox, `--info=backup1`
+when backups are on, and a viewer mode over the two log files with
+polling/navigation. Sizeable; port only if the live tail is wanted.
+
+### C32 — Dependent close-only dialog windows (Low-Med)
+
+Qt (`88f7b4f`, `66eba99`): every dialog (log viewer, live output, sync
+review, settings, editors, prompts) is a dependent transient window
+with close-only decoration — minimize/maximize hints are stripped and
+any maximize/minimize state change is instantly reverted by an event
+filter, because KWin draws those buttons regardless of hints and WM
+shortcuts bypass them; a maximized transient dialog overrode the main
+window's controls and restored at invented geometries. The reused
+viewer window also clears stale maximized/minimized flags on reopen
+without showing (the `showNormal()`-on-hidden-widget trap). Tests:
+`dialogsOfferCloseButtonOnly`, `logViewerReopenAfterMaximizeKeepsGeometry`.
+
+qpy: same Qt window behaviour applies to PySide dialogs. Scope: strip
+`WindowMinMaxButtonsHint` in dialog constructors plus a small
+state-change filter; the viewer reopen guard if qpy reuses a viewer
+window. Small.
+
+### C33 — Overview stats sizes and net Δ (Low-Med)
+
+Qt (`177c885`, `a072bf0`, `5e8ecf2`): the stats strip shows a size for
+every action — Create total size, Update signed differential
+(new − old), Delete total, Metadata total, Keep total — formatted
+`62 +698.5 KiB` style with `⁞` separators, and the estimated net
+destination size change Δ = new − deleted + Σ(new − old) moved into
+the overview tree's Total root row (`Total - Δ ...`). Counts follow the
+existing Visual/Sync row selection. Test
+`overviewStatsShowSizesAndChange`.
+
+qpy: verify the current strip (delete size only, per the queue's
+earlier notes). Scope: accumulate the five sums in the stats recount
+and render them, plus the Δ label in the Total row; reuse the existing
+size formatter. Independent of C34.
+
+### C34 — Size-format settings and app-wide tooltip rule (Medium)
+
+Qt (`a072bf0`, `5e8ecf2`, `1e33e42`, `393d253`, `2f4dd68`): Settings →
+General → Size format: binary (KiB, 1024) vs decimal (KB, 1000) units,
+decimal places (default 2, range 0–3), a number-length limit (default
+4, counting the decimal point) that *cuts decimals first* and promotes
+to the next unit only when the whole part alone is too long
+(145.4 KB at length 3 stays `145 KB`), an optional space between number
+and unit, and italic units (drawn italic in panes/tree/strip). Defaults
+changed to decimal/2 places/length 4. The unit base applies everywhere
+including journal/log text, which otherwise keeps the historical
+one-decimal format; the other options are UI-only, so there are two
+formatters (UI and journal). Separately, every plain-text tooltip now
+follows one rule via a global event filter: at most 40% of the app
+window width, per paragraph at most two lines, then elided (rich-text
+tooltips are pre-wrapped the same way). Tests: `sizeFormatSettingsApply`,
+`toolTipsFollowAppWidthRule`.
+
+qpy: one size formatter, no settings. Scope: settings group, the two
+formatters, italic-unit rich variants for labels plus split-draw
+delegates for size columns, and the tooltip filter in the app entry
+point. Medium because the formatter is touched everywhere sizes print.
+
+### C35 — Search patterns, optional regex, log-viewer search (Medium)
+
+Qt (`b1d0147`, `ab3918d`, `6a25aba`, `f9c75ff`): the log viewer/live
+window gained a search field mirroring the main window's (prev/next
+buttons, `k/N` status, 250 ms debounce, highlighting, Enter/Shift+Enter,
+Ctrl+F/G/Shift+G, matches refreshed as lines are appended). Both
+searches understand shell globs with substring semantics (`*` also
+matches spaces and slashes; `basis:*conf` ends at the first "conf" —
+glob `*` is non-greedy — and jumping puts the caret at the match
+start). The main window's whole-name anchored Qt wildcard conversion
+was replaced by the same unanchored converter. Settings → General
+gained opt-in **Use regular expressions in search** (default off; regex
+can be slow on big trees/logs, invalid expressions match nothing);
+regex matches against name vs path follows the existing slash rule.
+Tests: `logViewerSearchFindsMatches`, `searchPatternsAndRegex`,
+`logViewerGlobMatchIsShortest`.
+
+qpy: main-window search exists (see C30) but verify glob anchoring and
+viewer search absence. Scope: shared glob→regex converter (non-greedy
+`*`), regex mode flag read at search time, viewer search row with the
+same debounce/status/shortcut behaviour.
+
+### C36 — Size persistence: splitters, columns, dialogs (Medium/Low)
+
+Qt (`61828ab`, `8b46e2b`, `4342ae9`, `5433a40`, `eabc398`, `7a02377`):
+the overview pane width now persists at any chosen size (the restore
+path no longer caps the saved split at 480px on every startup — that
+cap was meant as a one-time shrink); quitting in the wide/focus layout
+no longer overwrites the journal/overview split with a one-element
+list (it is only saved/restored in the normal layout, and the
+remembered overview width seeds every layout). Overview-tree and
+comparison-pane column widths persist as plain INI int lists (name
+columns still refit to the pane). Name columns are also clamped to the
+*viewport* width on resize/first layout and refit deferred after
+restores, so a too-wide restored column can't leave a permanent
+horizontal scrollbar (the destination pane's own vertical scrollbar
+narrows its viewport). Dialog sizes persist on hide and restore on
+open (positions stay centered), with a **Reset window and dialog
+sizes** button in Settings → General clearing all saved geometry.
+Tests: `overviewWidthPersistsAcrossRuns`,
+`overviewWidthSurvivesWideLayoutRestart`, `columnWidthsPersistAcrossRuns`,
+`dialogSizesPersistAndReset`, `destinationColumnsRefitOnShrink`.
+
+qpy: verify what already persists (window geometry reportedly does).
+Scope: remove any restore-time caps, gate the log-splitter save on the
+normal layout, persist header section sizes and dialog sizes with the
+same save-on-hide helper, add the reset button. All plain INI int
+lists, no binary state.
+
+### C37 — Decisions header marker and painting (Low)
+
+Qt (`0ddc1a5`, `c3d664f`, `06330f5`, `330530a`, `eabc398`, `d2134c1`,
+`83ed4c0`, `19a91e3`): the Decisions column header is a centered `=>`
+marker in a fixed 58px pane, tinted bold orange while decisions are
+modified; the word and a brief explanation live in its tooltip, which
+now also states changed/unchanged and how many decisions differ from
+the default (the header shows no count — the excluded toggle and the
+overview already show it). Because Breeze paints no background or side
+separators for this lone section (and stylesheet variants each broke
+something else — dark bottom edge, protruding box, invisible borders),
+the section is painted directly: background pixels copied from the
+neighboring Size header section (identical on any theme), the missing
+right separator drawn on the viewport, and the marker centered with
+the model's bold/orange roles. Tests:
+`decisionsHeaderFollowsEachDecision`, `decisionsTooltipIsInformative`,
+`startupControlsAndDialogDefaults`.
+
+qpy: verify current header text/styling. Scope: header text/tooltip/
+roles are trivial; the custom painting is only needed if qpy's header
+shows the same lone-section artifacts — check before porting that part.
+
+### C38 — Undo selection, pane pointer focus, Ctrl+9 (Low, bug fixes)
+
+Qt (`c3d664f`): undo/redo/reset keep the selection on the affected
+item instead of dropping to an invalid index — they now route through
+the same affected-paths focus restore as `applyDecision` (diff the
+explicit-decision hashes for undo/redo; the reset path/subtree/all keys
+for resets). Clicking the Decisions pane focuses it and selects the
+clicked row: the delegate consumes the press for its checkbox handling,
+which previously prevented both. Ctrl+9 inverts only the directories
+filter toggle (it was excluded from the generic inversion group, so it
+never flipped and instead inverted everything else). Tests:
+`undoRestoresSelectionAndFocus`, `decisionsPaneFocusesWithPointer`,
+`ctrl9InvertsDirectoriesFilterOnly`.
+
+qpy: verify each against the current hybrid/legacy views; these are
+small, independent fixes.
+
 ## Re-verification notes
 
 C1 (`total size is ` prefix), C2 (`FileLock.__del__`), C3
@@ -477,5 +651,7 @@ names the commit that closed it. C14 was an outdated claim, corrected above.
 The full suite passes in both view modes: 616 tests with native-hybrid views
 and 616 with the legacy Python views.
 
-Remaining work is only the intentional divergences C12/C13, which are not
-planned for porting.
+Entries C31–C38 were added on 2026-12-16, queueing the qt-rsync 0.4.3
+changes since 0.4.2 (commits `88bfc9d`..`83ed4c0` in qt-rsync); they are
+not yet backported. Beyond those, remaining work is only the intentional
+divergences C12/C13, which are not planned for porting.
