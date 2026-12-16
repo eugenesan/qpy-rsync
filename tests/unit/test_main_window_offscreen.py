@@ -1582,7 +1582,7 @@ def test_deleted_size_updates_after_metadata_arrives() -> None:
         [], {"old.txt": (12345, "2026/11/16-10:00:00")}
     )
     window._metadata_finished(7, result)
-    assert delete_value() == "1 -12.1 KiB"
+    assert delete_value() == "1 -12.3 KB"
     window.close()
     application.processEvents()
 

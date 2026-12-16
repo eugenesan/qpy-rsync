@@ -34,6 +34,7 @@ CONFIG_PREFIXES = (
     "logging/",
     "sound/",
     "search/",
+    "sizes/",
     "verification/",
     "decisions/",
     "advanced/",

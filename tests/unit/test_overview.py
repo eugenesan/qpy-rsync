@@ -160,9 +160,23 @@ def test_overview_total_tracks_the_changes_it_receives() -> None:
 def test_overview_stats_show_sizes_and_change() -> None:
     from PySide6.QtWidgets import QLabel
 
+    from qpy_rsync.core.units import size_format_settings
     from qpy_rsync.gui.overview import OverviewPane
 
     application = app()
+    format_settings = size_format_settings()
+    saved = (
+        format_settings.binary,
+        format_settings.decimals,
+        format_settings.max_length,
+        format_settings.space,
+        format_settings.italic_units,
+    )
+    format_settings.binary = True
+    format_settings.decimals = 1
+    format_settings.max_length = 5
+    format_settings.space = True
+    format_settings.italic_units = False
     changes = [
         Change("new1.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=2048),
         Change("new2.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=1024),
@@ -217,6 +231,13 @@ def test_overview_stats_show_sizes_and_change() -> None:
     assert pane.model.data(total) == "Total - Δ -24 B"
     view.close()
     pane.close()
+    (
+        format_settings.binary,
+        format_settings.decimals,
+        format_settings.max_length,
+        format_settings.space,
+        format_settings.italic_units,
+    ) = saved
     application.processEvents()
 
 

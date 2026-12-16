@@ -232,7 +232,11 @@ from qpy_rsync.core.enums import (
 from qpy_rsync.core.backup_paths import resolve_backup
 from qpy_rsync.core.execution_gate import ExecutionGate, ExecutionGateState
 from qpy_rsync.core.temp_paths import acquire_temp_root, release_temp_root
-from qpy_rsync.core.units import format_size
+from qpy_rsync.core.units import (
+    apply_size_format_settings,
+    format_size,
+    format_size_journal,
+)
 from qpy_rsync.core.execution_plan import (
     ExecutionPlan,
     PlanItem,
@@ -327,6 +331,7 @@ if TYPE_CHECKING:
 class MainWindow(QMainWindow):
     def __init__(self, startup_options: "StartupOptions | None" = None) -> None:
         super().__init__()
+        apply_size_format_settings()
         # Command-line locations get a private profile based on defaults; the
         # restored recent profile is neither locked nor modified (Qt C19).
         self._cli_temp_profile = bool(
@@ -1721,7 +1726,7 @@ class MainWindow(QMainWindow):
         self._log_size_warned = True
         self._append_log(
             f"The logs reached {self._log_size_warning_mb} MB in total "
-            f"(journal {format_size(journal)}, rsync log {format_size(rsync)}). "
+            f"(journal {format_size_journal(journal)}, rsync log {format_size_journal(rsync)}). "
             "Old entries can be removed with the Log button's context menu "
             "entry \"Clear Log\".",
             severity="logsize",
@@ -2533,6 +2538,13 @@ class MainWindow(QMainWindow):
             settings.setValue("logging/timing", self._timing_logging)
             self._log_size_warning_mb = dialog.size_warning_mb()
             settings.setValue("logging/size_warning_mb", self._log_size_warning_mb)
+            settings.setValue("sizes/binary", dialog.size_binary())
+            settings.setValue("sizes/decimals", dialog.size_decimals())
+            settings.setValue("sizes/max_length", dialog.size_max_length())
+            settings.setValue("sizes/space", dialog.size_space())
+            settings.setValue("sizes/italic_units", dialog.size_italic_units())
+            apply_size_format_settings(settings)
+            self._apply_size_format_to_views()
             try:
                 set_rsync_program(dialog.rsync_program())
                 self._fuzzy_tree_unavailable = False
@@ -2609,6 +2621,21 @@ class MainWindow(QMainWindow):
             self._apply_action_colours(dialog.action_colours())
         # The panels return to their holder in any case.
         self._update_external_open_states()
+
+    def _apply_size_format_to_views(self) -> None:
+        """Repaint every displayed size after the size settings changed."""
+        model = getattr(self.comparison, "model", None)
+        if model is not None and hasattr(model, "action_colours_changed"):
+            model.action_colours_changed()
+        if self._hybrid_view is not None:
+            self._hybrid_view.set_size_format_settings()
+            self._hybrid_view.refresh()
+        if hasattr(self.overview, "model"):
+            self.overview.model.layoutChanged.emit()
+        if self._overview_sync_enabled() and self._current_plan is not None:
+            self._apply_overview_statistics(self._current_plan.summary)
+        elif model is not None and hasattr(model, "visual_summary"):
+            self._apply_overview_statistics(model.visual_summary())
 
     def _apply_action_colours(self, colours: dict[object, str | None]) -> None:
         """Use the colours of the actions and repaint the list."""
@@ -4201,7 +4228,7 @@ class MainWindow(QMainWindow):
         noun = "item" if summary.included == 1 else "items"
         text = (
             f"Selected: {summary.included} {noun}, "
-            f"{format_size(summary.total_size)}; "
+            f"{format_size_journal(summary.total_size)}; "
             f"new {summary.creates}, updated {summary.updates}, "
             f"metadata {summary.metadata}, "
             f"deleted {summary.deletions}; "
@@ -4307,7 +4334,7 @@ class MainWindow(QMainWindow):
                     f"new {summary.creates}, updated {summary.updates}, "
                     f"metadata {summary.metadata}, "
                     f"deleted {summary.deletions}; "
-                    f"{summary.included} {noun}, {format_size(summary.total_size)}"
+                    f"{summary.included} {noun}, {format_size_journal(summary.total_size)}"
                 )
             self.progress_bar.setValue(100)
             self.progress_bar.setVisible(False)
@@ -5948,6 +5975,7 @@ class MainWindow(QMainWindow):
             self.action_filters.directory_filter_box.isChecked()
         )
         view.set_overview_sync_mode(self.action_filters.overview_sync())
+        view.set_size_format_settings()
         self._route_controls_to_native(view)
         view.restore_view_state()
         self._update_view_indicator()

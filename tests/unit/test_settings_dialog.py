@@ -58,6 +58,35 @@ def test_the_search_regex_setting_is_read_back() -> None:
     assert dialog.search_regex() is False
 
 
+def test_the_size_format_settings_are_read_back() -> None:
+    from qpy_rsync.storage.settings import app_settings
+
+    settings = app_settings()
+    settings.clear()
+    settings.setValue("sizes/binary", True)
+    settings.setValue("sizes/decimals", 1)
+    settings.setValue("sizes/max_length", 6)
+    settings.setValue("sizes/space", False)
+    settings.setValue("sizes/italic_units", True)
+    dialog, _holder, _log, _backup = _dialog()
+    assert dialog.size_binary() is True
+    assert dialog.size_decimals() == 1
+    assert dialog.size_max_length() == 6
+    assert dialog.size_space() is False
+    assert dialog.size_italic_units() is True
+    dialog.size_base_combo.setCurrentIndex(1)
+    dialog.size_decimals_spin.setValue(3)
+    dialog.size_max_length_spin.setValue(4)
+    dialog.size_space_checkbox.setChecked(True)
+    dialog.size_italic_checkbox.setChecked(False)
+    assert dialog.size_binary() is False
+    assert dialog.size_decimals() == 3
+    assert dialog.size_max_length() == 4
+    assert dialog.size_space() is True
+    assert dialog.size_italic_units() is False
+    settings.clear()
+
+
 def test_closing_the_dialog_keeps_the_panels_alive() -> None:
     dialog, holder, log_panel, backup_panel = _dialog()
     dialog.done(0)

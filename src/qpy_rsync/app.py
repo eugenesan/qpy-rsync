@@ -146,6 +146,7 @@ def prepare_qt_environment() -> None:
 
 
 _TOOLTIP_STYLE_CLASS = None
+_TOOLTIP_FILTER = None
 
 
 def install_tooltip_style(qt_app: object) -> None:
@@ -179,6 +180,12 @@ def install_tooltip_style(qt_app: object) -> None:
 
         _TOOLTIP_STYLE_CLASS = TooltipStyle
     TooltipStyle = _TOOLTIP_STYLE_CLASS
+    global _TOOLTIP_FILTER
+    from qpy_rsync.gui.tooltips import ToolTipWrapFilter
+
+    if _TOOLTIP_FILTER is None:
+        _TOOLTIP_FILTER = ToolTipWrapFilter(qt_app)
+        qt_app.installEventFilter(_TOOLTIP_FILTER)
     # Installing twice must not stack proxy styles on top of each other.
     if isinstance(qt_app.style(), TooltipStyle):  # type: ignore[attr-defined]
         return

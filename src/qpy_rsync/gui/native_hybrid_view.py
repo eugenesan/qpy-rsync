@@ -306,6 +306,18 @@ class NativeHybridView:
             ],
         )
 
+    def set_size_format_settings(self) -> None:
+        from qpy_rsync.core.units import size_format_settings
+
+        settings = size_format_settings()
+        self._native.set_size_format_settings(
+            settings.binary,
+            settings.decimals,
+            settings.max_length,
+            settings.space,
+            settings.italic_units,
+        )
+
     def set_action_colours(self) -> None:
         from qpy_rsync.core.changes import ChangeAction
         from qpy_rsync.gui.action_colours import current_colours

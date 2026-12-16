@@ -417,8 +417,20 @@ class StatsWidget : public QWidget {
       }
       painter.save();
       painter.setPen(palette().color(QPalette::Text));
-      painter.drawText(x, height() / 2 + fontMetrics().ascent() / 2 - 1,
-                       entry.second);
+      const int baseline = height() / 2 + fontMetrics().ascent() / 2 - 1;
+      QString numberPart;
+      QString unitPart;
+      if (sizeFormatSettings().italicUnits &&
+          qpy_split_size_unit(entry.second, &numberPart, &unitPart)) {
+        painter.drawText(x, baseline, numberPart);
+        QFont italic = painter.font();
+        italic.setItalic(true);
+        painter.setFont(italic);
+        const int numberWidth = fontMetrics().horizontalAdvance(numberPart);
+        painter.drawText(x + numberWidth, baseline, unitPart);
+      } else {
+        painter.drawText(x, baseline, entry.second);
+      }
       x += fontMetrics().horizontalAdvance(entry.second) + 14;
       painter.restore();
     }
@@ -436,6 +448,44 @@ class OverviewDelegate : public QStyledItemDelegate {
   void paint(QPainter* painter, const QStyleOptionViewItem& option,
              const QModelIndex& index) const override {
     if (index.column() != 1) {
+      const QString size_text = index.data(Qt::DisplayRole).toString();
+      QString number_part;
+      QString unit_part;
+      const bool total_label =
+          index.column() == 0 &&
+          size_text.startsWith(QStringLiteral("Total - Δ "));
+      if (sizeFormatSettings().italicUnits &&
+          (index.column() == 3 || total_label) &&
+          qpy_split_size_unit(size_text, &number_part, &unit_part)) {
+        QStyleOptionViewItem opt(option);
+        initStyleOption(&opt, index);
+        opt.text.clear();
+        opt.icon = QIcon();
+        const QWidget* widget = opt.widget;
+        QStyle* style =
+            widget != nullptr ? widget->style() : QApplication::style();
+        style->drawPrimitive(QStyle::PE_PanelItemViewItem, &opt, painter,
+                             widget);
+        painter->save();
+        painter->setPen(
+            (opt.state & QStyle::State_Selected)
+                ? opt.palette.color(QPalette::HighlightedText)
+                : opt.palette.color(QPalette::Text));
+        const QRect area = option.rect.adjusted(4, 0, -4, 0);
+        painter->setFont(opt.font);
+        painter->drawText(area, Qt::AlignLeft | Qt::AlignVCenter, number_part);
+        QFont italic = opt.font;
+        italic.setItalic(true);
+        painter->setFont(italic);
+        QRect unit_rect = area;
+        unit_rect.setLeft(
+            area.left() +
+            QFontMetrics(opt.font).horizontalAdvance(number_part));
+        painter->drawText(unit_rect, Qt::AlignLeft | Qt::AlignVCenter,
+                          unit_part);
+        painter->restore();
+        return;
+      }
       QStyledItemDelegate::paint(painter, option, index);
       return;
     }
@@ -762,8 +812,24 @@ class HybridDelegate : public QStyledItemDelegate {
       const int alignment = Qt::AlignLeft | Qt::AlignVCenter;
       painter->save();
       painter->setPen(color);
-      painter->drawText(opt.rect.adjusted(2, 0, -4, 0), alignment,
-                        index.data(Qt::DisplayRole).toString());
+      const QString text = index.data(Qt::DisplayRole).toString();
+      const bool size_column = col == 2 || col == 7 || col == 10;
+      QString number_part;
+      QString unit_part;
+      if (size_column && sizeFormatSettings().italicUnits &&
+          qpy_split_size_unit(text, &number_part, &unit_part)) {
+        const QRect area = opt.rect.adjusted(2, 0, -4, 0);
+        painter->drawText(area, alignment, number_part);
+        QFont italic = opt.font;
+        italic.setItalic(true);
+        painter->setFont(italic);
+        QRect unit_rect = area;
+        unit_rect.setLeft(area.left() +
+                          opt.fontMetrics.horizontalAdvance(number_part));
+        painter->drawText(unit_rect, alignment, unit_part);
+      } else {
+        painter->drawText(opt.rect.adjusted(2, 0, -4, 0), alignment, text);
+      }
       painter->restore();
       return;
     }
@@ -1373,11 +1439,11 @@ void update_stats(Session& s) {
     if (!entries.empty()) entries.emplace_back(QIcon(), QStringLiteral("⁞"));
     entries.emplace_back(icon, QString("%1 %2").arg(count).arg(size));
   };
-  add_entry(icon_for(Create), creates, qpy_format_size_signed(created_size));
-  add_entry(icon_for(Update), updates, qpy_format_size_signed(updated_delta));
-  add_entry(icon_for(Metadata), metadata, qpy_format_size(metadata_size));
-  add_entry(icon_for(Delete), deletes, qpy_format_size_signed(-deleted_size));
-  add_entry(icon_for(DestOnly), kept, qpy_format_size(kept_size));
+  add_entry(icon_for(Create), creates, qpy_format_size_signed_ui(created_size));
+  add_entry(icon_for(Update), updates, qpy_format_size_signed_ui(updated_delta));
+  add_entry(icon_for(Metadata), metadata, qpy_format_size_ui(metadata_size));
+  add_entry(icon_for(Delete), deletes, qpy_format_size_signed_ui(-deleted_size));
+  add_entry(icon_for(DestOnly), kept, qpy_format_size_ui(kept_size));
   s.stats_widget->setEntries(entries);
   if (s.overview != nullptr) {
     s.overview->setChangeSize(created_size - deleted_size + updated_delta);
@@ -1749,6 +1815,23 @@ NB_MODULE(native_hybrid, m) {
     }
     s.store.action_colours = s.action_colours;
     for (TableModel* model : s.models) model->layout_refresh();
+  });
+
+  m.def("set_size_format_settings", [](bool binary, int decimals,
+                                       int max_length, bool space,
+                                       bool italic_units) {
+    SizeFormatSettings& format = sizeFormatSettings();
+    format.binary = binary;
+    format.decimals = qBound(0, decimals, 3);
+    format.maxLength = qBound(3, max_length, 8);
+    format.space = space;
+    format.italicUnits = italic_units;
+    Session& s = session();
+    for (TableModel* model : s.models) {
+      if (model != nullptr) model->layout_refresh();
+    }
+    if (s.overview != nullptr) s.overview->layout_refresh();
+    update_stats(s);
   });
 
   m.def("set_profiling_enabled", [](bool value) { g_profiling_enabled = value; });

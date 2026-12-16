@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cmath>
 #include <fstream>
 #include <numeric>
 #include <string>
@@ -32,23 +33,149 @@ inline DecisionHook g_decision_hook = nullptr;
 enum Action { Create = 0, Update = 1, Metadata = 2, Delete = 3, DestOnly = 4, NoChange = 5 };
 enum Decision { Inherit = 0, Include = 1, Exclude = 2, DeleteRequest = 3 };
 
+struct SizeFormatSettings {
+  bool binary = false;
+  int decimals = 2;
+  int maxLength = 4;
+  bool space = true;
+  bool italicUnits = false;
+};
+
+inline SizeFormatSettings& sizeFormatSettings() {
+  static SizeFormatSettings settings;
+  return settings;
+}
+
+namespace size_format_detail {
+inline const char* const* units(bool binary) {
+  static const char* const binaryUnits[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+  static const char* const decimalUnits[] = {"B", "KB", "MB", "GB", "TB"};
+  return binary ? binaryUnits : decimalUnits;
+}
+
+struct FormattedSize {
+  QString number;
+  QString unit;
+};
+
+inline FormattedSize formatParts(long long bytes, bool binary, int decimals,
+                                 int maxLength) {
+  const char* const* unitNames = units(binary);
+  const double base = binary ? 1024.0 : 1000.0;
+  double value = static_cast<double>(qMax(0LL, bytes));
+  int unit = 0;
+  int places = decimals;
+  while (unit < 4 && value >= base) {
+    value /= base;
+    ++unit;
+  }
+  for (;;) {
+    if (unit == 0) {
+      const QString text = QString::number(static_cast<long long>(value));
+      if (text.size() <= maxLength || unit == 4) {
+        return {text, QString::fromLatin1(unitNames[unit])};
+      }
+      value /= base;
+      ++unit;
+      places = decimals;
+      continue;
+    }
+    const double scale = std::pow(10.0, places);
+    const double rounded = std::round(value * scale) / scale;
+    if (rounded >= base && unit < 4) {
+      value /= base;
+      ++unit;
+      places = decimals;
+      continue;
+    }
+    const QString text = QString::number(rounded, 'f', places);
+    if (text.size() <= maxLength || unit == 4) {
+      return {text, QString::fromLatin1(unitNames[unit])};
+    }
+    if (places > 0) {
+      --places;
+      continue;
+    }
+    value /= base;
+    ++unit;
+    places = decimals;
+  }
+}
+
+inline QString format(long long bytes, bool binary, int decimals,
+                      int maxLength, bool space) {
+  const FormattedSize parts = formatParts(bytes, binary, decimals, maxLength);
+  return parts.number + (space ? QStringLiteral(" ") : QString()) +
+         parts.unit;
+}
+}  // namespace size_format_detail
+
+inline bool qpy_split_size_unit(const QString& text, QString* numberPart,
+                                QString* unitPart) {
+  int start = text.size();
+  while (start > 0 && text.at(start - 1).isLetter()) --start;
+  if (start == text.size()) return false;
+  bool hasDigit = false;
+  for (int i = 0; i < start; ++i) {
+    if (text.at(i).isDigit()) hasDigit = true;
+  }
+  if (!hasDigit) return false;
+  *numberPart = text.left(start);
+  *unitPart = text.mid(start);
+  return true;
+}
+
 inline QString qpy_format_size(long long bytes) {
-  static const char* units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+  const bool binary = sizeFormatSettings().binary;
+  const double base = binary ? 1024.0 : 1000.0;
+  const char* const* unitNames = size_format_detail::units(binary);
   double value = static_cast<double>(bytes);
   for (int i = 0; i < 5; ++i) {
-    if (value < 1024.0 || i == 4) {
-      if (i == 0) return QString::number(static_cast<long long>(value)) + " B";
-      return QString::number(value, 'f', 1) + " " + QString(units[i]);
+    if (value < base || i == 4) {
+      if (i == 0) {
+        return QString::number(static_cast<long long>(value)) +
+               QStringLiteral(" ") + unitNames[i];
+      }
+      return QString::number(value, 'f', 1) + QStringLiteral(" ") +
+             unitNames[i];
     }
-    value /= 1024.0;
+    value /= base;
   }
   return {};
 }
 
+inline QString qpy_format_size_ui(long long bytes) {
+  const SizeFormatSettings& settings = sizeFormatSettings();
+  return size_format_detail::format(bytes, settings.binary, settings.decimals,
+                                    settings.maxLength, settings.space);
+}
+
+inline QString qpy_format_size_signed_ui(long long bytes) {
+  if (bytes > 0) return QStringLiteral("+") + qpy_format_size_ui(bytes);
+  if (bytes < 0) return QStringLiteral("-") + qpy_format_size_ui(-bytes);
+  return qpy_format_size_ui(0);
+}
+
+inline QString qpy_format_size_ui_rich(long long bytes) {
+  const SizeFormatSettings& settings = sizeFormatSettings();
+  const size_format_detail::FormattedSize parts =
+      size_format_detail::formatParts(bytes, settings.binary,
+                                      settings.decimals, settings.maxLength);
+  QString text = parts.number +
+                 (settings.space ? QStringLiteral(" ") : QString());
+  return settings.italicUnits
+             ? text + QLatin1String("<i>") + parts.unit + QLatin1String("</i>")
+             : text + parts.unit;
+}
+
+inline QString qpy_format_size_signed_ui_rich(long long bytes) {
+  if (bytes > 0) return QStringLiteral("+") + qpy_format_size_ui_rich(bytes);
+  if (bytes < 0) return QStringLiteral("-") + qpy_format_size_ui_rich(-bytes);
+  return qpy_format_size_ui_rich(0);
+}
+
 inline QString qpy_format_size_signed(long long bytes) {
-  if (bytes > 0) return QStringLiteral("+") + qpy_format_size(bytes);
-  if (bytes < 0) return QStringLiteral("-") + qpy_format_size(-bytes);
-  return qpy_format_size(0);
+  return qpy_format_size_signed_ui(bytes);
 }
 
 // Shell-pattern to regex body (unanchored: patterns match anywhere in the
@@ -1185,13 +1312,14 @@ class TableModel : public QAbstractTableModel {
                            ? store_->dir_size[id]
                            : (id < static_cast<int>(store_->sizes.size())
                                   ? store_->sizes[id] : 0);
-      return qpy_format_size(size);
+      return qpy_format_size_ui(size);
     }
     if (column == 7 || column == 10) {
       long long size = id < static_cast<int>(store_->dest_sizes.size())
                            ? store_->dest_sizes[id] : 0;
       if (size == 0 && !is_dir) return QString();
-      return qpy_format_size(size);
+      if (column == 10) return QVariant(static_cast<qlonglong>(size));
+      return qpy_format_size_ui(size);
     }
     if (column == 3) return QString::fromStdString(time);
     if (column == 8) {
@@ -1503,6 +1631,8 @@ class OverviewModel : public QAbstractItemModel {
     }
   }
 
+  void layout_refresh() { emit layoutChanged(); }
+
   void sort(int column, Qt::SortOrder order = Qt::AscendingOrder) override {
     const bool descending = order == Qt::DescendingOrder;
     if (root_ == nullptr || root_->children.empty()) return;
@@ -1636,7 +1766,7 @@ class OverviewModel : public QAbstractItemModel {
         return QString::number(static_cast<int>(share * 100.0 + 0.5)) + "%";
       }
       case 2: return QVariant(static_cast<qlonglong>(item->total_count));
-      case 3: return qpy_format_size(item->total_size);
+      case 3: return qpy_format_size_ui(item->total_size);
     }
     return {};
   }
@@ -1644,7 +1774,7 @@ class OverviewModel : public QAbstractItemModel {
  private:
   QString totalName() const {
     return change_size_set_
-               ? QStringLiteral("Total - Δ ") + qpy_format_size_signed(change_size_)
+               ? QStringLiteral("Total - Δ ") + qpy_format_size_signed_ui(change_size_)
                : QStringLiteral("Total");
   }
 

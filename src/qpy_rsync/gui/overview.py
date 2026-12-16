@@ -20,7 +20,14 @@ from PySide6.QtWidgets import (
 )
 
 from qpy_rsync.core.changes import Change, ChangeAction, ObjectKind
-from qpy_rsync.core.units import format_signed_size, format_size
+from qpy_rsync.core.units import (
+    format_signed_size,
+    format_size,
+    format_size_signed_ui_rich,
+    format_size_ui_rich,
+    size_format_settings,
+    split_size_unit,
+)
 
 from .flat_comparison_view import _StretchableHeader
 from .icons import ACCENT, action_icon
@@ -611,6 +618,63 @@ class OverviewBarDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+class OverviewSizeDelegate(QStyledItemDelegate):
+    """Draw a size's unit in italic when the italic-units setting is on."""
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex,
+    ) -> None:
+        text = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+        parts = split_size_unit(text)
+        if not size_format_settings().italic_units or parts is None:
+            super().paint(painter, option, index)
+            return
+        number_part, unit_part = parts
+        styled = QStyleOptionViewItem(option)
+        self.initStyleOption(styled, index)
+        styled.text = ""
+        widget = styled.widget
+        style = widget.style() if widget is not None else QApplication.style()
+        style.drawPrimitive(
+            QStyle.PrimitiveElement.PE_PanelItemViewItem,
+            styled,
+            painter,
+            widget,
+        )
+        painter.save()
+        painter.setPen(
+            styled.palette.color(
+                styled.palette.ColorRole.HighlightedText
+                if bool(styled.state & QStyle.StateFlag.State_Selected)
+                else styled.palette.ColorRole.Text
+            )
+        )
+        area = option.rect.adjusted(4, 0, -4, 0)
+        painter.setFont(styled.font)
+        painter.drawText(
+            area,
+            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+            number_part,
+        )
+        italic = QFont(styled.font)
+        italic.setItalic(True)
+        painter.setFont(italic)
+        unit_rect = QRect(area)
+        unit_rect.setLeft(
+            area.left()
+            + option.fontMetrics.horizontalAdvance(number_part)
+        )
+        painter.drawText(
+            unit_rect,
+            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+            unit_part,
+        )
+        painter.restore()
+
+
 def _header_height(widget: QWidget) -> int:
     """A header as short as its text allows, with room for the indicator."""
     metrics = widget.fontMetrics()
@@ -681,7 +745,13 @@ class StatisticsBar(QWidget):
         """Show the numbers of the current plan, or clear them."""
         if summary is None:
             counts = (0, 0, 0, 0, 0)
-            sizes = ("0 B", "0 B", "0 B", "0 B", "0 B")
+            sizes = (
+                format_size_ui_rich(0),
+                format_size_ui_rich(0),
+                format_size_ui_rich(0),
+                format_size_ui_rich(0),
+                format_size_ui_rich(0),
+            )
         else:
             counts = (
                 summary.creates,
@@ -691,14 +761,26 @@ class StatisticsBar(QWidget):
                 summary.retained_destination_only,
             )
             sizes = (
-                format_signed_size(int(getattr(summary, "created_size", 0))),
-                format_signed_size(int(getattr(summary, "updated_delta", 0))),
-                format_size(int(getattr(summary, "metadata_size", 0))),
-                format_signed_size(-int(getattr(summary, "deleted_size", 0))),
-                format_size(int(getattr(summary, "kept_size", 0))),
+                format_size_signed_ui_rich(
+                    int(getattr(summary, "created_size", 0))
+                ),
+                format_size_signed_ui_rich(
+                    int(getattr(summary, "updated_delta", 0))
+                ),
+                format_size_ui_rich(int(getattr(summary, "metadata_size", 0))),
+                format_size_signed_ui_rich(
+                    -int(getattr(summary, "deleted_size", 0))
+                ),
+                format_size_ui_rich(int(getattr(summary, "kept_size", 0))),
             )
         for label, count, size in zip(self._values, counts, sizes):
-            label.setText(f"{count} {size}")
+            text = f"{count} {size}"
+            label.setTextFormat(
+                Qt.TextFormat.RichText
+                if "<" in text
+                else Qt.TextFormat.PlainText
+            )
+            label.setText(text)
 
 
 class OverviewPane(QWidget):
@@ -734,6 +816,12 @@ class OverviewPane(QWidget):
         self.tree.setIndentation(20)
         self.tree.setItemDelegateForColumn(
             OverviewModel.SHARE, OverviewBarDelegate(self.tree)
+        )
+        self.tree.setItemDelegateForColumn(
+            OverviewModel.SIZE, OverviewSizeDelegate(self.tree)
+        )
+        self.tree.setItemDelegateForColumn(
+            OverviewModel.FOLDER, OverviewSizeDelegate(self.tree)
         )
         self.tree.header().setSortIndicatorShown(True)
         self.tree.header().setSectionsClickable(True)

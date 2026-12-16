@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QColorDialog,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import (
 from qpy_rsync.core.changes import ChangeAction
 from qpy_rsync.gui.icons import ACTION_LABELS
 from qpy_rsync.services.external_tools import ExternalTool
+from qpy_rsync.storage.settings import app_settings
 
 from .action_colours import DEFAULT_COLOURS
 from .dialog_state import apply_saved_dialog_size, reset_window_and_dialog_sizes
@@ -118,6 +120,74 @@ class SettingsDialog(QDialog):
         )
         hint.setWordWrap(True)
         general_layout.addWidget(hint)
+
+        stored = app_settings()
+        sizes_box = QGroupBox("Size format", general)
+        sizes_layout = QFormLayout(sizes_box)
+        self.size_base_combo = QComboBox(sizes_box)
+        self.size_base_combo.addItems(
+            ["Binary (KiB, 1024-based)", "Decimal (KB, 1000-based)"]
+        )
+        self.size_base_combo.setCurrentIndex(
+            0 if bool(stored.value("sizes/binary", False, type=bool)) else 1
+        )
+        self.size_base_combo.setToolTip(
+            "Binary units divide by 1024 (KiB, MiB); decimal by 1000 (KB, "
+            "MB). This choice also applies to sizes written in the journal "
+            "and logs; the other size options below apply to displayed "
+            "sizes only."
+        )
+        sizes_layout.addRow("Units", self.size_base_combo)
+        self.size_decimals_spin = QSpinBox(sizes_box)
+        self.size_decimals_spin.setRange(0, 3)
+        try:
+            decimals = int(stored.value("sizes/decimals", 2))
+        except (TypeError, ValueError):
+            decimals = 2
+        self.size_decimals_spin.setValue(max(0, min(3, decimals)))
+        self.size_decimals_spin.setToolTip(
+            "Decimal places shown for sizes (0 shows whole units)."
+        )
+        sizes_layout.addRow("Decimal places", self.size_decimals_spin)
+        self.size_max_length_spin = QSpinBox(sizes_box)
+        self.size_max_length_spin.setRange(3, 8)
+        if stored.contains("sizes/max_length"):
+            try:
+                length = int(stored.value("sizes/max_length", 4))
+            except (TypeError, ValueError):
+                length = 4
+        elif stored.contains("sizes/max_digits"):
+            try:
+                length = int(stored.value("sizes/max_digits", 4)) + 1
+            except (TypeError, ValueError):
+                length = 4
+        else:
+            length = 4
+        self.size_max_length_spin.setValue(max(3, min(8, length)))
+        self.size_max_length_spin.setToolTip(
+            "Maximum length of the number itself, counting the decimal "
+            "point. Longer numbers first lose decimal places instead of "
+            "jumping to the next unit (with 3: 145.4 KB shows as 145 KB); "
+            "the unit promotes only when the whole part alone is too long."
+        )
+        sizes_layout.addRow("Number length", self.size_max_length_spin)
+        self.size_space_checkbox = QCheckBox(
+            "Space between number and unit", sizes_box
+        )
+        self.size_space_checkbox.setChecked(
+            bool(stored.value("sizes/space", True, type=bool))
+        )
+        sizes_layout.addRow("", self.size_space_checkbox)
+        self.size_italic_checkbox = QCheckBox("Italic units", sizes_box)
+        self.size_italic_checkbox.setChecked(
+            bool(stored.value("sizes/italic_units", False, type=bool))
+        )
+        self.size_italic_checkbox.setToolTip(
+            "Show size units (KB, KiB, MB, ...) in italic in displayed sizes."
+        )
+        sizes_layout.addRow("", self.size_italic_checkbox)
+        general_layout.addWidget(sizes_box)
+
         self.reset_sizes_button = QPushButton(
             "Reset window and dialog sizes", general
         )
@@ -482,6 +552,21 @@ class SettingsDialog(QDialog):
 
     def search_regex(self) -> bool:
         return self.search_regex_checkbox.isChecked()
+
+    def size_binary(self) -> bool:
+        return self.size_base_combo.currentIndex() == 0
+
+    def size_decimals(self) -> int:
+        return self.size_decimals_spin.value()
+
+    def size_max_length(self) -> int:
+        return self.size_max_length_spin.value()
+
+    def size_space(self) -> bool:
+        return self.size_space_checkbox.isChecked()
+
+    def size_italic_units(self) -> bool:
+        return self.size_italic_checkbox.isChecked()
 
     def metadata_two_pass(self) -> bool:
         return self.metadata_two_pass_checkbox.isChecked()

@@ -25,7 +25,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
 
 from qpy_rsync.backend.rsync_patterns import delete_phrases_for, phrases_for
 from qpy_rsync.core.changes import ChangeAction, ChangeDecision
+from qpy_rsync.core.units import size_format_settings, split_size_unit
 from qpy_rsync.backend.diagnostics import timed
 from qpy_rsync.services.external_tools import ExternalTool
 
@@ -265,6 +266,75 @@ class FlatPathDelegate(UniformRowDelegate):
             super().paint(painter, option, index)
             return
         column = index.column()
+        if column in (model.SOURCE_SIZE, model.DESTINATION_SIZE) and (
+            size_format_settings().italic_units
+        ):
+            text = str(model.data(index, Qt.ItemDataRole.DisplayRole) or "")
+            parts = split_size_unit(text)
+            if parts is not None:
+                number_part, unit_part = parts
+                styled = QStyleOptionViewItem(option)
+                selected = bool(
+                    styled.state & QStyle.StateFlag.State_Selected
+                )
+                if index.data(STRIPE_ROLE) and not selected:
+                    painter.fillRect(styled.rect, STRIPE_COLOR)
+                if index.data(CONFLICT_ROLE) and not selected:
+                    painter.fillRect(styled.rect, CONFLICT_COLOR)
+                blank = QStyleOptionViewItem(styled)
+                blank.text = ""
+                blank.icon = QIcon()
+                blank.state &= ~(
+                    QStyle.StateFlag.State_HasFocus
+                    | QStyle.StateFlag.State_MouseOver
+                )
+                widget = blank.widget
+                style = (
+                    widget.style() if widget is not None else QApplication.style()
+                )
+                style.drawPrimitive(
+                    QStyle.PrimitiveElement.PE_PanelItemViewItem,
+                    blank,
+                    painter,
+                    widget,
+                )
+                painter.save()
+                if selected:
+                    color = styled.palette.color(
+                        styled.palette.ColorRole.HighlightedText
+                    )
+                else:
+                    color = styled.palette.color(
+                        styled.palette.ColorRole.Text
+                    )
+                    foreground = index.data(Qt.ItemDataRole.ForegroundRole)
+                    if isinstance(foreground, QBrush):
+                        color = foreground.color()
+                    elif isinstance(foreground, QColor):
+                        color = foreground
+                painter.setPen(color)
+                area = option.rect.adjusted(6, 0, -4, 0)
+                painter.setFont(option.font)
+                painter.drawText(
+                    area,
+                    int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                    number_part,
+                )
+                italic = QFont(option.font)
+                italic.setItalic(True)
+                painter.setFont(italic)
+                unit_rect = QRect(area)
+                unit_rect.setLeft(
+                    area.left()
+                    + option.fontMetrics.horizontalAdvance(number_part)
+                )
+                painter.drawText(
+                    unit_rect,
+                    int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                    unit_part,
+                )
+                painter.restore()
+                return
         if column not in (model.SOURCE_NAME, model.DESTINATION_NAME):
             super().paint(painter, option, index)
             return
