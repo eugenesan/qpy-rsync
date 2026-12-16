@@ -4,7 +4,10 @@
 
 #include <QAbstractItemModel>
 #include <QAbstractTableModel>
+#include <QApplication>
+#include <QColor>
 #include <QElapsedTimer>
+#include <QFont>
 #include <QVariant>
 #include <QAbstractItemModel>
 
@@ -1127,21 +1130,62 @@ class TableModel : public QAbstractTableModel {
     return {};
   }
 
+  int modifiedDecisionCount() const {
+    if (store_ == nullptr) return 0;
+    int modified = 0;
+    for (std::size_t i = 0;
+         i < store_->decisions.size() && i < store_->paths.size(); ++i) {
+      if (i < store_->synthetic.size() && store_->synthetic[i]) continue;
+      if (store_->paths[i] == DataStore::root_path()) continue;
+      if (store_->decisions[i] != Inherit) ++modified;
+    }
+    return modified;
+  }
+
   QVariant headerData(int section, Qt::Orientation, int role) const override {
-    if (role == Qt::ToolTipRole) {
-      // Match the Python Decisions header, including the live count of
-      // decisions that differ from the comparison defaults.
-      if (section != 4 || store_ == nullptr) return {};
-      int modified = 0;
-      for (std::size_t i = 0;
-           i < store_->decisions.size() && i < store_->paths.size(); ++i) {
-        if (i < store_->synthetic.size() && store_->synthetic[i]) continue;
-        if (store_->paths[i] == DataStore::root_path()) continue;
-        if (store_->decisions[i] != Inherit) ++modified;
+    if (section == 4) {
+      // The header text is a compact heavy-arrow marker (the word and
+      // what the column does live in the tooltip); modified decisions
+      // tint the marker bold orange. Match the Python view exactly.
+      const int modified = modifiedDecisionCount();
+      if (role == Qt::DisplayRole) {
+        return QString::fromUtf8("\xF0\x9F\xA0\xB2");  // U+1F832
       }
-      return modified > 0
-                 ? QString("Decisions* (%1 modified)").arg(modified)
-                 : QString("Decisions");
+      if (role == Qt::FontRole) {
+        if (modified <= 0) return {};
+        QFont font = QApplication::font();
+        font.setBold(true);
+        // The arrow glyph lives in symbol fonts such as Noto Sans
+        // Symbols 2; list one as fallback so the bold marker does not
+        // degrade to a placeholder box.
+        QStringList families = font.families();
+        if (!families.contains(QStringLiteral("Noto Sans Symbols2"))) {
+          families.append(QStringLiteral("Noto Sans Symbols2"));
+        }
+        font.setFamilies(families);
+        return font;
+      }
+      if (role == Qt::ForegroundRole) {
+        return modified > 0 ? QVariant(QColor(QStringLiteral("#EA580C")))
+                            : QVariant();
+      }
+      if (role == Qt::ToolTipRole) {
+        QString tip = QStringLiteral(
+            "Decisions — tick an item to exclude it from synchronization, "
+            "untick to include it again.");
+        tip += modified > 0
+                   ? QStringLiteral(
+                         "\n\nState: changed — %1 decision(s) differ from "
+                         "the default (the rsync proposal). Right-click "
+                         "an item to reset its decision.")
+                         .arg(modified)
+                   : QStringLiteral(
+                         "\n\nState: unchanged — no decisions differ from "
+                         "the default (the rsync proposal). Right-click "
+                         "an item to reset its decision.");
+        return tip;
+      }
+      return {};
     }
     if (role != Qt::DisplayRole) return {};
     static const char* headers[11] = {

@@ -31,7 +31,12 @@ def test_decisions_tooltip_matches_python_view() -> None:
     application.processEvents()
     model = sorted(view.widget.findChildren(QTableView), key=lambda t: t.x())[1].model()
     header_role = Qt.ItemDataRole.ToolTipRole
-    assert model.headerData(4, Qt.Orientation.Horizontal, header_role) == "Decisions"
+    assert model.headerData(
+        4, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole
+    ) == "\U0001F832"
+    unchanged_tip = model.headerData(4, Qt.Orientation.Horizontal, header_role)
+    assert unchanged_tip.startswith("Decisions — tick an item")
+    assert "State: unchanged" in unchanged_tip
     row = next(
         index for index in range(view.row_count())
         if view.path_of_row(index) == "a/file.txt"
@@ -43,13 +48,21 @@ def test_decisions_tooltip_matches_python_view() -> None:
     assert ">f..t......: size differs" in tip
     assert "source 2026/11/26-10:00:00" in tip
     assert "destination 2026/11/26-10:01:00" in tip
-    # The header count follows decisions, just like the Python view's
-    # "Decisions* (N modified)" tooltip.
+    # Modified decisions tint the marker bold orange and switch the
+    # tooltip to the changed state, like the Python view.
     view.set_decision_by_path("a/file.txt", 2)
     application.processEvents()
-    assert model.headerData(4, Qt.Orientation.Horizontal, header_role) == (
-        "Decisions* (1 modified)"
+    changed_tip = model.headerData(4, Qt.Orientation.Horizontal, header_role)
+    assert "State: changed — 1 decision(s) differ" in changed_tip
+    color = model.headerData(
+        4, Qt.Orientation.Horizontal, Qt.ItemDataRole.ForegroundRole
     )
+    assert color.name().upper() == "#EA580C"
+    modified_font = model.headerData(
+        4, Qt.Orientation.Horizontal, Qt.ItemDataRole.FontRole
+    )
+    assert modified_font.bold() is True
+    assert "Noto Sans Symbols2" in modified_font.families()
     view.shutdown()
 
 

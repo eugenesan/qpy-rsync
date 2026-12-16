@@ -25,6 +25,7 @@ from typing import Any, Iterator
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import QApplication
 
 from qpy_rsync.backend.diagnostics import debug_timing, timed
 from qpy_rsync.backend.destination_sizes import (
@@ -107,7 +108,13 @@ from .icons import (
     unchanged_faded_icon,
 )
 
-ACTION_HEADER_ACCENT = "#0891B2"
+ACTION_HEADER_ACCENT = "#EA580C"
+ACTION_HEADER_MARKER = "\U0001F832"
+ACTION_HEADER_FONT_FALLBACK = "Noto Sans Symbols2"
+ACTION_HEADER_BASE_TOOLTIP = (
+    "Decisions — tick an item to exclude it from synchronization, "
+    "untick to include it again."
+)
 
 # Role that carries the comparison path of a row. A directory row has no
 # change of its own, so the path cannot be taken from the change.
@@ -247,8 +254,8 @@ class FlatChangeModel(QAbstractTableModel):
         self.discarded_decisions = 0
         self.decisions_enabled = True
         self.stale = False
-        self._action_header = "Decisions"
-        self._action_header_tooltip = "Decisions"
+        self._action_header = ACTION_HEADER_MARKER
+        self._action_header_tooltip = ACTION_HEADER_BASE_TOOLTIP
         self._modified_count = 0
         self._destination_metadata: dict[str, tuple[int | None, str | None]] = {}
         self._destination_index = build_destination_size_index({})
@@ -1964,8 +1971,20 @@ class FlatChangeModel(QAbstractTableModel):
                     return self._action_header
                 if role == Qt.ItemDataRole.ToolTipRole:
                     return self._action_header_tooltip
-                if role == Qt.ItemDataRole.ForegroundRole and self._modified_count:
-                    return QColor(ACTION_HEADER_ACCENT)
+                if role == Qt.ItemDataRole.ForegroundRole:
+                    return (
+                        QColor(ACTION_HEADER_ACCENT)
+                        if self._modified_count
+                        else None
+                    )
+                if role == Qt.ItemDataRole.FontRole and self._modified_count:
+                    font = QFont(QApplication.font())
+                    font.setBold(True)
+                    families = font.families()
+                    if ACTION_HEADER_FONT_FALLBACK not in families:
+                        families.append(ACTION_HEADER_FONT_FALLBACK)
+                    font.setFamilies(families)
+                    return font
                 return None
             if role == Qt.ItemDataRole.DisplayRole:
                 return self.HEADERS[section]
@@ -2678,10 +2697,23 @@ class FlatChangeModel(QAbstractTableModel):
     def _refresh_action_header(self) -> None:
         modified = len(self._override_paths)
         self._modified_count = modified
-        self._action_header = "Decisions*" if modified else "Decisions"
-        self._action_header_tooltip = (
-            f"Decisions* ({modified} modified)" if modified else "Decisions"
-        )
+        # The header text is a compact heavy-arrow marker; the word and
+        # what the column does live in the tooltip. Modified decisions
+        # tint the marker bold orange.
+        self._action_header = ACTION_HEADER_MARKER
+        if modified:
+            state = (
+                f"State: changed — {modified} decision(s) differ from the "
+                "default (the rsync proposal). Right-click an item to reset "
+                "its decision."
+            )
+        else:
+            state = (
+                "State: unchanged — no decisions differ from the default "
+                "(the rsync proposal). Right-click an item to reset its "
+                "decision."
+            )
+        self._action_header_tooltip = f"{ACTION_HEADER_BASE_TOOLTIP}\n\n{state}"
         self.headerDataChanged.emit(
             Qt.Orientation.Horizontal, self.ACTION, self.ACTION
         )

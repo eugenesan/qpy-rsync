@@ -157,6 +157,18 @@ def test_overview_total_tracks_the_changes_it_receives() -> None:
     assert model.data(total.siblingAtColumn(3)) == "100 B"
 
 
+def test_statistics_strip_matches_the_overview_header_height() -> None:
+    application = app()
+    pane = OverviewPane()
+    pane.show()
+    application.processEvents()
+    header_height = pane.tree.header().height()
+    assert header_height == max(16, pane.tree.fontMetrics().height() + 2)
+    assert pane.statistics.height() == header_height
+    pane.close()
+    application.processEvents()
+
+
 def test_overview_headers_are_resizable_and_separate_the_share() -> None:
     application = app()
     pane = OverviewPane()

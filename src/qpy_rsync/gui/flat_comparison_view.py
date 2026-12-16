@@ -826,11 +826,27 @@ class FlatComparisonView(QWidget):
             tree.horizontalHeader().setFixedHeight(
                 max(16, tree.fontMetrics().height() + 2)
             )
-        # The Decisions pane has a single wide column; draw its section border
-        # so it still reads as a header, like the comparable Qt pane.
-        self.action.horizontalHeader().setStyleSheet(
-            "QHeaderView::section { border: 1px solid palette(mid); }"
+        # The Decisions pane has a single header cell with the compact
+        # arrow marker. It deliberately gets no outline of its own: the
+        # splitter handles on both sides delimit the pane, and extra side
+        # lines around the lone section read as out of place next to them.
+        action_header = self.action.horizontalHeader()
+        action_header.setDefaultAlignment(
+            Qt.AlignmentFlag.AlignCenter
         )
+        # Without a minimum section size below the 58px pane width, the
+        # default minimum (60) would push the section's right edge outside
+        # the pane.
+        action_header.setMinimumSectionSize(36)
+        action_header.setSortIndicatorShown(True)
+        # The arrow glyph (U+1F832) is not in typical text fonts; list a
+        # symbol font as fallback for the header text.
+        header_font = action_header.font()
+        families = header_font.families()
+        if "Noto Sans Symbols2" not in families:
+            families.append("Noto Sans Symbols2")
+        header_font.setFamilies(families)
+        action_header.setFont(header_font)
         # The item column is grown by the stretchable header, so it stays
         # resizable. The resizeSection calls below would otherwise look like a
         # manual resize, so they are made while the header is auto-resizing.

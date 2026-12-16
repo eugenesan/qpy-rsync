@@ -381,7 +381,13 @@ void select_path_id_impl(Session& s, int path_id, bool center) {
 
 class StatsWidget : public QWidget {
  public:
-  explicit StatsWidget(QWidget* parent = nullptr) : QWidget(parent) {}
+  explicit StatsWidget(QWidget* parent = nullptr) : QWidget(parent) {
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    // Same height as the overview tree's header row, so the strip under
+    // the tree lines up with that header instead of standing a few
+    // pixels taller.
+    setFixedHeight(qMax(16, fontMetrics().height() + 2));
+  }
 
   void setEntries(const std::vector<std::pair<QIcon, QString>>& entries) {
     entries_ = entries;
@@ -394,7 +400,7 @@ class StatsWidget : public QWidget {
     for (const auto& entry : entries_) {
       width += 20 + fontMetrics().horizontalAdvance(entry.second) + 14;
     }
-    return QSize(width, 24);
+    return QSize(width, qMax(16, fontMetrics().height() + 2));
   }
 
  protected:
@@ -1048,11 +1054,29 @@ QWidget* ensure_tables_widget(Session& s) {
     views[2]->horizontalHeader()->resizeSection(6, 60);
     views[2]->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Fixed);
     views[2]->horizontalHeader()->resizeSection(7, 96);
-    views[1]->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
-    views[1]->horizontalHeader()->resizeSection(4, 88);
-    views[1]->setStyleSheet(
-        "QTableView { border-left: 1px solid palette(mid);"
-        " border-right: 1px solid palette(mid); }");
+    // The Decisions column header is a centered heavy-arrow marker in a
+    // fixed 58px pane; the splitter handles delimit the pane, so the
+    // lone header section gets no outline of its own.
+    QHeaderView* decision_header = views[1]->horizontalHeader();
+    decision_header->setSectionResizeMode(4, QHeaderView::Fixed);
+    decision_header->resizeSection(4, 58);
+    // Without this the default minimum section size (60) overrides the
+    // 58px resize above, pushing the section's right edge outside the
+    // 58px pane.
+    decision_header->setMinimumSectionSize(36);
+    decision_header->setDefaultAlignment(Qt::AlignCenter);
+    decision_header->setSortIndicatorShown(true);
+    // The marker glyph (U+1F832) is not in typical text fonts; ensure a
+    // symbol font is available as fallback for the header text.
+    {
+      QFont headerFont = decision_header->font();
+      QStringList families = headerFont.families();
+      if (!families.contains(QStringLiteral("Noto Sans Symbols2"))) {
+        families.append(QStringLiteral("Noto Sans Symbols2"));
+      }
+      headerFont.setFamilies(families);
+      decision_header->setFont(headerFont);
+    }
     for (QTableView* view : views) {
       view->horizontalHeader()->setFixedHeight(
           qMax(16, view->fontMetrics().height() + 2));
@@ -1141,11 +1165,11 @@ QWidget* ensure_tables_widget(Session& s) {
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 0);
     splitter->setStretchFactor(2, 1);
-    splitter->setSizes({900, 80, 900});
+    splitter->setSizes({900, 58, 900});
     QSizePolicy policy = views[1]->sizePolicy();
     policy.setHorizontalPolicy(QSizePolicy::Fixed);
     views[1]->setSizePolicy(policy);
-    views[1]->setFixedWidth(92);
+    views[1]->setFixedWidth(58);
     s.tables_widget->setMinimumWidth(700);
   }
   return s.tables_widget;

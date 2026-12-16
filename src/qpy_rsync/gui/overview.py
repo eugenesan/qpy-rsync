@@ -607,8 +607,13 @@ class StatisticsBar(QWidget):
         self.setObjectName("statistics-bar")
         self._rows: dict[str, QLabel] = {}
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 4, 6, 4)
-        layout.setSpacing(2)
+        # Same height as the overview tree's header row, so the strip under
+        # the tree lines up with that header instead of standing a few
+        # pixels taller. The row is vertically centered, so no vertical
+        # layout margins are needed.
+        layout.setContentsMargins(6, 0, 6, 0)
+        layout.setSpacing(0)
+        self.setFixedHeight(_header_height(self))
 
         actions_row = QHBoxLayout()
         actions_row.setContentsMargins(0, 0, 0, 0)

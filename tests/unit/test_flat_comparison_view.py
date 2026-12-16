@@ -1348,11 +1348,52 @@ def test_current_index_set_in_a_hidden_column_moves_into_view() -> None:
     application.processEvents()
 
 
-def test_decisions_header_has_visible_section_borders() -> None:
+def test_decisions_header_marker_tooltip_and_roles() -> None:
+    from qpy_rsync.gui.flat_change_model import (
+        ACTION_HEADER_ACCENT,
+        ACTION_HEADER_MARKER,
+    )
+
     application = app()
     view = FlatComparisonView()
-    assert "border" in view.action.horizontalHeader().styleSheet()
-    assert "border" not in view.source.horizontalHeader().styleSheet()
+    view.set_changes([file_change("a.txt"), file_change("b.txt")])
+    application.processEvents()
+
+    header = view.action.horizontalHeader()
+    # The splitter handles delimit the pane: the lone section gets no
+    # outline of its own, and the header is centered and short.
+    assert header.styleSheet() == ""
+    assert header.defaultAlignment() & Qt.AlignmentFlag.AlignHCenter
+    assert view.action.width() == 58
+
+    model = view.model
+    display = Qt.ItemDataRole.DisplayRole
+    tooltip = Qt.ItemDataRole.ToolTipRole
+    foreground = Qt.ItemDataRole.ForegroundRole
+    font = Qt.ItemDataRole.FontRole
+    assert model.headerData(model.ACTION, Qt.Orientation.Horizontal, display) == ACTION_HEADER_MARKER
+    unchanged_tip = model.headerData(model.ACTION, Qt.Orientation.Horizontal, tooltip)
+    assert unchanged_tip.startswith("Decisions — tick an item")
+    assert "State: unchanged" in unchanged_tip
+    assert model.headerData(model.ACTION, Qt.Orientation.Horizontal, foreground) is None
+    assert model.headerData(model.ACTION, Qt.Orientation.Horizontal, font) is None
+
+    # Excluding an item marks the header as modified: orange, bold and
+    # carrying the symbol-font fallback plus the changed-state tooltip.
+    index = model.index_for_path("a.txt")
+    model.setData(
+        model.index(index.row(), model.ACTION),
+        Qt.CheckState.Unchecked,
+        Qt.ItemDataRole.CheckStateRole,
+    )
+    assert model.headerData(model.ACTION, Qt.Orientation.Horizontal, display) == ACTION_HEADER_MARKER
+    changed_tip = model.headerData(model.ACTION, Qt.Orientation.Horizontal, tooltip)
+    assert "State: changed — 1 decision(s) differ" in changed_tip
+    color = model.headerData(model.ACTION, Qt.Orientation.Horizontal, foreground)
+    assert color.name().upper() == ACTION_HEADER_ACCENT
+    modified_font = model.headerData(model.ACTION, Qt.Orientation.Horizontal, font)
+    assert modified_font.bold() is True
+    assert "Noto Sans Symbols2" in modified_font.families()
     view.close()
     application.processEvents()
 
