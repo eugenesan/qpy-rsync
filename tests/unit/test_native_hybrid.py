@@ -121,6 +121,42 @@ def test_native_search_patterns_and_regex() -> None:
     settings.clear()
 
 
+def test_native_view_state_persists() -> None:
+    application = QApplication.instance() or QApplication([])
+    from qpy_rsync.storage.settings import app_settings
+
+    settings = app_settings()
+    settings.clear()
+    changes = [
+        Change(f"d{i % 2}/f{i}.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", 10)
+        for i in range(8)
+    ]
+    first = NativeHybridView()
+    first.set_changes(changes)
+    first.widget.show()
+    application.processEvents()
+    first.set_column_widths(0, [0, 88, 140] + [0] * 8)
+    first.set_column_widths(2, [0] * 6 + [77, 150] + [0] * 3)
+    first._native.set_splitter_sizes([420, 58, 530])
+    application.processEvents()
+    first.save_view_state()
+    first.shutdown()
+
+    second = NativeHybridView()
+    second.restore_view_state()
+    second.set_changes(changes)
+    second.widget.show()
+    application.processEvents()
+    source_widths = second.column_widths(0)
+    destination_widths = second.column_widths(2)
+    assert source_widths[1] == 88
+    assert source_widths[2] == 140
+    assert destination_widths[6] == 77
+    assert destination_widths[7] == 150
+    second.shutdown()
+    settings.clear()
+
+
 def test_native_overview_total_shows_the_net_change() -> None:
     from PySide6.QtWidgets import QTreeView
 

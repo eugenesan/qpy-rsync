@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .dialog_state import apply_saved_dialog_size
 from .window_hints import apply_close_only_hints
 
 
@@ -34,6 +35,7 @@ class UseAsLocationDialog(QDialog):
         apply_close_only_hints(self)
         self.setWindowTitle("Use folder as Source or Destination")
         self.resize(560, 260)
+        apply_saved_dialog_size(self, "use-as-location", (560, 260))
 
         layout = QVBoxLayout(self)
         heading = QLabel(f'Narrow the comparison to "{relative_path}"?', self)

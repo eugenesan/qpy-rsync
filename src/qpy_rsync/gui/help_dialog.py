@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from qpy_rsync.gui.flat_change_model import STALE_HELP_TEXT
+from qpy_rsync.gui.dialog_state import apply_saved_dialog_size
 from qpy_rsync.gui.window_hints import apply_close_only_hints
 
 HOW_TO_TEXT = """\
@@ -144,6 +145,7 @@ class HowToDialog(QDialog):
         apply_close_only_hints(self)
         self.setWindowTitle("How-To")
         self.resize(720, 620)
+        apply_saved_dialog_size(self, "how-to", (720, 620))
         layout = QVBoxLayout(self)
         viewer = QPlainTextEdit()
         viewer.setObjectName("howto-text")

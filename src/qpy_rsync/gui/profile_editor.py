@@ -26,6 +26,7 @@ from qpy_rsync.core.enums import ConflictPolicy, DeleteTiming, SyncMode
 from qpy_rsync.core.models import FilterRule, PreservationOptions, SyncProfile, TransferOptions
 
 from .filter_editor import FilterEditorWidget
+from .dialog_state import apply_saved_dialog_size
 from .icons import folder_open_icon, open_icon
 from .window_hints import apply_close_only_hints
 
@@ -54,6 +55,7 @@ class ProfileEditorDialog(QDialog):
         apply_close_only_hints(self)
         self.setWindowTitle("Edit profile")
         self.resize(640, 560)
+        apply_saved_dialog_size(self, "profile-editor", (640, 560))
         self._profile = deepcopy(profile)
 
         transfer = self._profile.transfer

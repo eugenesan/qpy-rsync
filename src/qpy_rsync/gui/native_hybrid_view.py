@@ -190,6 +190,69 @@ class NativeHybridView:
     def is_column_hidden(self, pane: int, column: int) -> bool:
         return bool(self._native.is_column_hidden(pane, column))
 
+    def column_widths(self, pane: int) -> list[int]:
+        return list(self._native.column_widths(pane))
+
+    def set_column_widths(self, pane: int, widths: list[int]) -> None:
+        self._native.set_column_widths(pane, list(widths))
+
+    def overview_column_widths(self) -> list[int]:
+        return list(self._native.overview_column_widths())
+
+    def set_overview_column_widths(self, widths: list[int]) -> None:
+        self._native.overview_set_column_widths(list(widths))
+
+    def save_view_state(self) -> None:
+        """Persist the native panes' splitter and header state."""
+        from qpy_rsync.storage.plain_state import header_to_text, ints_to_text
+        from qpy_rsync.storage.settings import app_settings
+
+        settings = app_settings()
+        sizes = self._native.splitter_sizes()
+        if sizes:
+            settings.setValue(
+                "comparison/flat-splitter", ints_to_text(sizes)
+            )
+        for pane, key in (
+            (0, "comparison/flat-source-header"),
+            (2, "comparison/flat-destination-header"),
+        ):
+            widths = self.column_widths(pane)
+            entries = [
+                (logical, widths[logical], self.is_column_hidden(pane, logical))
+                for logical in range(len(widths))
+            ]
+            settings.setValue(key, header_to_text(entries))
+        settings.sync()
+
+    def restore_view_state(self) -> None:
+        """Restore the native panes' splitter and header state."""
+        from qpy_rsync.storage.plain_state import text_to_header, text_to_ints
+        from qpy_rsync.storage.settings import app_settings
+
+        settings = app_settings()
+        sizes = text_to_ints(settings.value("comparison/flat-splitter"))
+        if sizes is not None and len(sizes) >= 2:
+            self._native.set_splitter_sizes(sizes)
+        for pane, key in (
+            (0, "comparison/flat-source-header"),
+            (2, "comparison/flat-destination-header"),
+        ):
+            entries = text_to_header(settings.value(key))
+            if not entries:
+                continue
+            widths = [0] * len(self.column_widths(pane))
+            hidden: dict[int, bool] = {}
+            for logical, (width, is_hidden) in entries.items():
+                if not 0 <= logical < len(widths):
+                    continue
+                if width > 0:
+                    widths[logical] = width
+                hidden[logical] = is_hidden
+            self.set_column_widths(pane, widths)
+            for logical, is_hidden in hidden.items():
+                self.set_column_hidden(pane, logical, is_hidden)
+
     def set_collapsed(self, path: str, value: bool) -> None:
         self.set_collapsed_by_path(path, value)
 
@@ -475,9 +538,10 @@ class NativeOverviewShim(QWidget):
     filter_requested = Signal(str, str)
     use_as_location_requested = Signal(str)
 
-    def __init__(self, widget: QWidget) -> None:
+    def __init__(self, widget: QWidget, view: object | None = None) -> None:
         super().__init__()
         self.tree = widget
+        self._native_view = view
         from qpy_rsync.gui.overview import StatisticsBar
 
         # Hidden mirror so code that reads OverviewPane.statistics keeps
@@ -488,6 +552,15 @@ class NativeOverviewShim(QWidget):
         layout.addWidget(widget)
         widget.setMinimumHeight(160)
         self.setMinimumHeight(180)
+
+    def column_widths(self) -> list[int]:
+        view = self._native_view
+        return list(view.overview_column_widths()) if view is not None else []
+
+    def set_column_widths(self, widths: list[int]) -> None:
+        view = self._native_view
+        if view is not None:
+            view.set_overview_column_widths(widths)
 
     def set_paths(self, *_args, **_kwargs) -> None:
         pass

@@ -31,6 +31,7 @@ from qpy_rsync.services.external_tools import (
     unknown_placeholders,
 )
 
+from .dialog_state import apply_saved_dialog_size
 from .window_hints import apply_close_only_hints
 
 COLUMNS = ("Name", "Command", "Options", "Enabled", "Journal", "Terminal", "Dirs")
@@ -48,6 +49,7 @@ class ExternalToolDialog(QDialog):
         apply_close_only_hints(self)
         self.setWindowTitle("External tool")
         self.resize(560, 460)
+        apply_saved_dialog_size(self, "external-tool", (560, 460))
 
         layout = QVBoxLayout(self)
         self.name_edit = QLineEdit(self)

@@ -35,6 +35,7 @@ from qpy_rsync.backend.rsync_filters import (
 from qpy_rsync.core.enums import FilterRuleType
 from qpy_rsync.core.models import FilterRule
 
+from .dialog_state import apply_saved_dialog_size
 from .window_hints import apply_close_only_hints
 
 _RSFILTER_HELP = '''rsync filter rules
@@ -375,6 +376,7 @@ class FilterEditorWidget(QWidget):
         apply_close_only_hints(dialog)
         dialog.setWindowTitle("Rsync filters")
         dialog.resize(640, 520)
+        apply_saved_dialog_size(dialog, "filters-help", (640, 520))
         layout = QVBoxLayout(dialog)
         viewer = _QPlainTextEdit()
         viewer.setReadOnly(True)
@@ -409,6 +411,7 @@ class FilterEditorDialog(QDialog):
         apply_close_only_hints(self)
         self.setWindowTitle("Rsync include/exclude filters")
         self.resize(760, 520)
+        apply_saved_dialog_size(self, "filters", (760, 520))
         self.widget = FilterEditorWidget(rules, self)
         self.editor = self.widget.editor
         self.text_edit = self.editor

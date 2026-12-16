@@ -308,6 +308,7 @@ from .icons import (
     verify_icon,
 )
 from .overview import OverviewPane
+from .dialog_state import apply_saved_dialog_size
 from .filter_editor import FilterEditorDialog
 from .window_hints import apply_close_only_hints
 from .backup_settings import decode_backup, encode_backup
@@ -2349,6 +2350,7 @@ class MainWindow(QMainWindow):
         dialog = QDialog(self)
         apply_close_only_hints(dialog)
         dialog.setWindowTitle("Clear Logs")
+        apply_saved_dialog_size(dialog, "clear-logs")
         dialog.setObjectName("clear-logs-dialog")
         layout = QVBoxLayout(dialog)
         note = QLabel("Choose the logs to clear. This cannot be undone.", dialog)
@@ -5925,7 +5927,7 @@ class MainWindow(QMainWindow):
         view.set_perf_sink(native_timing)
         self._hybrid_selected_path = ""
         self._python_overview = self.overview
-        shim = NativeOverviewShim(view.overview_widget)
+        shim = NativeOverviewShim(view.overview_widget, view)
         index = self.log_splitter.indexOf(self.overview)
         if index >= 0:
             self.log_splitter.replaceWidget(index, shim)
@@ -5947,6 +5949,7 @@ class MainWindow(QMainWindow):
         )
         view.set_overview_sync_mode(self.action_filters.overview_sync())
         self._route_controls_to_native(view)
+        view.restore_view_state()
         self._update_view_indicator()
         index = self.main_splitter.indexOf(self.comparison)
         if index >= 0:
@@ -7078,10 +7081,6 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event: object) -> None:  # noqa: N802
         super().resizeEvent(event)  # type: ignore[arg-type]
         self.progress_bar.setFixedWidth(self._progress_bar_width(self.width()))
-        if self._layout_mode == "wide" and self._wide_overview_width:
-            total = sum(self.main_splitter.sizes())
-            width = min(self._wide_overview_width, max(200, total - 200))
-            self.main_splitter.setSizes([total - width, width])
 
     @staticmethod
     def _layout_state_key(mode: str) -> str:
@@ -7149,8 +7148,10 @@ class MainWindow(QMainWindow):
         if mode == self._layout_mode and restore:
             return
         # Remember the width the overview has before it is reparented, so
-        # switching layouts never changes how much room it takes.
-        if self.overview.width() > 0:
+        # switching layouts never changes how much room it takes. Before the
+        # window is shown on restore the overview's width is not meaningful;
+        # the saved split seeds it instead.
+        if self.overview.isVisible() and self.overview.width() > 0:
             self._wide_overview_width = self.overview.width()
         self._save_current_layout_state()
         parent = self.centralWidget()
@@ -7190,16 +7191,15 @@ class MainWindow(QMainWindow):
         elif mode == "normal":
             self.main_splitter.setSizes([380, 250])
         if mode == "normal":
-            total = max(self.log_splitter.width(), self._wide_overview_width + 100)
-            width = min(self._wide_overview_width, max(200, total - 200))
+            width = max(200, self._wide_overview_width)
+            total = max(self.log_splitter.width(), width + 100)
             self.log_splitter.setSizes([total - width, width])
             self._wide_overview_width = self.log_splitter.sizes()[1]
         elif mode == "wide":
-            available = max(400, self.main_splitter.width())
-            width = min(self._wide_overview_width, max(200, available - 200))
+            width = max(200, self._wide_overview_width)
             self.overview.setFixedWidth(width)
-            self.main_splitter.setSizes([available - width, width])
-            self._wide_overview_width = self.main_splitter.sizes()[1]
+            available = max(width, self.main_splitter.width())
+            self.main_splitter.setSizes([max(0, available - width), width])
         self._refresh_layout_button()
         settings = app_settings()
         settings.setValue("main-window/layout-mode", mode)
@@ -7213,6 +7213,13 @@ class MainWindow(QMainWindow):
         if settings.value("main-window/maximized", False, bool):
             self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
         settings.remove("command-preview/splitter")
+        log_splitter = text_to_ints(settings.value("main-window/log-splitter"))
+        # Seed the remembered overview width from the saved split so every
+        # layout (including wide, which fixes the overview width) restores
+        # the size the user chose. The saved split itself is applied verbatim
+        # below in the normal layout.
+        if log_splitter is not None and len(log_splitter) == 2 and log_splitter[1] > 0:
+            self._wide_overview_width = log_splitter[1]
         mode = str(settings.value("main-window/layout-mode", "normal"))
         # The normal hierarchy is already in place; switching is only needed
         # for a remembered Focus or Wide mode.
@@ -7224,6 +7231,13 @@ class MainWindow(QMainWindow):
             )
             if sizes is not None and len(sizes) >= 2:
                 self.main_splitter.setSizes(sizes)
+            if log_splitter is not None and len(log_splitter) == 2:
+                self.log_splitter.setSizes(log_splitter)
+        overview_columns = text_to_ints(
+            settings.value("main-window/overview-columns")
+        )
+        if overview_columns is not None:
+            self.overview.set_column_widths(overview_columns)
         self._refresh_layout_button()
         # The auto-inventory choice belongs to the profile now. Drop the old
         # global value so it cannot be mistaken for the active state.
@@ -7290,8 +7304,6 @@ class MainWindow(QMainWindow):
         # so a process that is still running would be destroyed with it.
         self._closing = True
         self._shutdown_operations()
-        if self._hybrid_view is not None:
-            self._hybrid_view.shutdown()
         settings = app_settings()
         rect = self.geometry()
         settings.setValue(
@@ -7300,8 +7312,24 @@ class MainWindow(QMainWindow):
         )
         settings.setValue("main-window/maximized", self.isMaximized())
         self._save_current_layout_state()
+        # Only the normal layout has the overview inside the log splitter;
+        # saving its sizes in wide/focus (one or zero visible children) would
+        # overwrite the good pair with a one-element list.
+        if self._layout_mode == "normal":
+            settings.setValue(
+                "main-window/log-splitter",
+                ints_to_text(self.log_splitter.sizes()),
+            )
+        if hasattr(self.overview, "column_widths"):
+            settings.setValue(
+                "main-window/overview-columns",
+                ints_to_text(self.overview.column_widths()),
+            )
         settings.sync()
         self.comparison.save_view_state()
+        if self._hybrid_view is not None:
+            self._hybrid_view.save_view_state()
+            self._hybrid_view.shutdown()
         try:
             if self._temp_profile:
                 if self._cli_temp_profile:

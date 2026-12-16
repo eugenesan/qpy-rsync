@@ -62,6 +62,7 @@ struct Session {
   TableModel* models[3] = {nullptr, nullptr, nullptr};
   OverviewModel* overview = nullptr;
   QTableView* views[3] = {nullptr, nullptr, nullptr};
+  QSplitter* splitter = nullptr;
 };
 
 Session& session() {
@@ -986,6 +987,7 @@ QWidget* ensure_tables_widget(Session& s) {
     outer->setContentsMargins(0, 0, 0, 0);
     auto* splitter = new QSplitter(Qt::Horizontal, s.tables_widget);
     splitter->setChildrenCollapsible(false);
+    s.splitter = splitter;
     outer->addWidget(splitter);
     QTableView* views[3];
     for (int i = 0; i < 3; ++i) {
@@ -1565,6 +1567,64 @@ NB_MODULE(native_hybrid, m) {
     Session& s = session();
     return pane >= 0 && pane < 3 && s.views[pane] != nullptr
                ? s.views[pane]->isColumnHidden(column) : true;
+  });
+
+  m.def("column_widths", [](int pane) {
+    std::vector<int> widths;
+    Session& s = session();
+    if (pane < 0 || pane >= 3 || s.views[pane] == nullptr) return widths;
+    QHeaderView* header = s.views[pane]->horizontalHeader();
+    for (int column = 0; column < 11; ++column) {
+      widths.push_back(header->sectionSize(column));
+    }
+    return widths;
+  });
+
+  m.def("set_column_widths", [](int pane, const std::vector<int>& widths) {
+    Session& s = session();
+    if (pane < 0 || pane >= 3 || s.views[pane] == nullptr) return;
+    QHeaderView* header = s.views[pane]->horizontalHeader();
+    const int count = std::min<int>(widths.size(), 11);
+    for (int column = 0; column < count; ++column) {
+      if (widths[column] > 0) header->resizeSection(column, widths[column]);
+    }
+  });
+
+  m.def("overview_column_widths", []() {
+    std::vector<int> widths;
+    Session& s = session();
+    if (s.overview_view == nullptr) return widths;
+    QHeaderView* header = s.overview_view->header();
+    for (int column = 0; column < 4; ++column) {
+      widths.push_back(header->sectionSize(column));
+    }
+    return widths;
+  });
+
+  m.def("overview_set_column_widths", [](const std::vector<int>& widths) {
+    Session& s = session();
+    if (s.overview_view == nullptr) return;
+    QHeaderView* header = s.overview_view->header();
+    const int count = std::min<int>(widths.size(), 4);
+    for (int column = 0; column < count; ++column) {
+      if (widths[column] > 0) header->resizeSection(column, widths[column]);
+    }
+  });
+
+  m.def("splitter_sizes", []() {
+    std::vector<int> sizes;
+    Session& s = session();
+    if (s.splitter == nullptr) return sizes;
+    for (int size : s.splitter->sizes()) sizes.push_back(size);
+    return sizes;
+  });
+
+  m.def("set_splitter_sizes", [](const std::vector<int>& sizes) {
+    Session& s = session();
+    if (s.splitter == nullptr) return;
+    QList<int> list;
+    for (int size : sizes) list.push_back(size);
+    if (list.size() >= 2) s.splitter->setSizes(list);
   });
 
   m.def("collapse_all", [](bool value) {

@@ -30,6 +30,7 @@ from qpy_rsync.gui.icons import ACTION_LABELS
 from qpy_rsync.services.external_tools import ExternalTool
 
 from .action_colours import DEFAULT_COLOURS
+from .dialog_state import apply_saved_dialog_size, reset_window_and_dialog_sizes
 from .window_hints import apply_close_only_hints
 
 from .tools_panel import ToolsPanel
@@ -79,6 +80,7 @@ class SettingsDialog(QDialog):
         apply_close_only_hints(self)
         self.setWindowTitle("Settings")
         self.resize(720, 600)
+        apply_saved_dialog_size(self, "settings", (720, 600))
         self._holder = holder
         self._log_panel = log_panel
         self._backup_panel = backup_panel
@@ -116,6 +118,17 @@ class SettingsDialog(QDialog):
         )
         hint.setWordWrap(True)
         general_layout.addWidget(hint)
+        self.reset_sizes_button = QPushButton(
+            "Reset window and dialog sizes", general
+        )
+        self.reset_sizes_button.setObjectName("reset-sizes-button")
+        self.reset_sizes_button.setToolTip(
+            "Forget the saved main-window geometry, splitter and column sizes "
+            "and every dialog size; defaults apply from the next start "
+            "(dialogs use them when next opened)."
+        )
+        self.reset_sizes_button.clicked.connect(reset_window_and_dialog_sizes)
+        general_layout.addWidget(self.reset_sizes_button)
 
         # The colours that mark the actions.
         colours_box = QGroupBox("Decision colours", general)

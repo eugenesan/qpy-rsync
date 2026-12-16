@@ -420,7 +420,12 @@ class _StretchableHeader(QHeaderView):
             return
         self._growing = True
         try:
-            available = self.width()
+            # Fit to the viewport, not the full header width: the destination
+            # pane shows a vertical scrollbar on long lists, and fitting to the
+            # wider header width left a permanent horizontal overflow.
+            view = self.parent()
+            viewport = view.viewport() if hasattr(view, "viewport") else None
+            available = viewport.width() if viewport is not None else self.width()
             if self._user_resized:
                 # The item column was claimed: grow the last visible column so
                 # the right edge of the header sticks to the view. Cap the

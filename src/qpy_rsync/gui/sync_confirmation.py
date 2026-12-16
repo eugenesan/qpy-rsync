@@ -35,6 +35,7 @@ from qpy_rsync.core.units import format_size
 from qpy_rsync.core.execution_plan import ExecutionPlan
 from qpy_rsync.core.models import SyncProfile
 
+from .dialog_state import apply_saved_dialog_size
 from .window_hints import apply_close_only_hints
 
 
@@ -142,6 +143,7 @@ class SyncConfirmationDialog(QDialog):
         apply_close_only_hints(self)
         self.setWindowTitle("Review synchronization")
         self.resize(1180, 600)
+        apply_saved_dialog_size(self, "sync-review", (1180, 600))
         if parent is not None:
             frame = parent.window().frameGeometry()
             self.move(frame.center().x() - self.width() // 2, frame.top() + 60)

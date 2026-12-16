@@ -714,10 +714,6 @@ class OverviewPane(QWidget):
     def __init__(self, parent: object | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("overview-pane")
-        # Leave room for the deleted-items size in the statistics bar.
-        self.setMinimumWidth(
-            480 + self.fontMetrics().horizontalAdvance("0") * 15
-        )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
@@ -835,6 +831,32 @@ class OverviewPane(QWidget):
             + int(getattr(summary, "updated_delta", 0))
         )
         self.model.set_change_size(change)
+
+    def column_widths(self) -> list[int]:
+        """The current widths of the four overview columns."""
+        header = self.tree.header()
+        return [
+            header.sectionSize(column)
+            for column in range(OverviewModel.COLUMN_COUNT)
+        ]
+
+    def set_column_widths(self, widths: list[int]) -> None:
+        """Restore saved column widths; the item column still refits."""
+        if not widths:
+            return
+        header = self.tree.header()
+        stretchable = isinstance(header, _StretchableHeader)
+        if stretchable:
+            header._auto_resizing = True
+        try:
+            for column, width in enumerate(widths[: OverviewModel.COLUMN_COUNT]):
+                if width > 0:
+                    header.resizeSection(column, width)
+        finally:
+            if stretchable:
+                header._auto_resizing = False
+        if stretchable:
+            header._grow()
 
     def set_changes(self, changes: list[Change], root_name: str = "") -> None:
         header = self.tree.header()
