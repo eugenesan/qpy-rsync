@@ -87,6 +87,40 @@ def test_native_view_handoff_and_decision_diff() -> None:
     view.shutdown()
 
 
+def test_native_search_patterns_and_regex() -> None:
+    application = QApplication.instance() or QApplication([])
+    from qpy_rsync.storage.settings import app_settings
+
+    settings = app_settings()
+    settings.clear()
+    settings.setValue("search/regex", False)
+    changes = [
+        Change("a/image-shiba-2024.zip", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
+        Change("a/image-shiba-small.zip", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
+        Change("a/image-other.zip", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
+        Change("b/photo.jpg", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
+        Change("a/basis: .config", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
+    ]
+    view = NativeHybridView()
+    view.set_changes(changes)
+    application.processEvents()
+
+    def found(text: str) -> list[str]:
+        return [view.path_of_row(row) for row in view.search(text)]
+
+    assert len(found("image*shiba*.zip")) == 2
+    assert len(found("shiba*")) == 2
+    assert len(found("basis:*")) == 1
+    settings.setValue("search/regex", True)
+    assert len(found(r"image.*shiba.*\.zip")) == 2
+    assert found(r"shiba-[0-9]{4}") == ["a/image-shiba-2024.zip"]
+    assert found("(unclosed") == []
+    settings.setValue("search/regex", False)
+    assert len(found("image*shiba*.zip")) == 2
+    view.shutdown()
+    settings.clear()
+
+
 def test_native_overview_total_shows_the_net_change() -> None:
     from PySide6.QtWidgets import QTreeView
 

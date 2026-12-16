@@ -393,7 +393,10 @@ class NativeHybridView:
         self._native.refresh_visible()
 
     def search(self, text: str) -> list[int]:
-        return list(self._native.search_text(text))
+        from qpy_rsync.storage.settings import app_settings
+
+        regex = bool(app_settings().value("search/regex", False, type=bool))
+        return list(self._native.search_text(str(text).strip(), regex))
 
     def selected_path(self, pane: int = 0) -> str:
         if pane == 0:

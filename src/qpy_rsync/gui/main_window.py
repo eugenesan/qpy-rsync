@@ -445,6 +445,7 @@ class MainWindow(QMainWindow):
         self._filters: list[FilterRule] = []
         self._filters_text: str = ""
         self._sound_enabled = False
+        self._search_regex = False
         self._backup = BackupOptions()
         self._hovered_action = "compare"
         # The command preview is a transient, marked journal entry. Specs are
@@ -615,6 +616,9 @@ class MainWindow(QMainWindow):
         self.comparison.set_filter_directories(filter_directories)
         self._sound_enabled = app_settings().value(
             "sound/enabled", False, type=bool
+        )
+        self._search_regex = app_settings().value(
+            "search/regex", False, type=bool
         )
         self._update_verification_visibility()
         self._update_startup_status()
@@ -2448,6 +2452,7 @@ class MainWindow(QMainWindow):
             log_panel=self._log_panel,
             backup_panel=self._backup_panel,
             sound_enabled=self._sound_enabled,
+            search_regex=self._search_regex,
             section=str(section),
             tools=self._external_tools,
             diff_command=self._diff_command,
@@ -2482,9 +2487,11 @@ class MainWindow(QMainWindow):
                 settings = app_settings()
                 settings.setValue("sound/enabled", enabled)
                 settings.sync()
+            self._search_regex = dialog.search_regex()
+            settings = app_settings()
+            settings.setValue("search/regex", self._search_regex)
             self._verification_enabled = dialog.verification_enabled()
             self._verification_rsync = dialog.verification_rsync()
-            settings = app_settings()
             settings.setValue("verification/enabled", self._verification_enabled)
             settings.setValue("verification/rsync", self._verification_rsync)
             self._update_verification_visibility()
@@ -6046,7 +6053,7 @@ class MainWindow(QMainWindow):
             view.set_action_filter(actions or ())
 
         def search_matches(text, *_args, **_kwargs):
-            return view.search(str(text).strip().casefold())
+            return view.search(str(text).strip())
 
         def sort(column, order=Qt.SortOrder.AscendingOrder, *_args, **_kwargs):
             view.set_sort(column, order == Qt.SortOrder.DescendingOrder)

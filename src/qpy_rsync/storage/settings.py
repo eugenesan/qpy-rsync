@@ -33,6 +33,7 @@ def config_settings_path() -> Path:
 CONFIG_PREFIXES = (
     "logging/",
     "sound/",
+    "search/",
     "verification/",
     "decisions/",
     "advanced/",

@@ -449,8 +449,9 @@ def test_search_follows_the_find_and_filter_rules() -> None:
     # A slash inside the pattern is an unanchored substring of the path.
     assert found("dir/a") == ["big-dir/a.txt"]
     assert found(".git/config") == [".git/config"]
-    # Globs work in both forms, including a globbed folder pattern.
-    assert found("*dir/") == ["big-dir", "first-dir"]
+    # Globs work in both forms with unanchored substring semantics, so
+    # "*dir/" also matches "the-dir-old" (its name contains "dir").
+    assert found("*dir/") == ["big-dir", "first-dir", "the-dir-old"]
     assert found("*dir/*.txt") == ["big-dir/a.txt", "first-dir/x.txt"]
     assert found("*.py") == ["src/main.py"]
     assert found("src/*.py") == ["src/main.py"]
@@ -462,6 +463,45 @@ def test_search_follows_the_find_and_filter_rules() -> None:
     # A folded match must also be reachable through the real navigation path.
     model.refresh_collapsed()
     assert found("config") == [".git/config"]
+    model.deleteLater()
+    application.processEvents()
+
+
+def test_search_patterns_and_optional_regex() -> None:
+    from qpy_rsync.core.changes import Change, ChangeAction, ObjectKind
+    from qpy_rsync.gui.flat_change_model import FlatChangeModel
+    from qpy_rsync.storage.settings import app_settings
+
+    application = app()
+    settings = app_settings()
+    settings.clear()
+    settings.setValue("search/regex", False)
+    model = FlatChangeModel()
+    model.set_changes(
+        [
+            Change("a/image-shiba-2024.zip", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
+            Change("a/image-shiba-small.zip", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
+            Change("a/image-other.zip", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
+            Change("b/photo.jpg", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
+            Change("a/basis: .config", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
+        ]
+    )
+
+    def found(text: str) -> list[str]:
+        return [model.path_of_row_index(row) for row in model.search_matches(text)]
+
+    assert len(found("image*shiba*.zip")) == 2
+    # Globs match substrings, and '*' also matches spaces and slashes.
+    assert len(found("shiba*")) == 2
+    assert len(found("basis:*")) == 1
+
+    settings.setValue("search/regex", True)
+    # The cache key includes the regex flag, so toggling takes effect at once.
+    assert len(found(r"image.*shiba.*\.zip")) == 2
+    assert found(r"shiba-[0-9]{4}") == ["a/image-shiba-2024.zip"]
+    assert found("(unclosed") == []
+    settings.setValue("search/regex", False)
+    assert len(found("image*shiba*.zip")) == 2
     model.deleteLater()
     application.processEvents()
 

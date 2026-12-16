@@ -54,6 +54,7 @@ class SettingsDialog(QDialog):
         log_panel: QWidget,
         backup_panel: QWidget,
         sound_enabled: bool = False,
+        search_regex: bool = False,
         section: str = "general",
         tools: list[ExternalTool] | None = None,
         diff_command: str = "",
@@ -97,6 +98,18 @@ class SettingsDialog(QDialog):
             "bell otherwise."
         )
         general_layout.addWidget(self.sound_checkbox)
+        self.search_regex_checkbox = QCheckBox(
+            "Use regular expressions in search"
+        )
+        self.search_regex_checkbox.setChecked(bool(search_regex))
+        self.search_regex_checkbox.setToolTip(
+            "When on, the main-window and log-viewer searches interpret the "
+            "text as a case-insensitive regular expression. When off (the "
+            "default), they match plain text with * ? [ ] as shell-pattern "
+            "globs. Regular expressions can be slow on very large trees and "
+            "logs."
+        )
+        general_layout.addWidget(self.search_regex_checkbox)
         hint = QLabel(
             "Logging and backup configuration live in their own tabs. The "
             "toolbar keeps a button that opens each location."
@@ -453,6 +466,9 @@ class SettingsDialog(QDialog):
 
     def size_warning_mb(self) -> int:
         return self.size_warning_spin.value()
+
+    def search_regex(self) -> bool:
+        return self.search_regex_checkbox.isChecked()
 
     def metadata_two_pass(self) -> bool:
         return self.metadata_two_pass_checkbox.isChecked()

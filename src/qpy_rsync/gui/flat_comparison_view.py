@@ -529,7 +529,9 @@ class FlatComparisonView(QWidget):
             "the path, a trailing slash to match a directory name exactly, and "
             "* ? [ ] as globs. So 'dir/' finds only the folder named dir, "
             "while 'dir/a' finds paths ending in dir/a and '*dir/*.txt' finds "
-            "matching files. Enter jumps to the next "
+            "matching files. With “Use regular expressions in search” on "
+            "(Settings → General) the text is a case-insensitive regular "
+            "expression instead. Enter jumps to the next "
             "match, Shift+Enter "
             "to the previous one, Ctrl+G repeats it from anywhere. Searching "
             "does not change the list."
@@ -1539,7 +1541,7 @@ class FlatComparisonView(QWidget):
             self._run_search_inner(jump=jump)
 
     def _run_search_inner(self, *, jump: bool = True) -> None:
-        text = self.search_edit.text().strip().casefold()
+        text = self.search_edit.text().strip()
         self._search_text = text
         self._search_rows = self.model.search_matches(text) if text else []
         self._search_position = -1
@@ -1583,7 +1585,7 @@ class FlatComparisonView(QWidget):
 
     def find_next(self) -> None:
         """Jump to the next match from the current row."""
-        text = self.search_edit.text().strip().casefold()
+        text = self.search_edit.text().strip()
         if not text:
             self.focus_search()
             return
@@ -1594,7 +1596,7 @@ class FlatComparisonView(QWidget):
 
     def find_previous(self) -> None:
         """Jump to the previous match from the current row."""
-        text = self.search_edit.text().strip().casefold()
+        text = self.search_edit.text().strip()
         if not text:
             self.focus_search()
             return

@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFont>
+#include <QRegularExpression>
 #include <QVariant>
 #include <QAbstractItemModel>
 
@@ -48,6 +49,43 @@ inline QString qpy_format_size_signed(long long bytes) {
   if (bytes > 0) return QStringLiteral("+") + qpy_format_size(bytes);
   if (bytes < 0) return QStringLiteral("-") + qpy_format_size(-bytes);
   return qpy_format_size(0);
+}
+
+// Shell-pattern to regex body (unanchored: patterns match anywhere in the
+// candidate, and '*' also crosses spaces and slashes). '*' is non-greedy,
+// so a match ends at the first completion. An unclosed '[' is a literal.
+inline QString qpy_glob_pattern_to_regex_body(const QString& pattern) {
+  QString body;
+  for (int i = 0; i < pattern.size(); ++i) {
+    const QChar c = pattern.at(i);
+    if (c == QLatin1Char('*')) {
+      body += QStringLiteral(".*?");
+    } else if (c == QLatin1Char('?')) {
+      body += QLatin1Char('.');
+    } else if (c == QLatin1Char('[')) {
+      int j = i + 1;
+      if (j < pattern.size() &&
+          (pattern.at(j) == QLatin1Char('!') ||
+           pattern.at(j) == QLatin1Char('^'))) {
+        ++j;
+      }
+      if (j < pattern.size() && pattern.at(j) == QLatin1Char(']')) ++j;
+      while (j < pattern.size() && pattern.at(j) != QLatin1Char(']')) ++j;
+      if (j >= pattern.size()) {
+        body += QStringLiteral("\\[");
+      } else {
+        QString charClass = pattern.mid(i + 1, j - i - 1);
+        if (charClass.startsWith(QLatin1Char('!'))) {
+          charClass = QLatin1Char('^') + charClass.mid(1);
+        }
+        body += QLatin1Char('[') + charClass + QLatin1Char(']');
+        i = j;
+      }
+    } else {
+      body += QRegularExpression::escape(QString(c));
+    }
+  }
+  return body;
 }
 
 struct DataStore {
@@ -837,14 +875,53 @@ struct DataStore {
     return true;
   }
 
-  std::vector<int> search(const std::string& text) const {
+  std::vector<int> search(const std::string& raw_text,
+                          bool regex_mode = false) const {
     std::vector<int> result;
+    const QString raw = QString::fromStdString(raw_text).trimmed();
+    if (raw.isEmpty()) return result;
+    const bool dirs_only = raw.size() > 1 && raw.endsWith(QLatin1Char('/'));
+    const QString pattern = dirs_only ? raw.left(raw.size() - 1) : raw;
+    if (pattern.isEmpty()) return result;
+    const bool is_glob = pattern.contains(QLatin1Char('*')) ||
+                         pattern.contains(QLatin1Char('?')) ||
+                         pattern.contains(QLatin1Char('['));
+    const bool by_path = pattern.contains(QLatin1Char('/'));
+    const std::string folded = pattern.toCaseFolded().toStdString();
+    QRegularExpression expression;
+    if (regex_mode) {
+      expression = QRegularExpression(
+          pattern, QRegularExpression::CaseInsensitiveOption);
+      if (!expression.isValid()) return result;
+    } else if (is_glob) {
+      expression = QRegularExpression(
+          qpy_glob_pattern_to_regex_body(pattern),
+          QRegularExpression::CaseInsensitiveOption);
+      if (!expression.isValid()) return result;
+    }
     for (int row = 0; row < static_cast<int>(visible.size()); ++row) {
-      int id = visible[row];
-      if (id < static_cast<int>(folded_names.size()) &&
-          folded_names[id].find(text) != std::string::npos) {
-        result.push_back(row);
+      const int id = visible[row];
+      if (id < 0 || id >= static_cast<int>(paths.size())) continue;
+      const bool is_directory =
+          id < static_cast<int>(is_dir.size()) && is_dir[id] != 0;
+      if (dirs_only && !is_directory) continue;
+      bool hit = false;
+      if (regex_mode || is_glob) {
+        const QString candidate = QString::fromStdString(
+            by_path ? paths[id]
+                    : (id < static_cast<int>(names.size()) ? names[id]
+                                                           : paths[id]));
+        hit = expression.match(candidate).hasMatch();
+      } else {
+        const std::string& candidate =
+            by_path ? folded_paths[id] : folded_names[id];
+        if (dirs_only) {
+          hit = candidate == folded;
+        } else {
+          hit = candidate.find(folded) != std::string::npos;
+        }
       }
+      if (hit) result.push_back(row);
     }
     return result;
   }

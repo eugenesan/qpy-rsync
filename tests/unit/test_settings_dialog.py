@@ -51,6 +51,13 @@ def test_the_sound_setting_is_read_back() -> None:
     assert dialog.sound_enabled() is False
 
 
+def test_the_search_regex_setting_is_read_back() -> None:
+    dialog, _holder, _log, _backup = _dialog(search_regex=True)
+    assert dialog.search_regex() is True
+    dialog.search_regex_checkbox.setChecked(False)
+    assert dialog.search_regex() is False
+
+
 def test_closing_the_dialog_keeps_the_panels_alive() -> None:
     dialog, holder, log_panel, backup_panel = _dialog()
     dialog.done(0)

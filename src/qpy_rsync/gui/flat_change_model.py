@@ -1685,17 +1685,22 @@ class FlatChangeModel(QAbstractTableModel):
         searches the relative path as a substring, and ``* ? [ ]`` are globs.
         Search only moves the selection; it never changes the visible set.
         """
-        value = text.strip().casefold()
-        key = (value, self.layout_token)
+        from qpy_rsync.core.search_patterns import compile_glob, compile_regex
+        from qpy_rsync.storage.settings import app_settings
+
+        raw = text.strip()
+        regex_mode = bool(app_settings().value("search/regex", False, type=bool))
+        key = (raw.casefold(), self.layout_token, regex_mode)
         if key == self._search_cache_key:
             return self._search_cache
-        if not value:
+        if not raw:
             matches: list[int] = []
         else:
-            directories_only = value.endswith("/")
-            pattern = value.rstrip("/") if directories_only else value
+            directories_only = raw.endswith("/")
+            raw_pattern = raw[:-1] if directories_only else raw
+            pattern = raw_pattern.casefold()
             is_glob = any(character in pattern for character in "*?[")
-            by_path = "/" in pattern
+            by_path = "/" in raw_pattern
             names = self._row_names_folded
             paths = self._row_paths_folded
             is_dir = self._row_is_dir
@@ -1707,7 +1712,18 @@ class FlatChangeModel(QAbstractTableModel):
                 if not self._row_excluded[row] or self.show_excluded
             ]
             candidate_source = paths if by_path else names
-            if directories_only and not is_glob:
+            if regex_mode:
+                expression = compile_regex(raw_pattern)
+                if expression is None:
+                    matches = []
+                else:
+                    matches = [
+                        row
+                        for row in visible
+                        if (not directories_only or is_dir[row])
+                        and expression.search(candidate_source[row])
+                    ]
+            elif directories_only and not is_glob:
                 # The filter compares the whole name (or path) for a folder
                 # pattern, so "dir/" does not find "first-dir/".
                 matches = [
@@ -1716,15 +1732,22 @@ class FlatChangeModel(QAbstractTableModel):
                     if is_dir[row] and candidate_source[row] == pattern
                 ]
             elif is_glob:
+                expression = compile_glob(pattern)
+                if expression is None:
+                    matches = []
+                else:
+                    matches = [
+                        row
+                        for row in visible
+                        if (not directories_only or is_dir[row])
+                        and expression.search(candidate_source[row])
+                    ]
+            else:
                 matches = [
                     row
                     for row in visible
                     if (not directories_only or is_dir[row])
-                    and fnmatchcase(candidate_source[row], pattern)
-                ]
-            else:
-                matches = [
-                    row for row in visible if pattern in candidate_source[row]
+                    and pattern in candidate_source[row]
                 ]
         self._search_cache_key = key
         self._search_cache = matches
