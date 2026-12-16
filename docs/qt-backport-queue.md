@@ -653,7 +653,12 @@ names the commit that closed it. C14 was an outdated claim, corrected above.
 The full suite passes in both view modes: 616 tests with native-hybrid views
 and 616 with the legacy Python views.
 
-Entries C31–C38 were added on 2026-12-16, queueing the qt-rsync 0.4.3
-changes since 0.4.2 (commits `88bfc9d`..`83ed4c0` in qt-rsync); they are
-not yet backported. Beyond those, remaining work is only the intentional
-divergences C12/C13, which are not planned for porting.
+Entries C31–C38 were backported on 2026-12-16 in qpy commits
+`e75bdbc` (C38), `1ad7942` (C37), `fbfd547` (C32), `066c38f` (C33),
+`9e49a84` (C35), `0733bb6` (C36), `17b3092` (C34) and `4b8cc3f`
+(C31+C35 viewer search), covering both the legacy Python view and the
+native hybrid view. Legacy Python suite: 645 passed. Hybrid suite: 640
+passed with the five known pre-existing focus/hidden-mirror failures and
+the known `std::bad_typeid` teardown crash. Beyond this queue, remaining
+work is only the intentional divergences C12/C13, which are not planned
+for porting.
