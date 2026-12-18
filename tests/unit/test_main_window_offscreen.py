@@ -3413,6 +3413,126 @@ def test_external_tool_terminal_mode_wraps_the_command(tmp_path, monkeypatch) ->
     application.processEvents()
 
 
+def test_log_viewer_docks_in_comparison_area(tmp_path) -> None:
+    import time
+
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    log = tmp_path / "journal.log"
+    log.write_text(
+        "2026-12-06T13:00:01.000-07:00 first needle line\n"
+        "2026-12-06T13:00:02.000-07:00 second line\n",
+        encoding="utf-8",
+    )
+    window._show_log_viewer("journal log", log)
+    application.processEvents()
+    assert window.log_docked()
+    viewer = window._embedded_log_window
+    assert viewer is not None and viewer.is_embedded()
+    assert window.comparison_stack.currentWidget() is viewer
+    assert viewer.path_label.text() == "Log: journal.log"
+    assert window.comparison.search_edit.placeholderText() == "Search the log..."
+
+    window.comparison.search_edit.setText("needle")
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        application.processEvents()
+        if window.comparison.search_status.text() == "1/1":
+            break
+        time.sleep(0.01)
+    assert window.comparison.search_status.text() == "1/1"
+
+    viewer.close_button.click()
+    application.processEvents()
+    assert not window.log_docked()
+    assert window.comparison_stack.currentWidget() is window.comparison
+    assert window.comparison.search_edit.placeholderText() == "Search the list..."
+    window.close()
+    application.processEvents()
+
+
+def test_live_output_docks_in_comparison_area() -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+
+    class Spec:
+        def argv(self):
+            return ["rsync", "--dry-run", "src/", "dst/"]
+
+    window._live_output_requested = True
+    window._sync_spec(Spec())
+    application.processEvents()
+    assert window.log_docked()
+    assert window._live_output_window is window._embedded_log_window
+    assert "$ rsync --dry-run src/ dst/" in window._live_output_window.text()
+    window._append_live_line(">f+++++++++ file.txt")
+    window._live_output_window._flush_live_batch()
+    application.processEvents()
+    assert "file.txt" in window._live_output_window.text()
+    window._finish_live_output("Complete")
+    application.processEvents()
+    assert "--- Complete ---" in window._live_output_window.text()
+    window.close()
+    application.processEvents()
+
+
+def test_log_viewer_instead_toggle_off_uses_standalone_window(tmp_path) -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    action = window._log_viewer_instead_action
+    assert action is not None and action.isChecked()
+    action.setChecked(False)
+    application.processEvents()
+    assert not window._log_instead_of_comparison
+    log = tmp_path / "journal.log"
+    log.write_text("entry\n", encoding="utf-8")
+    window._show_log_viewer("journal log", log)
+    application.processEvents()
+    assert window._viewer_window is not None
+    assert not window._viewer_window.is_embedded()
+    assert not window.log_docked()
+    window._viewer_window.close()
+    window.close()
+    application.processEvents()
+
+
+def test_journal_uses_shared_log_line_colours() -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.log.clear()
+    window._append_log("$ rsync --dry-run src/ dst/")
+    window._append_log("Local rsync --fuzzy-tree: supported")
+    window._append_log("backed up b.txt to b.txt~")
+    window._flush_log()
+    application.processEvents()
+    document = window.log.document()
+
+    def last_colour(row: int) -> str:
+        block = document.findBlockByNumber(row)
+        iterator = block.begin()
+        colour = ""
+        while not iterator.atEnd():
+            fragment = iterator.fragment()
+            if fragment.isValid():
+                colour = fragment.charFormat().foreground().color().name()
+            iterator += 1
+        return colour
+
+    assert last_colour(0) == "#d97706"
+    assert last_colour(1) == "#15803d"
+    assert last_colour(2) == "#db2777"
+    window.close()
+    application.processEvents()
 def test_toolbar_order_and_profile_backup_entries() -> None:
     application = app()
     app_settings().clear()
@@ -3515,6 +3635,8 @@ def test_shortcut_remap_and_keyed_menus() -> None:
         "Normal\tN",
         "Compare only\tC",
         "Compare with overview\tO",
+        "",
+        "Log viewer instead of comparison\tL",
     ]
     window._set_layout_mode("focus")
     window.layout_menu.keyPressEvent(

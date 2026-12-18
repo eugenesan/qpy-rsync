@@ -291,9 +291,13 @@ class SyncConfirmationDialog(QDialog):
             "Show live rsync output", self
         )
         self.live_output_checkbox.setObjectName("confirmation-live-output")
+        self.live_output_checkbox.setChecked(True)
         self.live_output_checkbox.setToolTip(
-            "Open a small window that follows rsync's output while this run "
-            "is in progress. The window stays open after the run finishes."
+            "Shows live rsync output that tails the synchronization while "
+            "it runs (in the comparison area when the log viewer is docked "
+            "there, otherwise in a modeless window). Works for a dry run "
+            "and a real synchronization. This does not require the raw "
+            "rsync log setting."
         )
         self.compare_after_checkbox = QCheckBox(
             "Compare again after synchronization", self

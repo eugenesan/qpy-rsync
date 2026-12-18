@@ -699,6 +699,9 @@ class FlatComparisonView(QWidget):
         self._search_rows: list[int] = []
         self._search_position = -1
         self._search_text = ""
+        # Set by the main window (C41): while the log viewer is docked in
+        # place of the comparison, search drives the viewer instead.
+        self._search_delegate = None
         self.splitter.splitterMoved.connect(lambda _position, _index: self.save_view_state())
         self.source.horizontalHeader().sectionResized.connect(lambda _logical, _old, _new: self.save_view_state())
         self.destination.horizontalHeader().sectionResized.connect(
@@ -1615,8 +1618,18 @@ class FlatComparisonView(QWidget):
         with timed("view.search"):
             self._run_search_inner(jump=jump)
 
+    def _active_search_delegate(self):
+        delegate = getattr(self, "_search_delegate", None)
+        if delegate is not None and delegate.log_docked():
+            return delegate
+        return None
+
     def _run_search_inner(self, *, jump: bool = True) -> None:
         text = self.search_edit.text().strip()
+        delegate = self._active_search_delegate()
+        if delegate is not None:
+            delegate.docked_search_refresh(text, jump=jump)
+            return
         self._search_text = text
         self._search_rows = self.model.search_matches(text) if text else []
         self._search_position = -1
@@ -1664,6 +1677,11 @@ class FlatComparisonView(QWidget):
         if not text:
             self.focus_search()
             return
+        delegate = self._active_search_delegate()
+        if delegate is not None:
+            self._search_timer.stop()
+            delegate.docked_search_step(1, True)
+            return
         self._search_timer.stop()
         if text != self._search_text or not self._search_rows:
             self._run_search(jump=False)
@@ -1674,6 +1692,11 @@ class FlatComparisonView(QWidget):
         text = self.search_edit.text().strip()
         if not text:
             self.focus_search()
+            return
+        delegate = self._active_search_delegate()
+        if delegate is not None:
+            self._search_timer.stop()
+            delegate.docked_search_step(-1, True)
             return
         self._search_timer.stop()
         if text != self._search_text or not self._search_rows:

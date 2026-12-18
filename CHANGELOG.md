@@ -11,6 +11,16 @@
 
 ### Backports from qt-rsync
 
+- Log viewer and live rsync output dock in the comparison area by default
+  (Layouts menu toggle, key L): one embedded viewer replaces the comparison
+  panes, shares the main search bar (placeholder "Search the log..."), and
+  Close/Esc restores the comparison. Its compact top toolbar shows
+  "Log: <file>", an orange "(rsync log disabled)" note when raw logging is
+  off, Follow before Reload, and centred standalone search. "Show live rsync
+  output" is on by default, and journal lines share the viewer's
+  operation/backup/tree-basis/progress/fuzzy-tree/severity colouring
+  (Qt `396b1f2`, C41). The standalone window mode is kept when the toggle
+  is off.
 - Shortcuts remapped (Qt `83cd271`, C40): F2 Filters, F3 Profiles menu, F6
   Layouts menu, F7 Logs menu; the old File Save/Load, Inventory and Filters
   F-key bindings and F9 are gone. The Profiles, Logs and Layouts toolbar

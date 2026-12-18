@@ -273,3 +273,35 @@ def test_live_follow_scroll_survives_horizontal_scrollbar_batch() -> None:
     assert rect.bottom() <= window.view.viewport().height()
     window.close()
     application.processEvents()
+
+
+def test_embedded_viewer_docked_search_and_close_signal(tmp_path) -> None:
+    from PySide6.QtWidgets import QStackedWidget, QWidget
+
+    app()
+    path = tmp_path / "rsync.log"
+    path.write_text("first needle line\nsecond line\n", encoding="utf-8")
+    stack = QStackedWidget()
+    stack.addWidget(QWidget())
+    viewer = RsyncOutputWindow(stack, embedded=True)
+    closed: list[bool] = []
+    states: list[bool] = []
+    viewer.closed.connect(lambda: closed.append(True))
+    viewer.search_state_changed.connect(lambda: states.append(True))
+    stack.addWidget(viewer)
+    stack.setCurrentWidget(viewer)
+    viewer.show_log_file("rsync log", str(path), rsync_logging_disabled=True)
+    app().processEvents()
+    assert viewer.is_embedded()
+    assert viewer.path_label.text() == "Log: rsync.log"
+    assert not viewer.log_disabled_label.isHidden()
+    assert viewer.search_edit.isHidden()
+    viewer.set_docked_search_query("needle")
+    app().processEvents()
+    assert viewer.docked_search_count() == 1
+    assert states
+    viewer.step_docked_search(1, False)
+    assert viewer.docked_search_status() == "1/1"
+    viewer.close()
+    app().processEvents()
+    assert closed == [True]

@@ -54,6 +54,8 @@ def test_confirmation_is_ready_without_an_extra_acknowledgement() -> None:
     dialog = SyncConfirmationDialog(item, plan)
     summary = confirmation_summary(item, plan)
     assert dialog.confirm_button.isEnabled()
+    assert dialog.live_output_checkbox.isChecked()
+    assert dialog.live_output_requested()
     assert dialog.confirm_button.text() == "Synchronize Now"
     # The fingerprint moved into the header; the old text box is gone.
     assert dialog.heading.text() == (

@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import re
 
-from PySide6.QtCore import QEvent, QTimer, Qt
+from PySide6.QtCore import QEvent, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
     QFontDatabase,
     QKeySequence,
+    QPalette,
     QShortcut,
     QTextCharFormat,
     QTextCursor,
@@ -88,21 +90,132 @@ def is_entry_start(line: str) -> bool:
     )
 
 
-class RsyncOutputWindow(QDialog):
-    """Modeless live tail window, reused as the journal/rsync log viewer."""
+def action_colour_list() -> list[str]:
+    """Action colours in create/update/metadata/delete/destination order."""
+    colours = current_colours()
+    mapping = (
+        ChangeAction.CREATE,
+        ChangeAction.UPDATE_CONTENT,
+        ChangeAction.UPDATE_METADATA,
+        ChangeAction.DELETE,
+        ChangeAction.DESTINATION_ONLY,
+    )
+    values = []
+    for action, default in zip(mapping, DEFAULT_ACTION_COLOURS):
+        value = colours.get(action)
+        values.append(value if value else default)
+    return values
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+
+def log_line_format(line: str, palette, action_colours) -> QTextCharFormat:
+    """Shared line colouring for live output, log viewer and journal (C41)."""
+    def action_colour(index: int) -> QColor:
+        if index < 0 or index >= len(action_colours):
+            if 0 <= index < len(DEFAULT_ACTION_COLOURS):
+                return QColor(DEFAULT_ACTION_COLOURS[index])
+            return QColor()
+        value = action_colours[index]
+        return QColor(value) if value else QColor()
+
+    fmt = QTextCharFormat()
+    fmt.setForeground(palette.color(QPalette.ColorRole.Text))
+
+    def set_colour(colour: QColor) -> None:
+        if colour.isValid():
+            fmt.setForeground(colour)
+
+    if (
+        line.startswith("$ ")
+        or line.startswith("[qt-rsync:")
+        or line.startswith("[qpy-rsync:")
+        or line.startswith("=====")
+    ):
+        set_colour(QColor("#D97706"))
+        fmt.setFontWeight(QFont.Weight.Bold)
+        return fmt
+    base = palette.color(QPalette.ColorRole.Base)
+    dark = (
+        base.red() * 299 + base.green() * 587 + base.blue() * 114
+    ) // 255 < 128
+    if is_rsync_backup_line(line):
+        set_colour(QColor("#F472B6" if dark else "#DB2777"))
+        return fmt
+    if (
+        line.startswith("found tree basis:")
+        or line.startswith("verified tree basis:")
+    ) and parse_tree_basis_line(line) is not None:
+        set_colour(QColor("#60A5FA" if dark else "#2563EB"))
+        return fmt
+    if parse_sync_progress(line) is not None and (
+        "to-chk=" in line or "ir-chk=" in line
+    ):
+        set_colour(QColor("#9CA3AF" if dark else "#6B7280"))
+        fmt.setFontItalic(True)
+        return fmt
+    lowered = line.lower()
+    if "--fuzzy-tree: supported" in lowered:
+        set_colour(QColor("#15803D"))
+        return fmt
+    if (
+        "--fuzzy-tree: not supported" in lowered
+        or "does not support tree-basis detection" in lowered
+    ):
+        set_colour(QColor("#B45309"))
+        return fmt
+    # Itemized lines reach the display as "<code> <path>".
+    split = line.find(" ")
+    if split > 0:
+        code = line[:split]
+        if code == "*deleting":
+            set_colour(action_colour(3))
+            return fmt
+        if len(code) >= 11:
+            attrs = code[2:11]
+            if "+" in attrs:
+                set_colour(action_colour(0))
+                return fmt
+            if code[0] in "><ch":
+                set_colour(action_colour(1))
+                return fmt
+            set_colour(action_colour(2))
+            return fmt
+    if any(word in lowered for word in ("fail", "error", "cancel", "mismatch")):
+        set_colour(QColor("#DC2626"))
+    elif any(word in lowered for word in ("complete", "matched")):
+        set_colour(QColor("#15803D"))
+    elif "warning" in lowered:
+        set_colour(QColor("#B45309"))
+    return fmt
+
+
+class RsyncOutputWindow(QDialog):
+    """Modeless live tail window, reused as the journal/rsync log viewer.
+
+    Embedded instances live in the main window's comparison stack instead
+    of a top-level dialog and share the main window's search bar (C41).
+    """
+
+    closed = Signal()
+    search_state_changed = Signal()
+
+    def __init__(
+        self, parent: QWidget | None = None, embedded: bool = False
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("rsync output")
-        self.setModal(False)
-        apply_close_only_hints(self)
-        apply_saved_dialog_size(self, "log-viewer", (900, 540))
-        if parent is not None:
-            frame = parent.window().frameGeometry()
-            self.move(
-                frame.center().x() - self.width() // 2,
-                frame.center().y() - self.height() // 2,
-            )
+        self._embedded = bool(embedded)
+        if self._embedded:
+            self.setWindowFlags(Qt.WindowType.Widget)
+        else:
+            self.setWindowTitle("rsync output")
+            self.setModal(False)
+            apply_close_only_hints(self)
+            apply_saved_dialog_size(self, "log-viewer", (900, 540))
+            if parent is not None:
+                frame = parent.window().frameGeometry()
+                self.move(
+                    frame.center().x() - self.width() // 2,
+                    frame.center().y() - self.height() // 2,
+                )
         self._mode = "tail"
         self._base_title = ""
         self._log_path = ""
@@ -117,8 +230,42 @@ class RsyncOutputWindow(QDialog):
         self._apply_current_colours()
 
         layout = QVBoxLayout(self)
-        # Search row, mirroring the main window's search field.
-        search_row = QHBoxLayout()
+        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setSpacing(2)
+        bar_height = max(22, self.fontMetrics().height() + 4)
+
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(3)
+        # Left: the log file name (full path in its tooltip) and the
+        # disabled-logging note; the status text sits next to them.
+        self.path_label = QLabel(self)
+        self.path_label.setObjectName("rsync-output-path")
+        self.path_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.path_label.hide()
+        top.addWidget(self.path_label)
+        self.log_disabled_label = QLabel("(rsync log disabled)", self)
+        self.log_disabled_label.setObjectName("rsync-output-log-disabled")
+        self.log_disabled_label.setTextFormat(Qt.TextFormat.PlainText)
+        disabled_palette = self.log_disabled_label.palette()
+        disabled_palette.setColor(
+            QPalette.ColorRole.WindowText, QColor("#D97706")
+        )
+        self.log_disabled_label.setPalette(disabled_palette)
+        self.log_disabled_label.setToolTip(
+            "The raw rsync log is currently disabled. Enable logging and "
+            "Log raw rsync output in Settings > Logging to keep it up to date."
+        )
+        self.log_disabled_label.hide()
+        top.addWidget(self.log_disabled_label)
+        self.status = QLabel(self)
+        self.status.setObjectName("rsync-output-status")
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        top.addWidget(self.status)
+        top.addStretch(1)
+
+        # Center: the standalone search field lives in the toolbar; the
+        # docked viewer hides these widgets and uses the main search bar.
         self.search_previous_button = QToolButton(self)
         self.search_previous_button.setIcon(search_previous_icon())
         self.search_previous_button.setAccessibleName(
@@ -127,22 +274,28 @@ class RsyncOutputWindow(QDialog):
         self.search_previous_button.setToolTip(
             "Previous match (Ctrl+Shift+G)"
         )
+        self.search_previous_button.setIconSize(QSize(16, 16))
+        self.search_previous_button.setFixedSize(bar_height, bar_height)
         self.search_previous_button.hide()
         self.search_previous_button.clicked.connect(self.find_previous)
-        search_row.addWidget(self.search_previous_button)
+        top.addWidget(self.search_previous_button)
         self.search_next_button = QToolButton(self)
         self.search_next_button.setIcon(search_next_icon())
         self.search_next_button.setAccessibleName("Next log search match")
         self.search_next_button.setToolTip("Next match (Ctrl+G)")
+        self.search_next_button.setIconSize(QSize(16, 16))
+        self.search_next_button.setFixedSize(bar_height, bar_height)
         self.search_next_button.hide()
         self.search_next_button.clicked.connect(self.find_next)
-        search_row.addWidget(self.search_next_button)
+        top.addWidget(self.search_next_button)
         self.search_edit = QLineEdit(self)
         self.search_edit.setObjectName("log-search-edit")
         self.search_edit.installEventFilter(self)
         self.search_edit.setPlaceholderText("Search the log...")
         self.search_edit.setClearButtonEnabled(True)
-        self.search_edit.setMinimumWidth(120)
+        self.search_edit.setMinimumWidth(160)
+        self.search_edit.setMaximumWidth(320)
+        self.search_edit.setFixedHeight(bar_height)
         self.search_edit.setToolTip(
             "Find text in the log, as plain text or a shell pattern "
             "(* ? [ ]); with “Use regular expressions in search” on "
@@ -151,60 +304,15 @@ class RsyncOutputWindow(QDialog):
             "the previous one, Ctrl+G repeats it from anywhere.\n\n"
             "Shortcut: Ctrl+F"
         )
-        search_row.addWidget(self.search_edit, 1)
+        top.addWidget(self.search_edit)
         self.search_status = QLabel(self)
         self.search_status.setObjectName("log-search-status")
         self.search_status.setToolTip("Search matches in the log")
         self.search_status.setMinimumWidth(52)
         self.search_status.hide()
-        search_row.addWidget(self.search_status)
-        layout.addLayout(search_row)
+        top.addWidget(self.search_status)
+        top.addStretch(1)
 
-        self._search_timer = QTimer(self)
-        self._search_timer.setSingleShot(True)
-        self._search_timer.setInterval(250)
-        self._search_timer.timeout.connect(self._search_timed_out)
-        self.search_edit.textChanged.connect(
-            lambda _text: self._search_timer.start()
-        )
-        self.search_edit.returnPressed.connect(self.find_next)
-        QShortcut(QKeySequence("Ctrl+F"), self, activated=self.focus_search)
-        QShortcut(QKeySequence("Ctrl+G"), self, activated=self.find_next)
-        QShortcut(
-            QKeySequence("Ctrl+Shift+G"), self, activated=self.find_previous
-        )
-
-        self.view = QPlainTextEdit(self)
-        self.view.setObjectName("rsync-output-view")
-        self.view.setReadOnly(True)
-        self.view.setMaximumBlockCount(MAX_DOCUMENT_BLOCKS)
-        self.view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self.view.setFont(
-            QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        )
-        layout.addWidget(self.view, 1)
-
-        self._scroll_timer = QTimer(self)
-        self._scroll_timer.setSingleShot(True)
-        self._scroll_timer.timeout.connect(self._scroll_to_bottom_if_following)
-        self._follow_scroll_pending = False
-        self._adjusting_follow_scroll = False
-        vertical = self.view.verticalScrollBar()
-        vertical.rangeChanged.connect(self._on_scroll_range_changed)
-        vertical.valueChanged.connect(self._on_scroll_value_changed)
-        self._flush_timer = QTimer(self)
-        self._flush_timer.setSingleShot(True)
-        self._flush_timer.setInterval(0)
-        self._flush_timer.timeout.connect(self._flush_live_batch)
-
-        bottom = QHBoxLayout()
-        self.status = QLabel(self)
-        self.status.setObjectName("rsync-output-status")
-        # A long log path must not widen the window past its saved size.
-        self.status.setSizePolicy(
-            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
-        )
-        bottom.addWidget(self.status, 1)
         self.nav_start = self._nav_button(
             "log-viewer-start",
             "Jump to the beginning of the log",
@@ -235,22 +343,16 @@ class RsyncOutputWindow(QDialog):
             self.nav_next,
             self.nav_end,
         ):
-            bottom.addWidget(button)
-        self.reload_button = QPushButton("Reload", self)
-        self.reload_button.setObjectName("log-viewer-reload")
-        self.reload_button.setToolTip(
-            "Reload the log file from disk. New lines also arrive "
-            "automatically while this viewer is open."
-        )
-        self.reload_button.setVisible(False)
-        self.reload_button.clicked.connect(self.reload_log_file)
-        bottom.addWidget(self.reload_button)
-        self._tail_timer = QTimer(self)
-        self._tail_timer.setInterval(750)
-        self._tail_timer.timeout.connect(self.append_new_log_data)
-        self.follow_checkbox = QCheckBox("Follow tail", self)
+            button.setIconSize(QSize(16, 16))
+            button.setFixedSize(bar_height, bar_height)
+            top.addWidget(button)
+        top.addStretch(1)
+
+        # Right: Follow before Reload, then Clear/Copy/Close.
+        self.follow_checkbox = QCheckBox("Follow", self)
         self.follow_checkbox.setObjectName("rsync-output-follow")
         self.follow_checkbox.setChecked(True)
+        self.follow_checkbox.setMaximumHeight(bar_height)
         self.follow_checkbox.setToolTip(
             "Keep the newest output at the bottom. Uncheck or scroll up to "
             "read earlier output while the run continues."
@@ -258,22 +360,85 @@ class RsyncOutputWindow(QDialog):
         self.follow_checkbox.toggled.connect(
             lambda on: self._scroll_to_bottom_if_following() if on else None
         )
-        bottom.addWidget(self.follow_checkbox)
-        clear_button = QPushButton("Clear", self)
-        clear_button.setObjectName("rsync-output-clear")
-        clear_button.clicked.connect(self._clear)
-        bottom.addWidget(clear_button)
-        copy_button = QPushButton("Copy all", self)
-        copy_button.setObjectName("rsync-output-copy")
-        copy_button.clicked.connect(
-            lambda: QApplication.clipboard().setText(self.view.toPlainText())
+        top.addWidget(self.follow_checkbox)
+        self.reload_button = QPushButton("Reload", self)
+        self.reload_button.setObjectName("log-viewer-reload")
+        self.reload_button.setFixedHeight(bar_height)
+        self.reload_button.setToolTip(
+            "Reload the log file from disk. New lines also arrive "
+            "automatically while this viewer is open."
         )
-        bottom.addWidget(copy_button)
-        close_button = QPushButton("Close", self)
-        close_button.setObjectName("rsync-output-close")
-        close_button.clicked.connect(self.close)
-        bottom.addWidget(close_button)
-        layout.addLayout(bottom)
+        self.reload_button.setVisible(False)
+        self.reload_button.clicked.connect(self.reload_log_file)
+        top.addWidget(self.reload_button)
+        self._tail_timer = QTimer(self)
+        self._tail_timer.setInterval(750)
+        self._tail_timer.timeout.connect(self.append_new_log_data)
+        self.clear_button = QPushButton("Clear", self)
+        self.clear_button.setObjectName("rsync-output-clear")
+        self.clear_button.setFixedHeight(bar_height)
+        self.clear_button.clicked.connect(self._clear)
+        top.addWidget(self.clear_button)
+        self.copy_button = QPushButton("Copy all", self)
+        self.copy_button.setObjectName("rsync-output-copy")
+        self.copy_button.setFixedHeight(bar_height)
+        self.copy_button.clicked.connect(
+            lambda: QApplication.clipboard().setText(self.view.toPlainText())
+            if hasattr(self, "view")
+            else None
+        )
+        top.addWidget(self.copy_button)
+        self.close_button = QPushButton("Close", self)
+        self.close_button.setObjectName("rsync-output-close")
+        self.close_button.setFixedHeight(bar_height)
+        self.close_button.clicked.connect(self.close)
+        top.addWidget(self.close_button)
+        layout.addLayout(top)
+
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.setInterval(250)
+        self._search_timer.timeout.connect(self._search_timed_out)
+        self.search_edit.textChanged.connect(
+            lambda _text: self._search_timer.start()
+        )
+        self.search_edit.returnPressed.connect(self.find_next)
+        if self._embedded:
+            self.search_previous_button.hide()
+            self.search_next_button.hide()
+            self.search_edit.hide()
+            self.search_status.hide()
+        else:
+            QShortcut(QKeySequence("Ctrl+F"), self, activated=self.focus_search)
+            QShortcut(QKeySequence("Ctrl+G"), self, activated=self.find_next)
+            QShortcut(
+                QKeySequence("Ctrl+Shift+G"),
+                self,
+                activated=self.find_previous,
+            )
+
+        self.view = QPlainTextEdit(self)
+        self.view.setObjectName("rsync-output-view")
+        self.view.setReadOnly(True)
+        self.view.setMaximumBlockCount(MAX_DOCUMENT_BLOCKS)
+        self.view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.view.setFont(
+            QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        )
+        layout.addWidget(self.view, 1)
+
+        self._scroll_timer = QTimer(self)
+        self._scroll_timer.setSingleShot(True)
+        self._scroll_timer.timeout.connect(self._scroll_to_bottom_if_following)
+        self._follow_scroll_pending = False
+        self._adjusting_follow_scroll = False
+        vertical = self.view.verticalScrollBar()
+        vertical.rangeChanged.connect(self._on_scroll_range_changed)
+        vertical.valueChanged.connect(self._on_scroll_value_changed)
+        self._flush_timer = QTimer(self)
+        self._flush_timer.setSingleShot(True)
+        self._flush_timer.setInterval(0)
+        self._flush_timer.timeout.connect(self._flush_live_batch)
 
     def _nav_button(self, name, tip, icon, slot):
         button = QToolButton(self)
@@ -287,19 +452,10 @@ class RsyncOutputWindow(QDialog):
         return button
 
     def _apply_current_colours(self) -> None:
-        colours = current_colours()
-        mapping = (
-            ChangeAction.CREATE,
-            ChangeAction.UPDATE_CONTENT,
-            ChangeAction.UPDATE_METADATA,
-            ChangeAction.DELETE,
-            ChangeAction.DESTINATION_ONLY,
-        )
-        values = []
-        for action, default in zip(mapping, DEFAULT_ACTION_COLOURS):
-            value = colours.get(action)
-            values.append(value if value else default)
-        self._action_colours = values
+        self._action_colours = action_colour_list()
+
+    def is_embedded(self) -> bool:
+        return self._embedded
 
     def set_action_colours(self, _colours: object = None) -> None:
         self._apply_current_colours()
@@ -325,16 +481,23 @@ class RsyncOutputWindow(QDialog):
         self._base_title = title
         self.setWindowTitle(f"rsync output — {title}")
         self.view.clear()
+        self.path_label.clear()
+        self.path_label.hide()
+        self.log_disabled_label.hide()
         self.follow_checkbox.setChecked(True)
+        self.status.show()
         self.status.setText("Running…")
         if command_line:
             self.append_line("$ " + command_line)
         self._reset_stale_window_state()
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        if not self._embedded:
+            self.show()
+            self.raise_()
+            self.activateWindow()
 
-    def show_log_file(self, title: str, path: str) -> None:
+    def show_log_file(
+        self, title: str, path: str, rsync_logging_disabled: bool = False
+    ) -> None:
         self._mode = "viewer"
         self._base_title = title
         self._log_path = path
@@ -342,6 +505,12 @@ class RsyncOutputWindow(QDialog):
         self.follow_checkbox.setVisible(True)
         self.follow_checkbox.setChecked(False)
         self.reload_button.setVisible(True)
+        self.path_label.setText(f"Log: {Path(path).name}")
+        self.path_label.setToolTip(str(Path(path)))
+        self.path_label.show()
+        self.log_disabled_label.setVisible(bool(rsync_logging_disabled))
+        self.status.clear()
+        self.status.hide()
         for button in (
             self.nav_start,
             self.nav_prev,
@@ -352,9 +521,25 @@ class RsyncOutputWindow(QDialog):
         self.load_log_file()
         self._tail_timer.start()
         self._reset_stale_window_state()
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        if not self._embedded:
+            self.show()
+            self.raise_()
+            self.activateWindow()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        super().closeEvent(event)
+        if self._embedded:
+            self.closed.emit()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        # QDialog's default Esc handling hides a docked viewer without a
+        # close event; route Esc through close() so the main window can
+        # restore the comparison pane.
+        if self._embedded and event.key() == Qt.Key.Key_Escape:
+            event.accept()
+            self.close()
+            return
+        super().keyPressEvent(event)
 
     def _reset_stale_window_state(self) -> None:
         if not self.isVisible() and (
@@ -388,7 +573,8 @@ class RsyncOutputWindow(QDialog):
                 raw = handle.read()
                 self._log_offset = handle.tell()
         except OSError:
-            self.status.setText(f"Could not open {self._log_path}")
+            self.status.setText("Could not open log file")
+            self.status.show()
             return
         content = raw.decode("utf-8", errors="replace")
         content = content.replace("\r\n", "\n").replace("\r", "\n")
@@ -401,11 +587,11 @@ class RsyncOutputWindow(QDialog):
         display = [viewer_display_line(line) for line in lines[keep_from:]]
         self.append_lines(display)
         if truncated or line_truncated:
-            self.status.setText(
-                f"{self._log_path} (showing the last {len(display)} lines)"
-            )
+            self.status.setText(f"Showing the last {len(display)} lines")
+            self.status.show()
         else:
-            self.status.setText(self._log_path)
+            self.status.clear()
+            self.status.hide()
         self.jump_to_last()
 
     def reload_log_file(self) -> None:
@@ -560,6 +746,7 @@ class RsyncOutputWindow(QDialog):
 
     def finish_run(self, status: str) -> None:
         self.status.setText(status)
+        self.status.show()
         self.setWindowTitle(
             f"rsync output — {self._base_title} (finished)"
         )
@@ -573,61 +760,7 @@ class RsyncOutputWindow(QDialog):
         return self.follow_checkbox.isChecked()
 
     def _format_for_line(self, line: str) -> QTextCharFormat:
-        fmt = QTextCharFormat()
-        base = self.view.palette().color(self.view.palette().ColorRole.Text)
-        fmt.setForeground(base)
-        if is_entry_start(line) or line.startswith("$ "):
-            fmt.setForeground(QColor("#D97706"))
-            fmt.setFontWeight(QFont.Weight.Bold)
-            return fmt
-        palette_base = self.view.palette().color(
-            self.view.palette().ColorRole.Base
-        )
-        dark = (
-            palette_base.red() * 299
-            + palette_base.green() * 587
-            + palette_base.blue() * 114
-        ) // 255 < 128
-        if is_rsync_backup_line(line):
-            fmt.setForeground(QColor("#F472B6" if dark else "#DB2777"))
-            return fmt
-        if (
-            line.startswith("found tree basis:")
-            or line.startswith("verified tree basis:")
-        ) and parse_tree_basis_line(line) is not None:
-            fmt.setForeground(QColor("#60A5FA" if dark else "#2563EB"))
-            return fmt
-        if parse_sync_progress(line) is not None:
-            fmt.setForeground(QColor("#9CA3AF" if dark else "#6B7280"))
-            fmt.setFontItalic(True)
-            return fmt
-        split = line.find(" ")
-        if split > 0:
-            code = line[:split]
-            if code == "*deleting":
-                fmt.setForeground(QColor(self._action_colours[3]))
-                return fmt
-            if len(code) >= 11:
-                attrs = code[2:11]
-                if "+" in attrs:
-                    fmt.setForeground(QColor(self._action_colours[0]))
-                    return fmt
-                if code[0] in "><ch":
-                    fmt.setForeground(QColor(self._action_colours[1]))
-                    return fmt
-                fmt.setForeground(QColor(self._action_colours[2]))
-                return fmt
-        lowered = line.lower()
-        if any(
-            word in lowered
-            for word in ("fail", "error", "cancel", "mismatch")
-        ):
-            fmt.setForeground(QColor("#DC2626"))
-        elif any(word in lowered for word in ("complete", "matched")):
-            fmt.setForeground(QColor("#15803D"))
-        elif "warning" in lowered:
-            fmt.setForeground(QColor("#B45309"))
-        return fmt
+        return log_line_format(line, self.view.palette(), self._action_colours)
 
     # ------------------------------------------------------------------
     # Entry navigation
@@ -769,12 +902,15 @@ class RsyncOutputWindow(QDialog):
         self._search_matches = []
         self._search_position = -1
         has_text = bool(raw)
-        self.search_status.setVisible(has_text)
+        if not self._embedded:
+            self.search_status.setVisible(has_text)
         if not has_text:
             self.search_status.clear()
-            self.search_previous_button.hide()
-            self.search_next_button.hide()
+            if not self._embedded:
+                self.search_previous_button.hide()
+                self.search_next_button.hide()
             self._update_search_highlights()
+            self.search_state_changed.emit()
             return
         regex_mode = bool(app_settings().value("search/regex", False, type=bool))
         is_glob = any(character in raw for character in "*?[")
@@ -811,14 +947,16 @@ class RsyncOutputWindow(QDialog):
                                 )
                             )
                     block = block.next()
-        self.search_previous_button.setVisible(bool(self._search_matches))
-        self.search_next_button.setVisible(bool(self._search_matches))
+        if not self._embedded:
+            self.search_previous_button.setVisible(bool(self._search_matches))
+            self.search_next_button.setVisible(bool(self._search_matches))
         self.search_status.setText(
             "no match"
             if not self._search_matches
             else f"0/{len(self._search_matches)}"
         )
         self._update_search_highlights()
+        self.search_state_changed.emit()
 
     def _update_search_highlights(self) -> None:
         from PySide6.QtWidgets import QTextEdit
@@ -870,6 +1008,7 @@ class RsyncOutputWindow(QDialog):
         self.search_status.setText(
             f"{self._search_position + 1}/{len(matches)}"
         )
+        self.search_state_changed.emit()
 
     def find_next(self) -> None:
         raw = self.search_edit.text().strip()
@@ -890,3 +1029,23 @@ class RsyncOutputWindow(QDialog):
         if raw != self._search_text or not self._search_matches:
             self._refresh_search_matches()
         self._step_search(-1)
+
+    # Docked mode: the main window's search bar drives this viewer.
+    def docked_search_count(self) -> int:
+        return len(self._search_matches)
+
+    def docked_search_status(self) -> str:
+        return self.search_status.text()
+
+    def set_docked_search_query(self, text: str) -> None:
+        self._search_timer.stop()
+        blocked = self.search_edit.blockSignals(True)
+        if self.search_edit.text() != text:
+            self.search_edit.setText(text)
+        self.search_edit.blockSignals(blocked)
+        self._refresh_search_matches()
+
+    def step_docked_search(self, direction: int, focus_result: bool) -> None:
+        self._step_search(direction)
+        if focus_result:
+            self.view.setFocus()

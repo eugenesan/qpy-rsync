@@ -60,6 +60,7 @@ from PySide6.QtWidgets import (
     QTreeView,
     QPushButton,
     QSplitter,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -512,6 +513,10 @@ class MainWindow(QMainWindow):
         self._live_output_requested = False
         self._live_output_window = None
         self._viewer_window = None
+        self._embedded_log_window = None
+        self._log_instead_of_comparison = True
+        self._log_replaces_comparison = False
+        self._log_viewer_instead_action = None
         self._sync_dry_run = False
         self._last_plan_summary: str | None = None
         self._verify_state = "idle"
@@ -872,6 +877,20 @@ class MainWindow(QMainWindow):
                 lambda _checked=False, m=mode: self._set_layout_mode(m)
             )
             self.layout_actions[mode] = action
+        self.layout_menu.addSeparator()
+        self._log_viewer_instead_action = self.layout_menu.add_keyed_action(
+            "Log viewer instead of comparison", "L"
+        )
+        self._log_viewer_instead_action.setCheckable(True)
+        self._log_viewer_instead_action.setChecked(True)
+        self._log_viewer_instead_action.setToolTip(
+            "Show the live output or log viewer in the comparison area "
+            "instead of a separate window. The comparison is hidden, not "
+            "destroyed, and Close brings it back."
+        )
+        self._log_viewer_instead_action.toggled.connect(
+            self._set_log_instead_of_comparison
+        )
         self.layout_button = QToolButton()
         self.layout_button.setIcon(layout_mode_icon())
         self.layout_button.setToolTip("Compare layout")
@@ -1021,7 +1040,9 @@ class MainWindow(QMainWindow):
         splitter = QSplitter(Qt.Orientation.Vertical)
         self.main_splitter = splitter
         splitter.splitterMoved.connect(self._main_splitter_moved)
-        splitter.addWidget(self.comparison)
+        self.comparison_stack = QStackedWidget(splitter)
+        self.comparison_stack.addWidget(self.comparison)
+        splitter.addWidget(self.comparison_stack)
         self.log_panel = QWidget(self)
         log_panel = self.log_panel
         log_layout = QHBoxLayout(log_panel)
@@ -2567,6 +2588,85 @@ class MainWindow(QMainWindow):
             f"Cleared: {', '.join(cleared)}." if cleared else "No logs cleared."
         )
 
+    def _ensure_embedded_log_window(self):
+        if self._embedded_log_window is None:
+            from .output_window import RsyncOutputWindow
+
+            viewer = RsyncOutputWindow(self.comparison_stack, embedded=True)
+            viewer.set_action_colours()
+            viewer.closed.connect(self._restore_comparison_from_log)
+            viewer.search_state_changed.connect(self._sync_search_ui_from_viewer)
+            self.comparison_stack.addWidget(viewer)
+            self._embedded_log_window = viewer
+        return self._embedded_log_window
+
+    def _show_embedded_log_window(self):
+        viewer = self._ensure_embedded_log_window()
+        self._log_replaces_comparison = True
+        self.comparison_stack.setCurrentWidget(viewer)
+        viewer.show()
+        self.comparison.search_edit.setPlaceholderText("Search the log...")
+        return viewer
+
+    def _restore_comparison_from_log(self) -> None:
+        if getattr(self, "comparison_stack", None) is None:
+            return
+        self._log_replaces_comparison = False
+        self.comparison_stack.setCurrentWidget(self.comparison)
+        self.comparison.search_edit.setPlaceholderText("Search the list...")
+        self.comparison._run_search(jump=False)
+
+    def log_docked(self) -> bool:
+        return (
+            getattr(self, "_log_replaces_comparison", False)
+            and getattr(self, "comparison_stack", None) is not None
+            and getattr(self, "_embedded_log_window", None) is not None
+            and self.comparison_stack.currentWidget()
+            is self._embedded_log_window
+        )
+
+    def _sync_search_ui_from_viewer(self) -> None:
+        if not self.log_docked():
+            return
+        viewer = self._embedded_log_window
+        search = self.comparison.search_edit
+        has_text = bool(search.text().strip())
+        count = viewer.docked_search_count()
+        self.comparison.search_status.setVisible(has_text)
+        self.comparison.search_previous_button.setVisible(has_text and count > 0)
+        self.comparison.search_next_button.setVisible(has_text and count > 0)
+        if not has_text:
+            self.comparison.search_status.clear()
+            return
+        self.comparison.search_status.setText(viewer.docked_search_status())
+
+    def docked_search_refresh(self, text: str, *, jump: bool = True) -> None:
+        viewer = getattr(self, "_embedded_log_window", None)
+        if viewer is None:
+            return
+        viewer.set_docked_search_query(text)
+        self._sync_search_ui_from_viewer()
+        if jump and text.strip() and viewer.docked_search_count() > 0:
+            viewer.step_docked_search(1, False)
+            self._sync_search_ui_from_viewer()
+
+    def docked_search_step(self, direction: int, focus_result: bool) -> None:
+        viewer = getattr(self, "_embedded_log_window", None)
+        if viewer is None:
+            return
+        if viewer.docked_search_count() == 0:
+            viewer.set_docked_search_query(self.comparison.search_edit.text())
+            if viewer.docked_search_count() == 0:
+                self._sync_search_ui_from_viewer()
+                return
+        viewer.step_docked_search(direction, focus_result)
+        self._sync_search_ui_from_viewer()
+
+    def _set_log_instead_of_comparison(self, on: bool) -> None:
+        self._log_instead_of_comparison = bool(on)
+        if not on and self._log_replaces_comparison:
+            self._restore_comparison_from_log()
+
     def _view_journal_log(self) -> None:
         self._show_log_viewer("journal log", self._log_file_path)
 
@@ -2576,9 +2676,24 @@ class MainWindow(QMainWindow):
     def _show_log_viewer(self, title: str, path: object) -> None:
         from .output_window import RsyncOutputWindow
 
-        if self._viewer_window is None:
-            self._viewer_window = RsyncOutputWindow(self)
-        self._viewer_window.show_log_file(title, str(path))
+        if not Path(path).exists():
+            self._set_status(f"The {title} log has no records yet.", "warning")
+            return
+        rsync_logging_disabled = (
+            title == "rsync log" and not self._rsync_output_logging
+        )
+        if self._log_instead_of_comparison:
+            self._show_embedded_log_window()
+            self._viewer_window = self._embedded_log_window
+        else:
+            if self._viewer_window is None or self._viewer_window.is_embedded():
+                self._viewer_window = RsyncOutputWindow(self)
+                self._viewer_window.set_action_colours()
+        self._viewer_window.show_log_file(
+            title, str(path), rsync_logging_disabled
+        )
+        if self.log_docked():
+            self.docked_search_refresh(self.comparison.search_edit.text())
 
     def _open_rsync_log_file(self) -> None:
         if not (self._log_file_enabled and self._rsync_output_logging):
@@ -2795,6 +2910,8 @@ class MainWindow(QMainWindow):
             self._live_output_window.set_action_colours()
         if self._viewer_window is not None:
             self._viewer_window.set_action_colours()
+        if self._embedded_log_window is not None:
+            self._embedded_log_window.set_action_colours()
 
     def _add_filter_phrase(self, label: str, path: object) -> None:
         """Add an rsync exclude rule produced by the context menu."""
@@ -4926,8 +5043,14 @@ class MainWindow(QMainWindow):
             return
         from .output_window import RsyncOutputWindow
 
-        if self._live_output_window is None:
+        if self._log_instead_of_comparison:
+            self._show_embedded_log_window()
+            self._live_output_window = self._embedded_log_window
+        elif self._live_output_window is None or (
+            self._live_output_window.is_embedded()
+        ):
             self._live_output_window = RsyncOutputWindow(self)
+            self._live_output_window.set_action_colours()
         argv = spec.argv() if hasattr(spec, "argv") else [str(spec)]
         title = (
             "synchronization dry run"
@@ -4937,6 +5060,8 @@ class MainWindow(QMainWindow):
         self._live_output_window.begin_run(
             title, shlex.join([str(item) for item in argv])
         )
+        if self.log_docked():
+            self.docked_search_refresh(self.comparison.search_edit.text())
 
     def _append_live_line(self, line: str) -> None:
         if not self._live_output_requested or self._live_output_window is None:
@@ -5660,6 +5785,8 @@ class MainWindow(QMainWindow):
         self._focus_named_pane(panes[(current + direction) % len(panes)])
 
     def _on_search_text_changed(self, text: str) -> None:
+        if self.log_docked():
+            return
         if not text.strip() or getattr(self, "_search_origin_valid", False):
             return
         focus = QApplication.focusWidget()
@@ -5679,6 +5806,9 @@ class MainWindow(QMainWindow):
         self._search_origin_valid = True
 
     def _restore_search_focus(self) -> None:
+        if self.log_docked():
+            self._search_origin_valid = False
+            return
         if not getattr(self, "_search_origin_valid", False):
             return
         self._search_origin_valid = False
@@ -5741,6 +5871,7 @@ class MainWindow(QMainWindow):
         self._add_shortcut("Tab", lambda: self._cycle_pane(1))
         self._add_shortcut("Shift+Tab", lambda: self._cycle_pane(-1))
         self.comparison.search_edit.textChanged.connect(self._on_search_text_changed)
+        self.comparison._search_delegate = self
         for key, name in (
             ("Ctrl+W", "overview"),
             ("Ctrl+S", "source"),
@@ -7268,12 +7399,33 @@ class MainWindow(QMainWindow):
             cursor.insertBlock()
         time_format = QTextCharFormat()
         time_format.setForeground(QColor("#6b7280"))
-        formats: dict[tuple[bool, str], QTextCharFormat] = {}
+        # Journal lines share the log viewer's colouring (Qt C41); explicit
+        # severities keep their own colours and plain rsync lines stay grey.
+        from .output_window import action_colour_list, log_line_format
+
+        palette = self.log.palette()
+        text_colour = palette.color(QPalette.ColorRole.Text)
+        formats: dict[tuple[str, bool, str], QTextCharFormat] = {}
         for index, (line, rsync, severity, timestamp) in enumerate(journal_entries):
-            key = (rsync, severity)
+            key = (line, rsync, severity)
             content_format = formats.get(key)
             if content_format is None:
-                content_format = self._journal_format(rsync, severity)
+                content_format = log_line_format(
+                    line, palette, action_colour_list()
+                )
+                if severity in ("logsize", "warning", "error", "success") and (
+                    not line.startswith("$ ")
+                ):
+                    content_format.setForeground(
+                        self._journal_format(rsync, severity).foreground().color()
+                    )
+                elif (
+                    rsync
+                    and content_format.foreground().color() == text_colour
+                ):
+                    content_format.setForeground(
+                        self._journal_format(True, severity).foreground().color()
+                    )
                 formats[key] = content_format
             if index:
                 cursor.insertBlock()
@@ -7281,11 +7433,7 @@ class MainWindow(QMainWindow):
             # full timestamp written above.
             shown = timestamp[:8] if re.match(r"^\d{2}:\d{2}:\d{2}", timestamp) else timestamp
             cursor.insertText(f"{shown} ", time_format)
-            command_format = content_format
-            if line.startswith("$ "):
-                command_format = QTextCharFormat()
-                command_format.setForeground(QColor("#D97706"))
-            cursor.insertText(line, command_format)
+            cursor.insertText(line, content_format)
         self.log.setTextCursor(cursor)
         self.log.ensureCursorVisible()
 
