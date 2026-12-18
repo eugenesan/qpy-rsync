@@ -97,8 +97,12 @@ from qpy_rsync.backend.rsync_capabilities import (
     supports_fuzzy_tree,
     version_line,
 )
-from qpy_rsync.backend.tree_basis import TreeBasis, TreeBasisSummary
-from qpy_rsync.backend.sync_progress import parse_sync_progress
+from qpy_rsync.backend.tree_basis import (
+    TreeBasis,
+    TreeBasisSummary,
+    parse_tree_basis_line,
+)
+from qpy_rsync.backend.sync_progress import is_rsync_summary_line, parse_sync_progress
 from qpy_rsync.backend.rsync_command import (
     build_compare_spec,
     build_inventory_spec,
@@ -417,6 +421,7 @@ class MainWindow(QMainWindow):
         self._service.on_fuzzy_unavailable = (
             lambda: setattr(self, "_fuzzy_tree_unavailable", True)
         )
+        self._service.on_tree_basis = self._record_tree_basis
         self._active_profile: SyncProfile | None = None
         self._profile_path: Path | None = None
         self._profile_lock: FileLock | None = None
@@ -504,8 +509,8 @@ class MainWindow(QMainWindow):
         self._sync_service.on_started = self._sync_started
         self._sync_service.on_finished = self._sync_finished
         self._sync_service.on_error = self._sync_error
-        self._sync_service.on_stdout = self._append_rsync_log
-        self._sync_service.on_stderr = self._append_rsync_log
+        self._sync_service.on_stdout = self._append_sync_line
+        self._sync_service.on_stderr = self._append_sync_line
         self._sync_service.on_progress = self._sync_progress
         self._sync_service.on_spec = self._sync_spec
         self._sync_service.on_live_line = self._append_live_line
@@ -5614,6 +5619,7 @@ class MainWindow(QMainWindow):
         self._set_state(f"Started {tool.name}.", "success")
 
     def _comparison_started(self) -> None:
+        self._tree_basis_summary.reset()
         self._decisions_preserved = False
         self._unchanged_loaded = False
         self._update_preserve_button()
@@ -5763,7 +5769,9 @@ class MainWindow(QMainWindow):
         # comparison.set_changes() below emits changes_updated and rebuilds
         # the plan; avoid a second full rebuild here.
         for message in result.parsed.diagnostics:
-            self._append_log(message)
+            if parse_tree_basis_line(message) is None:
+                self._append_log(message)
+        self._journal_tree_basis_summary()
         self._last_compare_count = len(result.parsed.changes)
         if metadata_started:
             self._metadata_pending = True
@@ -7419,6 +7427,23 @@ class MainWindow(QMainWindow):
         if label == "verification":
             return bool(getattr(self, "_rsync_log_verification", True))
         return True
+
+    def _append_sync_line(self, text: str) -> None:
+        """Route one sync-service line: raw log plus journal summaries.
+
+        Qt journals rsync summary lines (the final stats block) while
+        itemized records and per-file tree-basis advisories stay in the
+        raw log; the Tree basis aggregate follows at sync finish.
+        """
+        self._append_rsync_log(text)
+        cleaned = text.strip()
+        if (
+            cleaned
+            and is_rsync_summary_line(cleaned)
+            and parse_tree_basis_line(cleaned) is None
+            and (self._bulk_rsync or not self._rsync_output_logging)
+        ):
+            self._append_log(cleaned)
 
     def _append_rsync_log(self, text: str) -> None:
         # Raw rsync output is opt-in: on a large tree it can reach hundreds of

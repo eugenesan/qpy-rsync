@@ -12,6 +12,7 @@ from qpy_rsync.backend.process_runner import (
     QtProcessRunner,
 )
 from qpy_rsync.backend.rsync_capabilities import is_fuzzy_tree_unknown_option
+from qpy_rsync.backend.tree_basis import parse_tree_basis_line
 from qpy_rsync.backend.rsync_command import build_compare_spec
 from qpy_rsync.core.enums import EndpointKind
 from qpy_rsync.backend.rsync_parser import (
@@ -59,6 +60,9 @@ class CompareService:
         # Set when a remote receiver rejects --fuzzy-tree and the compare is
         # repeated without it, so the window can omit it for this session.
         self.on_fuzzy_unavailable: Callable[[], None] = lambda: None
+        # Patched-rsync tree-basis advisories seen during the compare dry
+        # run; the window aggregates them into the journal summary.
+        self.on_tree_basis: Callable[[object], None] = lambda _basis: None
         self._fuzzy_tree_requested = False
         self._fuzzy_tree_retried = False
         self._compare_profile: SyncProfile | None = None
@@ -158,6 +162,12 @@ class CompareService:
         log_started = perf_counter()
         self.on_log(cleaned)
         self._log_seconds += perf_counter() - log_started
+        basis = parse_tree_basis_line(cleaned)
+        if basis is not None:
+            # Per-file advisories reach the raw log only; the journal gets
+            # the aggregate at compare finish, never these lines.
+            self.on_tree_basis(basis)
+            return
         if self._parse_error is not None:
             return
         parse_started = perf_counter()
@@ -263,7 +273,15 @@ class CompareService:
                 return
             self._parse_seconds += perf_counter() - parse_started
             self._changes = list(parsed.changes)
-            self._diagnostics = list(parsed.diagnostics)
+            self._diagnostics = [
+                line
+                for line in parsed.diagnostics
+                if parse_tree_basis_line(line) is None
+            ]
+            for line in process.stdout.splitlines():
+                basis = parse_tree_basis_line(line)
+                if basis is not None:
+                    self.on_tree_basis(basis)
         parsed = ParseResult(list(self._changes), list(self._diagnostics))
         debug("compare.parsed", changes=len(parsed.changes), diagnostics=len(parsed.diagnostics))
         if (

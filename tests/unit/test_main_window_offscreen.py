@@ -3611,6 +3611,40 @@ def test_log_viewer_instead_toggle_off_uses_standalone_window(tmp_path) -> None:
     application.processEvents()
 
 
+def test_sync_journal_keeps_summaries_and_tree_basis_aggregate() -> None:
+    from qpy_rsync.backend.tree_basis import parse_tree_basis_line
+
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.log.clear()
+    window._rsync_output_logging = True
+    window._begin_bulk_logging()
+    try:
+        basis = parse_tree_basis_line(
+            "found tree basis: old/x.txt => new/x.txt (copy)"
+        )
+        assert basis is not None
+        window._record_tree_basis(basis)
+        window._append_sync_line(
+            "found tree basis: old/x.txt => new/x.txt (copy)"
+        )
+        window._append_sync_line("Number of 4 KiB logical blocks touched: 3")
+        window._journal_tree_basis_summary()
+    finally:
+        window._end_bulk_logging()
+    application.processEvents()
+    text = window.log.toPlainText()
+    assert "Number of 4 KiB logical blocks touched: 3" in text
+    assert "Tree basis: 1 match(es) - link 0, copy 1, delta 0" in text
+    assert "found tree basis:" not in text
+    assert "found tree basis:" in window._rsync_log_path.read_text(
+        encoding="utf-8"
+    )
+    window.close()
+    application.processEvents()
+
+
 def test_journal_uses_shared_log_line_colours() -> None:
     application = app()
     app_settings().clear()

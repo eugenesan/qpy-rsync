@@ -186,3 +186,24 @@ def test_compare_journals_remote_support_on_success() -> None:
     service._finish(ProcessResult(0, "", ""))
     assert "Remote rsync --fuzzy-tree: supported" in diagnostics
     assert finished
+
+
+def test_compare_service_routes_tree_basis_out_of_diagnostics() -> None:
+    app()
+    service = CompareService()
+    bases: list[object] = []
+    finished: list[object] = []
+    service.on_tree_basis = bases.append
+    service.on_finished = finished.append
+    service.on_log = lambda _line: None
+    service._stdout_chunk(
+        "sending incremental file list\n"
+        "found tree basis: old/x.txt => new/x.txt (copy)\n"
+        ">f+++++++++|qpy-rsync|8|qpy-rsync|2024/01/01|qpy-rsync|file.txt\n"
+    )
+    service._finish(ProcessResult(0, "", ""))
+    assert [basis.kind for basis in bases] == ["copy"]
+    assert finished
+    diagnostics = finished[0].parsed.diagnostics
+    assert "sending incremental file list" in diagnostics
+    assert not any("found tree basis" in line for line in diagnostics)
