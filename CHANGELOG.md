@@ -31,8 +31,9 @@
   the raw log (never the journal), the "Tree basis: N match(es)…"
   aggregate is journalled after Compare as well as Sync, and rsync
   summary stats are journalled during synchronization.
-- Python view Decisions column is now fixed-width like Qt; narrowing it
-  no longer leaves an empty strip inside the pane.
+- Python view Decisions column is now fixed-width like Qt, including its
+  splitter slot; narrowing neighbouring panes no longer leaves an empty
+  strip inside the pane.
 - Opening a log viewer is blocked while docked live output is running
   (the menu entries disable with an explanatory tooltip, visible because
   the Log/Backup menus now show action tooltips); direct attempts report

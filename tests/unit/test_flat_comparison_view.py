@@ -1102,6 +1102,35 @@ def test_decisions_column_is_fixed_width_without_a_strip() -> None:
     application.processEvents()
 
 
+def test_inflated_saved_decisions_slot_is_clamped_on_restore() -> None:
+    # QSplitter.setSizes can inflate the slot of the fixed-width Decisions
+    # pane (dragging a neighbouring handle, then saved state); the widget
+    # stays 58px wide inside its slot, leaving a blank strip beside the
+    # column. Restoring must pin the slot back to the fixed width.
+    from qpy_rsync.storage.plain_state import ints_to_text
+    from qpy_rsync.storage.settings import app_settings
+
+    application = app()
+    app_settings().clear()
+    app_settings().setValue(
+        "comparison/flat-splitter", ints_to_text([500, 120, 500])
+    )
+    app_settings().sync()
+    view = FlatComparisonView()
+    view.resize(1200, 300)
+    view.show()
+    application.processEvents()
+    assert view.splitter.sizes()[1] == view.action.width()
+    # Live handle moves clamp the same way (excess to the far pane).
+    view.splitter.setSizes([500, 120, 500])
+    application.processEvents()
+    view._clamp_action_slot(0, 0)
+    application.processEvents()
+    assert view.splitter.sizes()[1] == view.action.width()
+    view.close()
+    application.processEvents()
+
+
 def test_decisions_pane_pointer_click_focuses_pane() -> None:
     from PySide6.QtCore import QEvent, QPointF
     from PySide6.QtGui import QMouseEvent

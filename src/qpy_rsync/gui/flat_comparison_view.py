@@ -703,6 +703,7 @@ class FlatComparisonView(QWidget):
         # Set by the main window (C41): while the log viewer is docked in
         # place of the comparison, search drives the viewer instead.
         self._search_delegate = None
+        self.splitter.splitterMoved.connect(self._clamp_action_slot)
         self.splitter.splitterMoved.connect(lambda _position, _index: self.save_view_state())
         self.source.horizontalHeader().sectionResized.connect(lambda _logical, _old, _new: self.save_view_state())
         self.destination.horizontalHeader().sectionResized.connect(
@@ -2205,10 +2206,44 @@ class FlatComparisonView(QWidget):
             for logical in range(header.count())
         )
 
+    def _clamped_splitter_sizes(self, sizes: list[int]) -> list[int]:
+        """Splitter sizes with the Decisions slot pinned to its fixed width.
+
+        ``QSplitter.setSizes`` happily inflates the slot of a fixed-width
+        widget (and ``sizes()`` then reports the inflated slot), leaving a
+        blank strip beside the Decisions column. The excess goes to the
+        destination pane in saved form.
+        """
+        sizes = list(sizes)
+        if len(sizes) >= 3:
+            excess = sizes[1] - ACTION_PANE_WIDTH
+            sizes[1] = ACTION_PANE_WIDTH
+            sizes[0] = max(0, sizes[0] + excess)
+        return sizes
+
+    def _clamp_action_slot(self, _position: int = 0, index: int = 0) -> None:
+        """Keep the Decisions slot at its fixed width while dragging.
+
+        Space taken from a neighbouring pane goes to the pane on the far
+        side of the fixed Decisions pane instead, so both handles keep
+        working with the middle pane pinned.
+        """
+        sizes = self.splitter.sizes()
+        if len(sizes) < 3 or sizes[1] == ACTION_PANE_WIDTH:
+            return
+        excess = sizes[1] - ACTION_PANE_WIDTH
+        sizes[1] = ACTION_PANE_WIDTH
+        if index == 0:
+            sizes[2] = max(0, sizes[2] + excess)
+        else:
+            sizes[0] = max(0, sizes[0] + excess)
+        self.splitter.setSizes(sizes)
+
     def save_view_state(self) -> None:
         settings = app_settings()
         settings.setValue(
-            "comparison/flat-splitter", ints_to_text(self.splitter.sizes())
+            "comparison/flat-splitter",
+            ints_to_text(self._clamped_splitter_sizes(self.splitter.sizes())),
         )
         settings.setValue(
             "comparison/flat-source-header", self._header_state_text(self.source)
@@ -2223,7 +2258,7 @@ class FlatComparisonView(QWidget):
         settings = app_settings()
         sizes = text_to_ints(settings.value("comparison/flat-splitter"))
         if sizes is not None and len(sizes) >= 2:
-            self.splitter.setSizes(sizes)
+            self.splitter.setSizes(self._clamped_splitter_sizes(sizes))
         else:
             self.splitter.setSizes([450, ACTION_PANE_WIDTH, 450])
         # Header entries carry widths and hidden flags.  Mirror the hidden
