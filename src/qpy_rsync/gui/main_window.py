@@ -4944,12 +4944,8 @@ class MainWindow(QMainWindow):
                 getattr(dialog, "live_output_requested", lambda: False)()
             )
             self._sync_dry_run = dry_run
-            if getattr(dialog, "review_log_requested", lambda: False)():
-                self._restore_raw_logging_after_sync = self._rsync_output_logging
-                self._rsync_output_logging = True
             if not accepted:
                 self._live_output_requested = False
-                self._restore_review_logging()
                 self._execution_gate.confirmation_cancelled()
                 self.synchronize_button.setEnabled(True)
                 self.progress_bar.setRange(0, 100)
@@ -5071,14 +5067,6 @@ class MainWindow(QMainWindow):
         self.protect_backup.setEnabled(not busy and self.protect_backup.isEnabled())
         self._set_operation_controls(busy)
 
-    def _restore_review_logging(self) -> None:
-        """Undo a per-run "Review the rsync log afterwards" opt-in."""
-        previous = getattr(self, "_restore_raw_logging_after_sync", None)
-        if previous is None:
-            return
-        self._restore_raw_logging_after_sync = None
-        self._rsync_output_logging = bool(previous)
-
     def _retry_without_fuzzy_tree(self, message: str) -> bool:
         """Repeat once without --fuzzy-tree when a remote rsync rejects it."""
         if (
@@ -5163,6 +5151,15 @@ class MainWindow(QMainWindow):
             if getattr(self, "_sync_dry_run", False)
             else "synchronization"
         )
+        # With raw logging off the live window is the only record of the
+        # run, so it must not discard early lines to the anti-freeze caps.
+        self._live_output_window.set_retain_all(
+            not (
+                self._log_file_enabled
+                and self._rsync_output_logging
+                and self._rsync_log_synchronization
+            )
+        )
         self._live_output_window.begin_run(
             title, shlex.join([str(item) for item in argv])
         )
@@ -5197,7 +5194,6 @@ class MainWindow(QMainWindow):
 
     def _sync_finished(self, result: SyncResult) -> None:
         self._cleanup_dialog_filter()
-        self._restore_review_logging()
         self._finish_live_output(
             "Complete" if result.exit_code == 0 else "Failed"
         )
@@ -5276,7 +5272,6 @@ class MainWindow(QMainWindow):
         self._sync_retry_filter_path = None
         self._sync_retry_plan = None
         self._cleanup_dialog_filter()
-        self._restore_review_logging()
         if self._closing:
             return
         self._log_rsync_elapsed("synchronization")
@@ -7433,8 +7428,6 @@ class MainWindow(QMainWindow):
 
     def _should_log_rsync_run(self) -> bool:
         """Whether the current rsync run label passes the per-run toggles."""
-        if getattr(self, "_restore_raw_logging_after_sync", None) is not None:
-            return True
         label = getattr(self, "_rsync_run_label", "")
         if label == "dry-run":
             return bool(getattr(self, "_rsync_log_compare", True))

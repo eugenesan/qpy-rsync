@@ -11,6 +11,11 @@
 
 ### Backports from qt-rsync
 
+- Live rsync output now retains every line when raw rsync logging is
+  disabled (the window is then the only record of the run, so the
+  anti-freeze burst/document caps no longer discard early output), and
+  the sync dialog's "Review the rsync log afterwards" checkbox was
+  removed along with its temporary raw-logging enable.
 - Fixed hard-link records from --fuzzy-tree compares being parsed as
   bogus "path => first-link" items: only the created path is now kept,
   so tree-basis link matches no longer invent folders in the comparison.

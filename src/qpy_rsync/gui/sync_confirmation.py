@@ -277,16 +277,6 @@ class SyncConfirmationDialog(QDialog):
             "The journal and raw log show the advisory tree-basis lines, "
             "mainly useful with --fuzzy-tree; no files are written."
         )
-        self.review_log_checkbox = QCheckBox(
-            "Review the rsync log afterwards", self
-        )
-        self.review_log_checkbox.setObjectName("confirmation-review-log")
-        self.review_log_checkbox.setToolTip(
-            "Temporarily enable raw rsync logging for this run, without "
-            "changing the saved setting, so every itemized record is written "
-            "to the rsync log. --no-log-file still disables both logs for "
-            "the launch."
-        )
         self.live_output_checkbox = QCheckBox(
             "Show live rsync output", self
         )
@@ -312,7 +302,6 @@ class SyncConfirmationDialog(QDialog):
             lambda checked: self.compare_after_checkbox.setEnabled(not checked)
         )
         left_layout.addWidget(self.dry_run_checkbox)
-        left_layout.addWidget(self.review_log_checkbox)
         left_layout.addWidget(self.live_output_checkbox)
         left_layout.addWidget(self.compare_after_checkbox)
         left_layout.addStretch(1)
@@ -478,8 +467,6 @@ class SyncConfirmationDialog(QDialog):
     def dry_run_requested(self) -> bool:
         return self.dry_run_checkbox.isChecked()
 
-    def review_log_requested(self) -> bool:
-        return self.review_log_checkbox.isChecked()
 
     def live_output_requested(self) -> bool:
         return self.live_output_checkbox.isChecked()

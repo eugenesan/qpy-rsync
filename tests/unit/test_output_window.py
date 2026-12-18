@@ -305,3 +305,25 @@ def test_embedded_viewer_docked_search_and_close_signal(tmp_path) -> None:
     viewer.close()
     app().processEvents()
     assert closed == [True]
+
+
+def test_retain_all_keeps_every_live_line() -> None:
+    app()
+    viewer = RsyncOutputWindow()
+    viewer.begin_run("synchronization", "")
+    # Default caps trim to the newest lines (anti-freeze); the first line
+    # of a 15k-line run is gone.
+    viewer.append_lines([f"line {i}" for i in range(15000)])
+    app().processEvents()
+    assert "line 0" not in viewer.text()
+    assert viewer.view.document().blockCount() <= 10000
+
+    viewer.set_retain_all(True)
+    viewer.begin_run("synchronization", "")
+    viewer.append_lines([f"line {i}" for i in range(15000)])
+    app().processEvents()
+    assert "line 0" in viewer.text()
+    assert "line 14999" in viewer.text()
+    assert viewer.view.document().blockCount() > 10000
+    viewer.close()
+    app().processEvents()

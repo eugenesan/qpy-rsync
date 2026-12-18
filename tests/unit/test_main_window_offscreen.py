@@ -3537,6 +3537,36 @@ def test_live_output_docks_in_comparison_area() -> None:
     application.processEvents()
 
 
+def test_live_output_retains_all_when_raw_logging_disabled() -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+
+    class Spec:
+        def argv(self):
+            return ["rsync", "src/", "dst/"]
+
+    window._live_output_requested = True
+    window._rsync_output_logging = False
+    window._sync_spec(Spec())
+    application.processEvents()
+    assert window._live_output_window._retain_all is True
+    window._finish_live_output("Complete")
+    application.processEvents()
+
+    window._live_output_requested = True
+    window._rsync_output_logging = True
+    window._log_file_enabled = True
+    window._rsync_log_synchronization = True
+    window._sync_spec(Spec())
+    application.processEvents()
+    assert window._live_output_window._retain_all is False
+    window.close()
+    application.processEvents()
+
+
 def test_live_output_blocks_log_viewer_while_docked(tmp_path) -> None:
     application = app()
     app_settings().clear()

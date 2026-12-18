@@ -226,6 +226,7 @@ class RsyncOutputWindow(QDialog):
         self._search_matches: list[tuple[int, int]] = []
         self._search_position = -1
         self._live_lines: list[str] = []
+        self._retain_all = False
         self._action_colours = list(DEFAULT_ACTION_COLOURS)
         self._apply_current_colours()
 
@@ -457,6 +458,19 @@ class RsyncOutputWindow(QDialog):
     def is_embedded(self) -> bool:
         return self._embedded
 
+    def set_retain_all(self, retain: bool) -> None:
+        """Keep every live line when the window is the only record.
+
+        With raw rsync logging on, the file keeps the full run and the
+        anti-freeze caps (burst discard, 10k-block document) only trim
+        the display. With logging off, discarding would lose the run's
+        output for good, so retention is unbounded for this run.
+        """
+        self._retain_all = bool(retain)
+        self.view.setMaximumBlockCount(
+            0 if self._retain_all else MAX_DOCUMENT_BLOCKS
+        )
+
     def set_action_colours(self, _colours: object = None) -> None:
         self._apply_current_colours()
 
@@ -498,6 +512,7 @@ class RsyncOutputWindow(QDialog):
     def show_log_file(
         self, title: str, path: str, rsync_logging_disabled: bool = False
     ) -> None:
+        self.set_retain_all(False)
         self._mode = "viewer"
         self._base_title = title
         self._log_path = path
@@ -660,7 +675,7 @@ class RsyncOutputWindow(QDialog):
             return
         lines = self._live_lines
         self._live_lines = []
-        if len(lines) > MAX_LIVE_BURST:
+        if len(lines) > MAX_LIVE_BURST and not self._retain_all:
             skipped = len(lines) - MAX_LIVE_BURST
             lines = [f"--- skipped {skipped} line(s) ---"] + lines[-MAX_LIVE_BURST:]
         self.append_lines(lines)
@@ -668,7 +683,11 @@ class RsyncOutputWindow(QDialog):
     def append_lines(self, lines: list[str]) -> None:
         if not lines:
             return
-        if self._mode == "tail" and len(lines) > MAX_LIVE_BURST:
+        if (
+            self._mode == "tail"
+            and len(lines) > MAX_LIVE_BURST
+            and not self._retain_all
+        ):
             skipped = len(lines) - MAX_LIVE_BURST
             lines = [f"--- skipped {skipped} line(s) ---"] + lines[-MAX_LIVE_BURST:]
         document = self.view.document()
@@ -693,7 +712,11 @@ class RsyncOutputWindow(QDialog):
                 if not (progress and progress_state):
                     new_blocks += 1
                 progress_state = progress
-            excess = document.blockCount() + new_blocks - MAX_DOCUMENT_BLOCKS
+            excess = (
+                0
+                if self._retain_all
+                else document.blockCount() + new_blocks - MAX_DOCUMENT_BLOCKS
+            )
             if excess > 0:
                 drop_to = min(excess, document.blockCount() - 1)
                 if drop_to > 0:

@@ -258,11 +258,9 @@ def test_review_options_default_to_off() -> None:
     )
     dialog = SyncConfirmationDialog(item, plan)
     assert dialog.dry_run_requested() is False
-    assert dialog.review_log_requested() is False
+    assert not hasattr(dialog, "review_log_requested")
     dialog.dry_run_checkbox.setChecked(True)
-    dialog.review_log_checkbox.setChecked(True)
     assert dialog.dry_run_requested() is True
-    assert dialog.review_log_requested() is True
     dialog.close()
     application.processEvents()
 
