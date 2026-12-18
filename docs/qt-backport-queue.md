@@ -10,8 +10,8 @@ a decision is made not to port it. Keep IDs stable; mark completed items with
 the qpy commit that closed them.
 
 Baseline for this list:
-- qt-rsync `master` at `a2ddbc3` (release `0.4.1` plus the directory-tooltip fix)
-- qpy-rsync `main` at `889f895` (plus this documentation commit) (release `0.4.1` plus the backports below)
+- qt-rsync `master` at `3567473` (release `0.4.3`)
+- qpy-rsync `main` at `67ee255` (release `0.4.2` plus the C1–C38 backports below)
 
 ## Queue
 
@@ -45,6 +45,21 @@ Baseline for this list:
 | C28 | Low | Done (95948db+7ccd578) | Hold Shift for 400 ms to show the focused row’s tooltip | `ui/ComparisonView.cpp` event filter/timers | no keyboard-held tooltip equivalent |
 | C29 | Low | Done (085f6d5) | Review-dialog dry-run instead of synchronizing, per-run raw-log review, and a fresh journal header after Clear Log | `ui/SyncDialog.cpp`, `ui/MainWindow.cpp` | no review dry-run/per-run log option; clear log does not write a fresh header |
 | C30 | Low | Done (fba47f2) | Tab/Shift+Tab pane cycling and search-origin focus restore | `ui/ComparisonView.cpp`, `ui/MainWindow.cpp` | qpy has search shortcuts and native focus preservation; verify before porting the Tab cycle |
+| C31 | Medium | Done (4b8cc3f) | Live rsync output window and log viewer (standalone dialogs) | `ui/RsyncOutputWindow.*`, `ui/MainWindow.cpp` `0e702ef` | no live tail window; journal shows summaries only |
+| C32 | Low-Med | Done (fbfd547) | Dependent close-only dialog windows | `ui/MainWindow.cpp` dialog setup `8239dcd` | PySide dialogs can be maximized/minimized over the main window |
+| C33 | Low-Med | Done (066c38f) | Overview stats sizes and net destination Δ in the Total row | `ui/StatsBar.*`, `ui/OverviewPane.cpp` `439f114` | stats strip shows delete size only |
+| C34 | Medium | Done (17b3092) | Size-format settings, italic units, two formatters, app-wide tooltip width rule | `core/Units.*`, `ui/SettingsDialog.cpp` `439f114` | one size formatter, no settings |
+| C35 | Medium | Done (9e49a84, 4b8cc3f) | Log-live search, unanchored glob patterns, optional regex search | `ui/RsyncOutputWindow.*` `bb753a8` | anchored glob search; verify viewer search |
+| C36 | Medium/Low | Done (0733bb6) | Persist splitters, overview/column widths and dialog sizes, with reset | `ui/MainWindow.cpp` geometry save `8a0633b` | verify restore-time caps and gates |
+| C37 | Low | Done (1ad7942, d23e4a2) | Decisions header arrow marker, tooltip/roles, stats-strip height, real pane splitter | `ui/ComparisonView.cpp` `657f7a7`, `4597343` | splitter already present; header text/tooltip/glyph remain |
+| C38 | Low | Done (e75bdbc) | Undo/reset selection restore, Decisions-pane pointer focus, Ctrl+9 directories-only inversion | `ui/MainWindow.cpp`, `ui/ComparisonView.cpp` `657f7a7` | verify each against hybrid/legacy views |
+| C39 | Medium | Open | Overview signed Delta column, lazy per-directory sorting, column visibility/fit, expanded folder context menu | `ui/OverviewPane.*`, `model/DataStore.h` `f4db970` | four columns (Folder/Share/Items/Size), recursive `_sort_all()`, minimal folder menu (Exclude/Restore/Use as/Exclude via Filter) |
+| C40 | Medium | Open | Shortcut remap (F2 Filters, F3 Profiles, F6 Layouts, F7 Logs) and keyed Profiles/Logs/Layouts menus | `ui/MainWindow.cpp` `KeyedMenu` `83cd271` | F2 Save / F3 Load, F6 Inventory/Show Unchanged, F7 Filters, F9 Synchronize; no single-key menu accelerators |
+| C41 | Medium | Open | Dock the log/live viewer in the comparison area; shared main-window search; live output on by default | `ui/MainWindow.cpp` `ensureEmbeddedLogWindow`, `ui/RsyncOutputWindow.*` `396b1f2` (extends C31) | standalone `QDialog` viewers with their own search row; live-output checkbox unchecked by default |
+| C42 | Medium | Open | Validate `--fuzzy-tree` during Compare as well as sync; direct local probe; remote cache reset | `core/RsyncCapabilities.cpp`, `core/Command.cpp` `9dbf23d` (extends C22) | sync-only gating; `--help`-text probe; compare sends no `--fuzzy-tree` |
+| C43 | Low-Med | Open | Live-output header entry navigation in tail mode; follow-scroll tracks scrollbar range changes | `ui/RsyncOutputWindow.cpp` `a204cb1` (fixes C31) | `begin_run()` hides nav buttons; newest line can end up clipped below the horizontal scrollbar |
+| C44 | Low-Med | Open | Journal ignores rsync backup notices; tree-basis summary drops per-file sample lines | `core/Parser.cpp` `isRsyncBackupLine`, `ui/MainWindow.cpp` `9d7f5d1` | `is_rsync_summary_line()` journals `backed up …` lines whose path contains error/failed/warning; `TreeBasisSummary` still emits up to 3 `old => new (kind)` samples |
+| C45 | Low | Open (verify; depends on C41) | Block opening a log viewer while docked live output is active; disabled Log menu entries carry a working tooltip | `ui/MainWindow.cpp` `liveOutputUsesLogViewer`, `QMenu::setToolTipsVisible` `9d7f5d1` | separate live/viewer windows today, so no append-into-log bug yet; menu tooltips are not enabled (`setToolTipsVisible` absent) |
 
 Items C12/C13 below are recorded as intentional divergences, not open work.
 
@@ -598,11 +613,168 @@ never flipped and instead inverted everything else). Tests:
 qpy: verify each against the current hybrid/legacy views; these are
 small, independent fixes.
 
+### C39 — Overview Delta column, lazy sorting, column fit, folder menu (Medium)
+
+Qt (`f4db970`): the overview tree gained a signed **Delta** column (net
+destination size contribution, accumulated per folder and shown in the Total
+row) with numeric descending-first sorting. Sorting is lazy per expanded
+directory level (`sortExpandedFolders`) so a large collapsed tree is not
+recursively sorted on every header click; the header context menu can hide
+columns and all visible columns refit the viewport (hidden widths are
+remembered). The folder context menu now offers copy path/filename/relative
+path, open source/destination directory, diff and external tools, use as
+location, exclude/delete filters, Undo (wired to the main-window undo),
+reset decision, and collapse/expand actions with keyboard shortcuts; the old
+restore-exclusion path was dropped and comparison panes stay fitted to the
+viewport. Tests: `overviewDeltaColumnSortsAndColumnsCanBeHidden`,
+`overviewSortsEachDirectoryLevel`, `overviewContextMenuAndRestoreExclusions`,
+`comparisonPanesFillTheirViewport`.
+
+qpy (`gui/overview.py`): four columns (Folder/Share/Items/Size), `_sort_all()`
+recursively sorts every level on each header click, the folder menu offers
+only Exclude Folder / Restore Folder / Use as Source-Destination / Exclude via
+Filter, and there is no Delta accumulation or header visibility menu. Scope:
+model column + per-node delta totals (note the Total-row Δ from C33 is a
+separate aggregate), lazy per-level sort, header menu, expanded folder menu
+with the same signals into `main_window.py`; adapt the persistence from C36
+for the extra column. Port independently of C40/C41.
+
+### C40 — Shortcut remap and keyed toolbar menus (Medium)
+
+Qt (`83cd271`): F2 opens Filters, F3 opens Profiles, F6 opens Layouts and F7
+opens Logs; the old File Save/Load F2/F3, Inventory F6, Filters F7 and F9
+bindings were removed. The Profiles, Logs and Layouts button menus gained
+single-key accelerators via a `KeyedMenu` (Profiles: Load/Save/Edit/Filters/
+1–9 recents/Save As/Open directory/Backups/New; Logs: Open/View journal/View
+rsync/Clear/Settings; Layouts: Normal/Compare/Compare+Overview/Embed), shown
+as a trailing tabbed key hint in the menu item text; Esc closes the menu.
+The Logs button was renamed and its tooltip updated. Tests:
+`menusAndShortcutsAreWired`, `menuActionsShowTheirShortcuts`,
+`startupControlsAndDialogDefaults`, `toolbarOrderAndLocationStaleness`.
+
+qpy (`gui/main_window.py`, `gui/help_dialog.py`): F2/F3 still Save/Load a
+profile, F6 toggles inventory/show-unchanged, F7 opens Filters and F9
+Synchronize; there is no `KeyedMenu` equivalent. Scope: remap the actions and
+every tooltip/help text that quotes them, add a keyed-menu helper honouring
+single-letter keys plus digits for recents, update `help_dialog.py`. Note
+this intentionally breaks muscle memory from the old map; confirm before
+porting.
+
+### C41 — Docked log/live viewer in the comparison area (Medium, extends C31)
+
+Qt (`396b1f2`): the log viewer and live output now dock by default in a
+`QStackedWidget` page replacing the comparison pane (`logInsteadOfComparison`),
+sharing the main-window search bar in docked mode (standalone mode keeps a
+centred toolbar search). Close or Esc restores the comparison pane. The
+compact toolbar moved to the top, shows a `Log: <filename>` label, orders
+Follow before Reload, marks a disabled rsync log in orange, and keeps status
+text unclipped. **Show live rsync output** is on by default in the
+synchronization dialog, and the journal pane now shares the log viewer's
+operation/backup/tree-basis/progress/severity colouring (`LineFormat.h`),
+including coloured fuzzy-tree check results. Tests:
+`logViewerCanReplaceComparisonPane`, `logViewerShowsJournalAndRsyncLogs`,
+`syncDialogOffersDryRunAndLogReview`.
+
+qpy (`gui/output_window.py`, `gui/main_window.py:2474-2479,4794-4822`): the
+C31 backport kept two separate standalone `RsyncOutputWindow` dialogs
+(`_live_output_window`, `_viewer_window`) with their own search row, and the
+live-output checkbox starts unchecked. Scope: a docked embedded variant
+page in the comparison stack sharing the main-window search, Esc/Close
+restore, the compact top toolbar with path/disabled-log indicator, live
+output defaulting on, and routing journal colouring through the same
+formatter. Sizeable; do this before C45. Keep the standalone mode.
+
+### C42 — Remote `--fuzzy-tree` validated in Compare, direct local probe (Medium, extends C22)
+
+Qt (`9dbf23d`): the local capability probe now validates the option directly
+(`rsync --fuzzy-tree --help` succeeds), falling back to the help text only
+for unusual wrappers. Compare sends `--fuzzy-tree --info=copy1` in its dry
+run when supported, so a remote source **or** destination that rejects the
+flag is detected then — with one retry without it — instead of only at sync
+time; sync results are journaled coloured (local/remote check lines) and
+the cached remote result resets when the profile, source/destination or
+rsync program changes. Verify keeps its contract. Tests:
+`fuzzyTreeFlagIsSyncAndCompare`, `compareRetriesWithoutFuzzyTreeWhenRemoteRejects`,
+`syncJournalsRemoteFuzzyTreeSupport`, `syncDryRunRetriesWithoutFuzzyTreeWhenRemoteRejects`.
+
+qpy (`backend/rsync_capabilities.py:54-59`, `backend/rsync_command.py`,
+`services/compare_service.py:63-78`, `gui/main_window.py:1205-1217`):
+`supports_fuzzy_tree()` greps `--help` text, `_fuzzy_tree_enabled()` gates
+only the sync path, `build_compare_spec(profile)` takes no `fuzzy_tree`
+parameter, and `_fuzzy_tree_unavailable` is cleared only on sync start —
+there is no remote-endpoint probe or cache reset on location/profile
+changes. Scope: direct `--fuzzy-tree --help` probe with help-text fallback,
+thread `fuzzy_tree` through the compare spec and a compare retry, coloured
+local/remote journal lines, cache invalidation hooks. Depends on C22 being
+present (done); the sync-only path already retries once.
+
+### C43 — Live-output navigation in tail mode and follow scrolling (Low-Med, fixes C31)
+
+Qt (`a204cb1`): the header navigation buttons (beginning, previous/next
+entry, end) are now visible and functional in tail mode too, and entry
+tracking is maintained for appended live lines (previously only the viewer
+rebuilt its entry index). Follow scrolling tracks vertical-scrollbar range
+changes: when the horizontal scrollbar appears and shortens the viewport,
+the pending follow scroll re-applies so the newest line stays fully above
+it. Tests: `liveOutputFollowsBottomWithoutScrollbarClip` and the
+navigation assertions in `syncLiveOutputWindowTailsRuns`.
+
+qpy (`gui/output_window.py:304-358,691-...`): `begin_run()` hides all four
+nav buttons in tail mode — the identical pre-fix behaviour — and the follow
+scroll is a one-shot timer, so a same-batch horizontal scrollbar can leave
+the last line clipped. Scope: show/track entries in tail mode (no extra
+state beyond the existing poll/entry index) and re-apply the bottom scroll
+on `rangeChanged` while a follow scroll is pending. Small, independent of
+C41.
+
+### C44 — Journal backup filtering and tree-basis samples (Low-Med, bug fixes)
+
+Qt (`9d7f5d1`): `isRsyncSummaryLine()` now rejects backup notices first via
+`isRsyncBackupLine()` (`backed up … to …` and `… backup_dir is …`), so they
+never reach the journal even when the filename/path contains `error`,
+`failed` or `warning` (the old severity-substring match journalled e.g.
+`backed up error.log to /tmp/warning/error.log~`). They still appear in
+live/raw logs with backup colouring. The tree-basis journal summary also
+dropped its up-to-three per-file `  old => new (kind)` sample lines: only
+`Tree basis: N match(es) - link …, copy …, delta …` is journalled (the
+provisional-`(verify)` counting is unchanged). Tests:
+`treeBasisAdvisoryLinesParse` (backup assertions),
+`syncJournalsTreeBasisMatches`, `liveOutputBlocksLogViewerDuringSync`.
+
+qpy (`backend/sync_progress.py:46-54`, `backend/tree_basis.py:28-78`):
+`is_rsync_summary_line()` matches any line containing error/failed/warning
+first, so the same backup lines are journalled by `sync_service.py`; and
+`TreeBasisSummary` still collects `samples` and emits them from
+`journal_lines()`. Scope: an `is_rsync_backup_line()` early-out plus tests,
+and delete the sample tracking from `TreeBasisSummary.record()`/`journal_lines()`.
+Small and independent.
+
+### C45 — Block log viewing during docked live output; menu tooltips (Low, verify)
+
+Qt (`9d7f5d1`): docked live output and a viewed log share one embedded
+window, so opening View journal/rsync log during an active sync used to
+append live rsync lines into the opened log. The Log menu entries are now
+disabled while live output uses the viewer (tooltip: "Unavailable while
+live output is using the log viewer."), direct calls are rejected with a
+status message, and the menus are created with
+`setToolTipsVisible(true)` — without it, disabled `QAction` tooltips never
+show. Test: `liveOutputBlocksLogViewerDuringSync`.
+
+qpy: `_live_output_window` and `_viewer_window` are separate instances
+(`gui/main_window.py:451-452,2477-2479,4799`), so live lines cannot land in
+a viewed log today — verify, and do not port the block unless C41 unifies
+the windows. The tooltip half applies regardless: no menu calls
+`setToolTipsVisible(true)`, so disabled-action tooltips (e.g. the Log menu
+view actions at `gui/main_window.py:2317-2333`) are invisible. Scope if
+C41 lands: the `aboutToShow` disable + guard + `setToolTipsVisible(true)`;
+otherwise just enable menu tooltips.
+
 ## Re-verification notes
 
 C1 (`total size is ` prefix), C2 (`FileLock.__del__`), C3
 (`logging/size_warning_mb`) and C4 (exit prompt Cancel) were re-checked at Qt
-`a2ddbc3` / qpy `85a1ac3`: all remain open and unchanged.
+`a2ddbc3` / qpy `85a1ac3`: all remain open and unchanged. (All four were
+subsequently backported; see the table.)
 
 The following Qt changes were checked for gaps and are already present in
 qpy:
@@ -659,6 +831,10 @@ Entries C31–C38 were backported on 2026-12-16 in qpy commits
 (C31+C35 viewer search), covering both the legacy Python view and the
 native hybrid view. Legacy Python suite: 645 passed. Hybrid suite: 640
 passed with the five known pre-existing focus/hidden-mirror failures and
-the known `std::bad_typeid` teardown crash. Beyond this queue, remaining
-work is only the intentional divergences C12/C13, which are not planned
-for porting.
+the known `std::bad_typeid` teardown crash.
+
+Qt `0.4.3` (`3567473`) added C39–C45 after that backport; they are queued
+above as open work, verified against qpy `67ee255`. C41 (docked viewer)
+is the largest; C44 and the tooltip half of C45 are small and independent.
+Beyond this queue, remaining work is only the intentional divergences
+C12/C13, which are not planned for porting.
