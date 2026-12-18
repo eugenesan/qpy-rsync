@@ -11,7 +11,8 @@ the qpy commit that closed them.
 
 Baseline for this list:
 - qt-rsync `master` at `3567473` (release `0.4.3`)
-- qpy-rsync `main` at `67ee255` (release `0.4.2` plus the C1–C38 backports below)
+- qpy-rsync `main` at `66ba29e` (release `0.4.2` plus the C1–C39 and
+  C42–C44 backports below)
 
 ## Queue
 
@@ -53,12 +54,12 @@ Baseline for this list:
 | C36 | Medium/Low | Done (0733bb6) | Persist splitters, overview/column widths and dialog sizes, with reset | `ui/MainWindow.cpp` geometry save `8a0633b` | verify restore-time caps and gates |
 | C37 | Low | Done (1ad7942, d23e4a2) | Decisions header arrow marker, tooltip/roles, stats-strip height, real pane splitter | `ui/ComparisonView.cpp` `657f7a7`, `4597343` | splitter already present; header text/tooltip/glyph remain |
 | C38 | Low | Done (e75bdbc) | Undo/reset selection restore, Decisions-pane pointer focus, Ctrl+9 directories-only inversion | `ui/MainWindow.cpp`, `ui/ComparisonView.cpp` `657f7a7` | verify each against hybrid/legacy views |
-| C39 | Medium | Open | Overview signed Delta column, lazy per-directory sorting, column visibility/fit, expanded folder context menu | `ui/OverviewPane.*`, `model/DataStore.h` `f4db970` | four columns (Folder/Share/Items/Size), recursive `_sort_all()`, minimal folder menu (Exclude/Restore/Use as/Exclude via Filter) |
+| C39 | Medium | Done (66ba29e) | Overview signed Delta column, lazy per-directory sorting, column visibility/fit, expanded folder context menu | `ui/OverviewPane.*`, `model/DataStore.h` `f4db970` | four columns (Folder/Share/Items/Size), recursive `_sort_all()`, minimal folder menu (Exclude/Restore/Use as/Exclude via Filter) |
 | C40 | Medium | Open | Shortcut remap (F2 Filters, F3 Profiles, F6 Layouts, F7 Logs) and keyed Profiles/Logs/Layouts menus | `ui/MainWindow.cpp` `KeyedMenu` `83cd271` | F2 Save / F3 Load, F6 Inventory/Show Unchanged, F7 Filters, F9 Synchronize; no single-key menu accelerators |
 | C41 | Medium | Open | Dock the log/live viewer in the comparison area; shared main-window search; live output on by default | `ui/MainWindow.cpp` `ensureEmbeddedLogWindow`, `ui/RsyncOutputWindow.*` `396b1f2` (extends C31) | standalone `QDialog` viewers with their own search row; live-output checkbox unchecked by default |
-| C42 | Medium | Open | Validate `--fuzzy-tree` during Compare as well as sync; direct local probe; remote cache reset | `core/RsyncCapabilities.cpp`, `core/Command.cpp` `9dbf23d` (extends C22) | sync-only gating; `--help`-text probe; compare sends no `--fuzzy-tree` |
-| C43 | Low-Med | Open | Live-output header entry navigation in tail mode; follow-scroll tracks scrollbar range changes | `ui/RsyncOutputWindow.cpp` `a204cb1` (fixes C31) | `begin_run()` hides nav buttons; newest line can end up clipped below the horizontal scrollbar |
-| C44 | Low-Med | Open | Journal ignores rsync backup notices; tree-basis summary drops per-file sample lines | `core/Parser.cpp` `isRsyncBackupLine`, `ui/MainWindow.cpp` `9d7f5d1` | `is_rsync_summary_line()` journals `backed up …` lines whose path contains error/failed/warning; `TreeBasisSummary` still emits up to 3 `old => new (kind)` samples |
+| C42 | Medium | Done (25a3683) | Validate `--fuzzy-tree` during Compare as well as sync; direct local probe; remote cache reset | `core/RsyncCapabilities.cpp`, `core/Command.cpp` `9dbf23d` (extends C22) | sync-only gating; `--help`-text probe; compare sends no `--fuzzy-tree` |
+| C43 | Low-Med | Done (85ee6d8) | Live-output header entry navigation in tail mode; follow-scroll tracks scrollbar range changes | `ui/RsyncOutputWindow.cpp` `a204cb1` (fixes C31) | `begin_run()` hides nav buttons; newest line can end up clipped below the horizontal scrollbar |
+| C44 | Low-Med | Done (d79813f) | Journal ignores rsync backup notices; tree-basis summary drops per-file sample lines | `core/Parser.cpp` `isRsyncBackupLine`, `ui/MainWindow.cpp` `9d7f5d1` | `is_rsync_summary_line()` journals `backed up …` lines whose path contains error/failed/warning; `TreeBasisSummary` still emits up to 3 `old => new (kind)` samples |
 | C45 | Low | Open (verify; depends on C41) | Block opening a log viewer while docked live output is active; disabled Log menu entries carry a working tooltip | `ui/MainWindow.cpp` `liveOutputUsesLogViewer`, `QMenu::setToolTipsVisible` `9d7f5d1` | separate live/viewer windows today, so no append-into-log bug yet; menu tooltips are not enabled (`setToolTipsVisible` absent) |
 
 Items C12/C13 below are recorded as intentional divergences, not open work.
@@ -833,8 +834,12 @@ native hybrid view. Legacy Python suite: 645 passed. Hybrid suite: 640
 passed with the five known pre-existing focus/hidden-mirror failures and
 the known `std::bad_typeid` teardown crash.
 
-Qt `0.4.3` (`3567473`) added C39–C45 after that backport; they are queued
-above as open work, verified against qpy `67ee255`. C41 (docked viewer)
-is the largest; C44 and the tooltip half of C45 are small and independent.
+Qt `0.4.3` (`3567473`) added C39–C45 after that backport. C44 (`d79813f`),
+C43 (`85ee6d8`), C42 (`25a3683`) and C39 (`66ba29e`) are backported; C40,
+C41 and C45 remain open (C40 has not been confirmed for porting yet; C41
+is the largest, and C45's blocking half depends on it). A C42 follow-up
+test-stub fix landed in `051e6d0`. Legacy Python suite: 653 passed.
+Hybrid suite: 648 passed with the five known pre-existing focus failures
+and the `std::bad_typeid` teardown crash (all reproduce at `25a3683`).
 Beyond this queue, remaining work is only the intentional divergences
 C12/C13, which are not planned for porting.
