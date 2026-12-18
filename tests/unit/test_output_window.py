@@ -213,6 +213,18 @@ def test_live_tail_collapses_progress_and_colours_lines() -> None:
             block = block.next()
         return ""
 
+    # Live tail mode uses the same header navigation as the log viewer.
+    for button in (
+        window.nav_start,
+        window.nav_prev,
+        window.nav_next,
+        window.nav_end,
+    ):
+        assert button.isVisible() or not button.isHidden()
+    window.nav_start.click()
+    assert "$ rsync" in window.view.textCursor().block().text()
+    window.nav_end.click()
+    assert "Complete" in window.view.textCursor().block().text()
     assert colour(">f+++++++++ b.txt") == "#208020"
     assert colour("found tree basis:") != ""
     assert colour("backed up") != ""
@@ -236,3 +248,28 @@ def test_sync_service_passes_every_line_to_the_live_tail() -> None:
     service._handle_line("sent 1 bytes  received 1 bytes")
     assert len(seen) == 3
     assert "b.txt" in seen[0]
+
+
+def test_live_follow_scroll_survives_horizontal_scrollbar_batch() -> None:
+    application = app()
+    window = RsyncOutputWindow()
+    window.resize(480, 220)
+    window.show()
+    application.processEvents()
+    window.begin_run("sync", "rsync")
+    lines = ["long-line " + "x" * 5000]
+    lines.extend(f"line {index}" for index in range(120))
+    window.append_lines(lines)
+    application.processEvents()
+    bar = window.view.verticalScrollBar()
+    assert bar.value() == bar.maximum()
+    last = window.view.document().lastBlock()
+    assert last.isValid()
+    cursor = window.view.cursorRect(window.view.textCursor())
+    del cursor
+    from PySide6.QtGui import QTextCursor
+
+    rect = window.view.cursorRect(QTextCursor(last))
+    assert rect.bottom() <= window.view.viewport().height()
+    window.close()
+    application.processEvents()

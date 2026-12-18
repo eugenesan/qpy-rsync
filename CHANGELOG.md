@@ -11,6 +11,8 @@
 
 ### Backports from qt-rsync
 
+- Live-output tail mode keeps header entry navigation, and follow scrolling
+  tracks scrollbar range changes so the newest line stays unclipped.
 - Journal summaries ignore rsync backup notices, and the tree-basis journal
   summary no longer lists per-file sample lines (Qt `9d7f5d1`, C44).
 - Verify moved from the main toolbar into the Synchronize dialog (Qt

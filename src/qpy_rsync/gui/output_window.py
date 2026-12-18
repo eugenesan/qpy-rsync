@@ -187,6 +187,11 @@ class RsyncOutputWindow(QDialog):
         self._scroll_timer = QTimer(self)
         self._scroll_timer.setSingleShot(True)
         self._scroll_timer.timeout.connect(self._scroll_to_bottom_if_following)
+        self._follow_scroll_pending = False
+        self._adjusting_follow_scroll = False
+        vertical = self.view.verticalScrollBar()
+        vertical.rangeChanged.connect(self._on_scroll_range_changed)
+        vertical.valueChanged.connect(self._on_scroll_value_changed)
         self._flush_timer = QTimer(self)
         self._flush_timer.setSingleShot(True)
         self._flush_timer.setInterval(0)
@@ -314,7 +319,7 @@ class RsyncOutputWindow(QDialog):
             self.nav_next,
             self.nav_end,
         ):
-            button.setVisible(False)
+            button.setVisible(True)
         self.reload_button.setVisible(False)
         self.follow_checkbox.setVisible(True)
         self._base_title = title
@@ -395,7 +400,6 @@ class RsyncOutputWindow(QDialog):
         line_truncated = keep_from > first_wanted
         display = [viewer_display_line(line) for line in lines[keep_from:]]
         self.append_lines(display)
-        self._rebuild_entry_blocks()
         if truncated or line_truncated:
             self.status.setText(
                 f"{self._log_path} (showing the last {len(display)} lines)"
@@ -443,12 +447,7 @@ class RsyncOutputWindow(QDialog):
         if skip > 0:
             display.append(f"--- skipped {skip} line(s) ---")
         display.extend(viewer_display_line(line) for line in lines[skip:])
-        blocks_before = self.view.document().blockCount()
         self.append_lines(display)
-        if self._entry_blocks_stale:
-            self._rebuild_entry_blocks()
-        else:
-            self._rebuild_entry_blocks_from(max(0, blocks_before - 1))
 
     # ------------------------------------------------------------------
     # Live output
@@ -487,6 +486,7 @@ class RsyncOutputWindow(QDialog):
             skipped = len(lines) - MAX_LIVE_BURST
             lines = [f"--- skipped {skipped} line(s) ---"] + lines[-MAX_LIVE_BURST:]
         document = self.view.document()
+        blocks_before = document.blockCount()
         bar = self.view.verticalScrollBar()
         was_at_bottom = (
             bar is None
@@ -516,8 +516,7 @@ class RsyncOutputWindow(QDialog):
                     drop.movePosition(QTextCursor.MoveOperation.Start)
                     drop.setPosition(block.position(), QTextCursor.MoveMode.KeepAnchor)
                     drop.removeSelectedText()
-                    if self._mode == "viewer":
-                        self._entry_blocks_stale = True
+                    self._entry_blocks_stale = True
                     last_progress = (
                         not document.isEmpty()
                         and parse_sync_progress(document.lastBlock().text())
@@ -547,10 +546,17 @@ class RsyncOutputWindow(QDialog):
                 last_progress = progress
         finally:
             self.view.setUpdatesEnabled(True)
+        if self._entry_blocks_stale:
+            self._rebuild_entry_blocks()
+        else:
+            self._rebuild_entry_blocks_from(max(0, blocks_before - 1))
         if self.search_edit.text().strip():
             self._search_timer.start()
         if self.follow_tail() and was_at_bottom:
+            self._follow_scroll_pending = True
             self._scroll_timer.start()
+        else:
+            self._follow_scroll_pending = False
 
     def finish_run(self, status: str) -> None:
         self.status.setText(status)
@@ -690,10 +696,32 @@ class RsyncOutputWindow(QDialog):
 
     def _scroll_to_bottom_if_following(self) -> None:
         if not self.follow_tail():
+            self._follow_scroll_pending = False
             return
         bar = self.view.verticalScrollBar()
-        if bar is not None:
-            bar.setValue(bar.maximum())
+        if bar is None:
+            return
+        self._adjusting_follow_scroll = True
+        bar.setValue(bar.maximum())
+        self._adjusting_follow_scroll = False
+
+    def _on_scroll_range_changed(self, _minimum: int, maximum: int) -> None:
+        # Qt can raise the range after the follow timer ran (the horizontal
+        # scrollbar appearing shortens the viewport); keep the newest line
+        # fully visible while a follow scroll is pending.
+        if not self.follow_tail() or not self._follow_scroll_pending:
+            return
+        bar = self.view.verticalScrollBar()
+        self._adjusting_follow_scroll = True
+        bar.setValue(maximum)
+        self._adjusting_follow_scroll = False
+
+    def _on_scroll_value_changed(self, value: int) -> None:
+        if self._adjusting_follow_scroll or not self._follow_scroll_pending:
+            return
+        bar = self.view.verticalScrollBar()
+        if bar is not None and value < bar.maximum():
+            self._follow_scroll_pending = False
 
     def _clear(self) -> None:
         self.view.clear()
