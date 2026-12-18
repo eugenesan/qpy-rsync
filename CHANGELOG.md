@@ -11,6 +11,9 @@
 
 ### Backports from qt-rsync
 
+- Fixed hard-link records from --fuzzy-tree compares being parsed as
+  bogus "path => first-link" items: only the created path is now kept,
+  so tree-basis link matches no longer invent folders in the comparison.
 - Profile files are now written byte-identically to qt-rsync's writer
   (four-space indent, sorted keys, raw UTF-8, no legacy transfer "delete"
   flag, no null endpoint host/user), and saves preserve the profile

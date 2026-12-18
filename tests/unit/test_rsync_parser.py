@@ -97,3 +97,30 @@ def test_the_action_follows_the_transfer_marker() -> None:
     assert action(".f.........") == "no_change"
     # A new file.
     assert action(">f+++++++++") == "create"
+
+
+def test_hard_link_record_path_drops_first_link_suffix() -> None:
+    # --fuzzy-tree link matches (and real hard links) arrive as
+    # "hf+++++++++ NEW => BASIS"; only NEW is the compared item.
+    record = (
+        "hf+++++++++|qpy-rsync|211971|qpy-rsync|2026/12/16-14:21:59|qpy-rsync|"
+        "android-nexus/configs/msm8974-kern-6.16.config => "
+        "android-nexus/msm8974-kern-6.16.config"
+    )
+    change = parse_record(record)
+    assert change is not None
+    assert change.path == "android-nexus/configs/msm8974-kern-6.16.config"
+    assert change.action is ChangeAction.CREATE
+    assert change.size == 211971
+
+
+def test_tree_basis_advisory_is_not_a_record() -> None:
+    result = parse_output(
+        "found tree basis: old/a.txt => new/a.txt (link)\n"
+        ">f+++++++++|qpy-rsync|8|qpy-rsync|2024/01/01|qpy-rsync|new/a.txt\n"
+    )
+    assert [change.path for change in result.changes] == ["new/a.txt"]
+    # The parser itself treats the advisory as a diagnostic line (the
+    # compare service routes it to the tree-basis aggregate instead of
+    # journaling it; see test_compare_service).
+    assert any("tree basis" in line for line in result.diagnostics)

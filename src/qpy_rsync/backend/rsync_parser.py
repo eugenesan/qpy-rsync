@@ -99,6 +99,13 @@ def parse_record(line: str, *, delete_enabled: bool = True) -> Change | None:
     marker = " -> "
     if _kind(code) is ObjectKind.SYMLINK and marker in name_and_link:
         path, link_target = name_and_link.split(marker, 1)
+    if code.startswith("h") and " => " in path:
+        # Hard-link records name the created file first, then the first
+        # link it shares the inode with: "path => first-link". With
+        # --fuzzy-tree every tree-basis link match arrives this way, so
+        # keeping the suffix would invent a bogus "a => b" path (and
+        # folders) in the comparison.
+        path = path.split(" => ", 1)[0]
     # The compared folder itself is reported as "." or "./" by rsync. It is
     # the root of the comparison, not an item inside it.
     if path in {".", "./"}:
