@@ -2405,6 +2405,7 @@ class MainWindow(QMainWindow):
         accidentally triggering an action in the menu that is already open.
         """
         menu = _KeyedMenu(button) if section == "logging" else QMenu(button)
+        menu.setToolTipsVisible(True)
 
         def add_action(text: str, key: str | None = None):
             if key is not None and section == "logging":
@@ -2446,16 +2447,31 @@ class MainWindow(QMainWindow):
                 "Open the raw rsync log in the built-in log viewer."
             )
             view_rsync_action.triggered.connect(self._view_rsync_log)
-            menu.aboutToShow.connect(
-                lambda _a=view_journal_action: _a.setEnabled(
-                    self._log_file_path.exists()
+            def _refresh_view_actions(
+                _j=view_journal_action, _r=view_rsync_action
+            ) -> None:
+                busy = self.live_output_uses_log_viewer()
+                busy_tip = (
+                    "Unavailable while live output is using the log viewer."
                 )
-            )
-            menu.aboutToShow.connect(
-                lambda _a=view_rsync_action: _a.setEnabled(
-                    self._rsync_log_path.exists()
+                _j.setEnabled(
+                    not busy and self._log_file_path.exists()
                 )
-            )
+                _r.setEnabled(
+                    not busy and self._rsync_log_path.exists()
+                )
+                _j.setToolTip(
+                    busy_tip
+                    if busy
+                    else "Open the session journal in the built-in log viewer."
+                )
+                _r.setToolTip(
+                    busy_tip
+                    if busy
+                    else "Open the raw rsync log in the built-in log viewer."
+                )
+
+            menu.aboutToShow.connect(_refresh_view_actions)
             menu.addSeparator()
             clear_action = add_action("Clear logs...", "C")
             clear_action.setToolTip(
@@ -2673,11 +2689,30 @@ class MainWindow(QMainWindow):
     def _view_rsync_log(self) -> None:
         self._show_log_viewer("rsync log", self._rsync_log_path)
 
+    def live_output_uses_log_viewer(self) -> bool:
+        # The docked live tail and a log-file viewer share one embedded
+        # window; repurposing it mid-run would append live lines into the
+        # opened log (Qt C45).
+        return bool(
+            getattr(self, "_live_output_requested", False)
+            and getattr(self, "_log_instead_of_comparison", False)
+            and getattr(self, "_live_output_window", None) is not None
+            and getattr(self, "_embedded_log_window", None) is not None
+            and self._live_output_window is self._embedded_log_window
+        )
+
     def _show_log_viewer(self, title: str, path: object) -> None:
         from .output_window import RsyncOutputWindow
 
         if not Path(path).exists():
             self._set_status(f"The {title} log has no records yet.", "warning")
+            return
+        if self.live_output_uses_log_viewer():
+            self._set_status(
+                "Cannot open a log viewer while live output is active; "
+                "finish or cancel the synchronization first.",
+                "warning",
+            )
             return
         rsync_logging_disabled = (
             title == "rsync log" and not self._rsync_output_logging

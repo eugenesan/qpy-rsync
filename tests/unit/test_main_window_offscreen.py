@@ -3482,6 +3482,57 @@ def test_live_output_docks_in_comparison_area() -> None:
     application.processEvents()
 
 
+def test_live_output_blocks_log_viewer_while_docked(tmp_path) -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    log = tmp_path / "journal.log"
+    log.write_text("entry\n", encoding="utf-8")
+    window._log_file_path = log
+
+    class Spec:
+        def argv(self):
+            return ["rsync", "--dry-run", "src/", "dst/"]
+
+    window._live_output_requested = True
+    window._sync_spec(Spec())
+    application.processEvents()
+    assert window.live_output_uses_log_viewer()
+    assert window.log_menu.toolTipsVisible()
+
+    window.log_menu.aboutToShow.emit()
+    application.processEvents()
+    busy_tip = "Unavailable while live output is using the log viewer."
+    assert not window.log_view_journal_action.isEnabled()
+    assert not window.log_view_rsync_action.isEnabled()
+    assert window.log_view_journal_action.toolTip() == busy_tip
+    assert window._embedded_log_window._mode == "tail"
+
+    window._show_log_viewer("journal log", log)
+    application.processEvents()
+    assert window._embedded_log_window._mode == "tail"
+    assert (
+        "Cannot open a log viewer while live output is active"
+        in window.log.toPlainText()
+    )
+
+    window._finish_live_output("Complete")
+    application.processEvents()
+    assert not window.live_output_uses_log_viewer()
+    window.log_menu.aboutToShow.emit()
+    application.processEvents()
+    assert window.log_view_journal_action.isEnabled()
+    assert window.log_view_journal_action.toolTip() != busy_tip
+
+    window._show_log_viewer("journal log", log)
+    application.processEvents()
+    assert window._embedded_log_window._mode == "viewer"
+    window.close()
+    application.processEvents()
+
+
 def test_log_viewer_instead_toggle_off_uses_standalone_window(tmp_path) -> None:
     application = app()
     app_settings().clear()

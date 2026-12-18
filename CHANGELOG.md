@@ -11,6 +11,10 @@
 
 ### Backports from qt-rsync
 
+- Opening a log viewer is blocked while docked live output is running
+  (the menu entries disable with an explanatory tooltip, visible because
+  the Log/Backup menus now show action tooltips); direct attempts report
+  why in the journal (Qt `9d7f5d1`, C45).
 - Log viewer and live rsync output dock in the comparison area by default
   (Layouts menu toggle, key L): one embedded viewer replaces the comparison
   panes, shares the main search bar (placeholder "Search the log..."), and
