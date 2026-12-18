@@ -136,7 +136,7 @@ _COMPARE_TOOLTIP = (
 )
 _STALE_STATE_TEXT = "Stale comparison — click Compare to refresh"
 
-_RIGHT_CLICK_HINT = "Right-click for more options"
+_RIGHT_CLICK_HINT = "Right-click for more options."
 _FILTER_STORE_HINT = (
     "Filter rules belong to the current profile. "
     "Save or Save As... to keep them for the next session."
@@ -788,7 +788,8 @@ class MainWindow(QMainWindow):
             "Mode selection\n"
             "Update: copy new and changed items; keep destination-only items.\n"
             "Mirror: make Destination match Source, including deletions.\n"
-            "New Only: copy missing items; do not update or delete existing items."
+            "New Only: copy missing items; do not update or delete existing items.\n\n"
+            "Shortcut: F12 cycles the methods"
         )
         controls.addWidget(self.sync_mode)
         self.compare_button = QToolButton()
@@ -829,10 +830,10 @@ class MainWindow(QMainWindow):
         self.synchronize_button.setIcon(synchronize_icon())
         self.synchronize_button.setAccessibleName("Synchronize")
         self.synchronize_button.setToolTip(
-            "Open the review dialog: the exact rsync command, the decision "
+            "Open the review dialog: the exact rsync commands, the decision "
             "rules and the counts. Verify the selected decisions there, then "
             "synchronize. With verification required (Settings > Advanced), "
-            "Synchronize Now stays disabled until Verify succeeds."
+            "Synchronize Now waits for a successful Verify."
         )
         self.synchronize_button.setEnabled(False)
         self.validate_plan_button.setEnabled(False)
@@ -840,7 +841,7 @@ class MainWindow(QMainWindow):
         self.filters_button.setIcon(filters_icon())
         self.filters_button.setToolTip(
             "Edit the filter rules stored in the current profile. "
-            "Save or Save As... to keep them."
+            "Save the profile to keep them."
         )
         self.filters_button.setAccessibleName("Filters")
         self.profile_menu = _KeyedMenu(self)
@@ -931,7 +932,7 @@ class MainWindow(QMainWindow):
         self._configure_open_button_menu(self.log_file_open, "logging")
         self.settings_button = QToolButton()
         self.settings_button.setIcon(settings_icon())
-        self.settings_button.setToolTip("Settings")
+        self.settings_button.setToolTip("Settings\n\nShortcut: Ctrl+,")
         self.settings_button.setAccessibleName("Settings")
         self.settings_button.clicked.connect(self._edit_settings)
 
@@ -1540,7 +1541,12 @@ class MainWindow(QMainWindow):
             log_button.setEnabled(True)
             action = "Open the journal" if self._log_configured() else "Enable logging"
             log_button.setToolTip(
-                with_shortcut(f"Logs\n{action}\n{_RIGHT_CLICK_HINT}", "F7")
+                with_shortcut(
+                    "Logs\nConfigure logging.\nRight-click for more options."
+                    if action == "Enable logging"
+                    else "Logs\nRight-click for more options.",
+                    "F7",
+                )
             )
             log_button.setAccessibleName("Open the log file")
 
@@ -2056,10 +2062,11 @@ class MainWindow(QMainWindow):
         if self.preserve_button.isChecked():
             return (
                 "Preserve decisions: ON\n"
-                "Manual include and exclude decisions survive the next "
-                "comparison, even when the reported change of an item changed.\n"
-                "Click to turn it off and start fresh; Compare will then ask "
-                "for confirmation before discarding the decisions.\n\n"
+                "When on, manual include and exclude decisions survive the "
+                "next comparison, even when the reported change of an item "
+                "changed.\n"
+                "When off, Compare starts fresh and asks for confirmation "
+                "before discarding the decisions.\n\n"
                 "Green check: on.\n"
                 "Blue badge: earlier decisions were carried into the current "
                 "comparison."
@@ -2074,9 +2081,13 @@ class MainWindow(QMainWindow):
             )
         return (
             "Preserve decisions: OFF\n"
-            "The next Compare will discard every manual decision and start "
-            "from the rsync results. Compare asks for confirmation first.\n"
-            "Click to keep the decisions instead."
+            "When on, manual include and exclude decisions survive the next "
+            "comparison, even when the reported change of an item changed.\n"
+            "When off, Compare starts fresh and asks for confirmation before "
+            "discarding the decisions.\n\n"
+            "Green check: on.\n"
+            "Blue badge: earlier decisions were carried into the current "
+            "comparison."
         )
 
     def _update_preserve_button(self) -> None:
@@ -7684,7 +7695,7 @@ class MainWindow(QMainWindow):
             f"View: {mode}\n"
             f"Compare layout: {label} — click to change\n"
             "Shortcut: F6\n"
-            "Ctrl+Tab / Ctrl+Shift+Tab cycles the modes"
+            "Ctrl+Tab next, Ctrl+Shift+Tab previous"
         )
 
     def _refresh_layout_button(self) -> None:

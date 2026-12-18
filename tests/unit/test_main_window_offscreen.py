@@ -163,7 +163,7 @@ def test_search_and_ui_labels() -> None:
     assert not window.findChildren(QLabel, "overview-title")
     assert window.source_browse_button.toolTip() == "Browse to Source location"
     assert window.destination_browse_button.toolTip() == "Browse to Destination location"
-    assert window.settings_button.toolTip() == "Settings"
+    assert window.settings_button.toolTip() == "Settings\n\nShortcut: Ctrl+,"
     window.close()
     application.processEvents()
 
@@ -1280,7 +1280,7 @@ def test_the_log_and_backup_settings_live_in_the_dialog() -> None:
     assert window.backup_edit.isVisible() is False
     # The open buttons and the settings button are in the toolbar.
     assert window.backup_open.isVisible() is False  # the window is not shown
-    assert window.settings_button.toolTip() == "Settings"
+    assert window.settings_button.toolTip() == "Settings\n\nShortcut: Ctrl+,"
     window.close()
     application.processEvents()
 
@@ -2880,7 +2880,7 @@ def test_unconfigured_buttons_point_at_their_settings(monkeypatch) -> None:
     assert window.backup_open.isEnabled()
     assert window.log_file_open.isEnabled()
     assert "Configure the backup directory" in window.backup_open.toolTip()
-    assert "Enable logging" in window.log_file_open.toolTip()
+    assert "Configure logging" in window.log_file_open.toolTip()
     window.backup_open_action.trigger()
     window.log_open_action.trigger()
     assert calls == ["backup", "logging"]
@@ -3409,6 +3409,29 @@ def test_external_tool_terminal_mode_wraps_the_command(tmp_path, monkeypatch) ->
     assert started[0][:2] == ["/usr/bin/xterm", "-e"]
     assert started[0][2] == "shell"
     window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()
+
+
+def test_toolbar_tooltips_match_qt_wording() -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    assert window.sync_mode.toolTip().endswith("Shortcut: F12 cycles the methods")
+    assert window.synchronize_button.toolTip().startswith(
+        "Open the review dialog: the exact rsync commands, the decision "
+        "rules and the counts."
+    )
+    assert "Synchronize Now waits for a successful Verify." in (
+        window.synchronize_button.toolTip()
+    )
+    assert window.settings_button.toolTip() == "Settings\n\nShortcut: Ctrl+,"
+    assert window.comparison.search_edit.toolTip().endswith("Shortcut: Ctrl+F")
+    assert "When on, manual include and exclude decisions survive" in (
+        window.preserve_button.toolTip()
+    )
+    assert window.log_file_open.toolTip().startswith("Logs\n")
+    assert "Shortcut: F7" in window.log_file_open.toolTip()
     window.close()
     application.processEvents()
 

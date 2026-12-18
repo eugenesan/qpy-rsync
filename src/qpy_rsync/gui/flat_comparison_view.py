@@ -609,7 +609,8 @@ class FlatComparisonView(QWidget):
             "expression instead. Enter jumps to the next "
             "match, Shift+Enter "
             "to the previous one, Ctrl+G repeats it from anywhere. Searching "
-            "does not change the list."
+            "does not change the list.\n\n"
+            "Shortcut: Ctrl+F"
         )
 
         self.inventory_button = QToolButton()
