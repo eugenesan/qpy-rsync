@@ -3503,7 +3503,7 @@ def test_log_viewer_docks_in_comparison_area(tmp_path) -> None:
     viewer.close_button.click()
     application.processEvents()
     assert not window.log_docked()
-    assert window.comparison_stack.currentWidget() is window.comparison
+    assert window.comparison_stack.currentWidget() is window._comparison_page()
     assert window.comparison.search_edit.placeholderText() == "Search the list..."
     window.close()
     application.processEvents()

@@ -11,6 +11,19 @@
 
 ### Backports from qt-rsync
 
+- Hybrid view opened empty at startup: the native panes are now swapped
+  through the comparison stack introduced for the docked log viewer.
+- The Layouts menu gained a "Legacy Python views" toggle (key V) sharing
+  the Settings > Advanced switch logic and confirmation.
+- Toolbar tooltips aligned with qt-rsync wording, including the missing
+  SyncMode "Shortcut: F12 cycles the methods", Settings Ctrl+,, and the
+  search field Ctrl+F hints.
+- Journal filtering matches Qt: per-file tree-basis advisories stay in
+  the raw log (never the journal), the "Tree basis: N match(es)…"
+  aggregate is journalled after Compare as well as Sync, and rsync
+  summary stats are journalled during synchronization.
+- Python view Decisions column is now fixed-width like Qt; narrowing it
+  no longer leaves an empty strip inside the pane.
 - Opening a log viewer is blocked while docked live output is running
   (the menu entries disable with an explanatory tooltip, visible because
   the Log/Backup menus now show action tooltips); direct attempts report
