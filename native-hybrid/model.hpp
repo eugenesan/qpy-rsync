@@ -24,6 +24,7 @@
 #include <numeric>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -1498,8 +1499,10 @@ struct OverviewNode {
   std::string path;
   int count = 0;
   long long size = 0;
+  long long delta = 0;
   long long total_count = 0;
   long long total_size = 0;
+  long long total_delta = 0;
   OverviewNode* parent = nullptr;
   std::vector<OverviewNode*> children;
   // Folders whose subtree has no visible item are kept in the tree but
@@ -1510,7 +1513,7 @@ struct OverviewNode {
 class OverviewModel : public QAbstractItemModel {
  public:
   explicit OverviewModel(QObject* parent = nullptr) : QAbstractItemModel(parent) {
-    root_ = new OverviewNode{"", "", 0, 0, 0, 0, nullptr, {}};
+    root_ = new OverviewNode{"", "", 0, 0, 0, 0, 0, 0, nullptr, {}};
     nodes_.push_back(root_);
   }
 
@@ -1526,9 +1529,9 @@ class OverviewModel : public QAbstractItemModel {
     files_nodes_.clear();
     nodes_by_path_.clear();
     structure_changed_ = true;
-    root_ = new OverviewNode{"", "", 0, 0, 0, 0, nullptr, {}};
+    root_ = new OverviewNode{"", "", 0, 0, 0, 0, 0, 0, nullptr, {}};
     nodes_.push_back(root_);
-    auto* total = new OverviewNode{totalName().toStdString(), "", 0, 0, 0, 0, root_, {}};
+    auto* total = new OverviewNode{"Total", "", 0, 0, 0, 0, 0, 0, root_, {}};
     root_->children.push_back(total);
     nodes_.push_back(total);
 
@@ -1546,7 +1549,7 @@ class OverviewModel : public QAbstractItemModel {
       const std::string& path = store.paths[i];
       if (path == DataStore::root_path() || path.empty()) continue;
       const std::string& name = i < store.names.size() ? store.names[i] : path;
-      auto* node = new OverviewNode{name, path, 0, 0, 0, 0, nullptr, {}};
+      auto* node = new OverviewNode{name, path, 0, 0, 0, 0, 0, 0, nullptr, {}};
       node_by_id_[i] = node;
       nodes_.push_back(node);
       nodes_by_path_[path] = node;
@@ -1565,7 +1568,7 @@ class OverviewModel : public QAbstractItemModel {
     auto add_files = [&](OverviewNode* folder) {
       auto found = files_nodes_.find(folder);
       if (found != files_nodes_.end()) return found->second;
-      auto* files = new OverviewNode{"Files", "", 0, 0, 0, 0, folder, {}};
+      auto* files = new OverviewNode{"Files", "", 0, 0, 0, 0, 0, 0, folder, {}};
       folder->children.push_back(files);
       nodes_.push_back(files);
       files_nodes_.emplace(folder, files);
@@ -1590,6 +1593,7 @@ class OverviewModel : public QAbstractItemModel {
       ++files->count;
       if (!dir_row) {
         files->size += store.object_size(i);
+        files->delta += overview_delta(store, i);
       }
     };
     if (visible_only) {
@@ -1610,20 +1614,28 @@ class OverviewModel : public QAbstractItemModel {
     // The Total row carries the aggregate of the whole comparison.
     total->total_count = root_->total_count;
     total->total_size = root_->total_size;
+    total->total_delta = root_->total_delta;
     grand_total_ = root_->total_count > 0 ? root_->total_count : 1;
     mark_empty_nodes();
     refresh_visible_children();
     endResetModel();
   }
 
-  // Estimated net size change on the destination, shown in the Total
-  // root row's label ("Total - Δ ..."). Set by the stats recount.
+  // Net destination size change, shown in the Total row's Delta column.
+  // Set by the stats recount after every build/recount.
   void setChangeSize(long long bytes) {
     change_size_ = bytes;
     change_size_set_ = true;
     if (root_ == nullptr || root_->children.empty()) return;
     OverviewNode* total = root_->children[0];
-    total->name = totalName().toStdString();
+    total->name = "Total";
+    total->delta = bytes;
+    total->total_delta = bytes;
+    const QModelIndex delta_index = index(0, 4);
+    if (delta_index.isValid()) {
+      emit dataChanged(delta_index, delta_index,
+                       {Qt::DisplayRole, Qt::ToolTipRole});
+    }
     const QModelIndex total_index = index(0, 0);
     if (total_index.isValid()) {
       emit dataChanged(total_index, total_index,
@@ -1636,39 +1648,42 @@ class OverviewModel : public QAbstractItemModel {
   void sort(int column, Qt::SortOrder order = Qt::AscendingOrder) override {
     const bool descending = order == Qt::DescendingOrder;
     if (root_ == nullptr || root_->children.empty()) return;
+    sort_column_ = column;
+    sort_descending_ = descending;
     layoutAboutToBeChanged();
-    std::function<void(OverviewNode*)> sort_children = [&](OverviewNode* node) {
-      std::stable_sort(node->children.begin(), node->children.end(),
-                       [column, descending](OverviewNode* a, OverviewNode* b) {
-                         int comparison = 0;
-                         switch (column) {
-                           case 0:
-                             comparison = QString::fromStdString(a->name)
-                                              .compare(QString::fromStdString(b->name),
-                                                      Qt::CaseInsensitive);
-                             break;
-                           case 1:
-                           case 3:
-                             comparison = (a->total_size > b->total_size) -
-                                          (a->total_size < b->total_size);
-                             break;
-                           case 2:
-                             comparison = (a->total_count > b->total_count) -
-                                          (a->total_count < b->total_count);
-                             break;
-                           default:
-                             break;
-                         }
-                         if (comparison == 0) {
-                           comparison = QString::fromStdString(a->name).compare(
-                               QString::fromStdString(b->name),
-                               Qt::CaseInsensitive);
-                         }
-                         return descending ? comparison > 0 : comparison < 0;
-                       });
-      for (OverviewNode* child : node->children) sort_children(child);
-    };
-    sort_children(root_);
+    OverviewNode* top = root_->children.empty() ? nullptr : root_->children[0];
+    if (top != nullptr) sort_node_children(top, column, descending);
+    std::vector<std::string> paths(expanded_paths_.begin(), expanded_paths_.end());
+    std::sort(paths.begin(), paths.end(),
+              [](const std::string& a, const std::string& b) {
+                const auto da = static_cast<int>(std::count(a.begin(), a.end(), '/'));
+                const auto db = static_cast<int>(std::count(b.begin(), b.end(), '/'));
+                return da != db ? da < db : a < b;
+              });
+    for (const std::string& path : paths) {
+      auto found = nodes_by_path_.find(path);
+      if (found != nodes_by_path_.end()) {
+        sort_node_children(found->second, column, descending);
+      }
+    }
+    refresh_visible_children();
+    layoutChanged();
+  }
+
+  void set_expanded(const std::string& path, bool expanded) {
+    if (expanded) {
+      expanded_paths_.insert(path);
+    } else {
+      expanded_paths_.erase(path);
+    }
+  }
+
+  void sort_subtree(const QModelIndex& parent_index) {
+    if (!parent_index.isValid()) return;
+    OverviewNode* node = this->node(parent_index);
+    if (node == nullptr || node->children.size() < 2) return;
+    layoutAboutToBeChanged();
+    sort_node_children(node, sort_column_, sort_descending_);
     refresh_visible_children();
     layoutChanged();
   }
@@ -1701,7 +1716,7 @@ class OverviewModel : public QAbstractItemModel {
     return static_cast<int>(visible_children(node(parent)).size());
   }
 
-  int columnCount(const QModelIndex&) const override { return 4; }
+  int columnCount(const QModelIndex&) const override { return 5; }
 
   QModelIndex index(int row, int column,
                     const QModelIndex& parent = QModelIndex()) const override {
@@ -1726,8 +1741,8 @@ class OverviewModel : public QAbstractItemModel {
 
   QVariant headerData(int section, Qt::Orientation, int role) const override {
     if (role != Qt::DisplayRole) return {};
-    static const char* headers[4] = {"Item", "Share", "Items", "Size"};
-    return section >= 0 && section < 4 ? QString(headers[section]) : QString();
+    static const char* headers[5] = {"Item", "Share", "Items", "Size", "Delta"};
+    return section >= 0 && section < 5 ? QString(headers[section]) : QString();
   }
 
   QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override {
@@ -1767,24 +1782,76 @@ class OverviewModel : public QAbstractItemModel {
       }
       case 2: return QVariant(static_cast<qlonglong>(item->total_count));
       case 3: return qpy_format_size_ui(item->total_size);
+      case 4: return qpy_format_size_signed_ui(item->total_delta);
     }
     return {};
   }
 
  private:
-  QString totalName() const {
-    return change_size_set_
-               ? QStringLiteral("Total - Δ ") + qpy_format_size_signed_ui(change_size_)
-               : QStringLiteral("Total");
+  static void sort_node_children(OverviewNode* node, int column,
+                                 bool descending) {
+    std::stable_sort(node->children.begin(), node->children.end(),
+                     [column, descending](OverviewNode* a, OverviewNode* b) {
+                       int comparison = 0;
+                       switch (column) {
+                         case 0:
+                           comparison = QString::fromStdString(a->name)
+                                            .compare(QString::fromStdString(b->name),
+                                                    Qt::CaseInsensitive);
+                           break;
+                         case 1:
+                         case 3:
+                           comparison = (a->total_size > b->total_size) -
+                                        (a->total_size < b->total_size);
+                           break;
+                         case 2:
+                           comparison = (a->total_count > b->total_count) -
+                                        (a->total_count < b->total_count);
+                           break;
+                         case 4:
+                           comparison = (a->total_delta > b->total_delta) -
+                                        (a->total_delta < b->total_delta);
+                           break;
+                         default:
+                           break;
+                       }
+                       if (comparison == 0) {
+                         comparison = QString::fromStdString(a->name).compare(
+                             QString::fromStdString(b->name),
+                             Qt::CaseInsensitive);
+                       }
+                       return descending ? comparison > 0 : comparison < 0;
+                     });
+  }
+
+  static long long overview_delta(const DataStore& store, int i) {
+    int action = i < static_cast<int>(store.actions.size())
+                     ? store.actions[i] : NoChange;
+    if (i < static_cast<int>(store.decisions.size()) &&
+        store.decisions[i] == DeleteRequest) {
+      action = Delete;
+    }
+    const long long source_size =
+        i < static_cast<int>(store.sizes.size())
+            ? qMax(0LL, store.sizes[i]) : 0LL;
+    const long long dest_size =
+        i < static_cast<int>(store.dest_sizes.size())
+            ? qMax(0LL, store.dest_sizes[i]) : 0LL;
+    if (action == Create) return source_size;
+    if (action == Update) return source_size - dest_size;
+    if (action == Delete) return -dest_size;
+    return 0;
   }
 
   static void compute_totals(OverviewNode* node) {
     for (OverviewNode* child : node->children) compute_totals(child);
     node->total_count = node->count;
     node->total_size = node->size;
+    node->total_delta = node->delta;
     for (OverviewNode* child : node->children) {
       node->total_count += child->total_count;
       node->total_size += child->total_size;
+      node->total_delta += child->total_delta;
     }
   }
 
@@ -1876,7 +1943,7 @@ class OverviewModel : public QAbstractItemModel {
       }
       auto found = files_nodes_.find(folder);
       if (found == files_nodes_.end()) {
-        auto* files = new OverviewNode{"Files", "", 0, 0, 0, 0, folder, {}};
+        auto* files = new OverviewNode{"Files", "", 0, 0, 0, 0, 0, 0, folder, {}};
         folder->children.push_back(files);
         nodes_.push_back(files);
         files_nodes_.emplace(folder, files);
@@ -1886,11 +1953,13 @@ class OverviewModel : public QAbstractItemModel {
       ++files->count;
       if (!dir_row) {
         files->size += store.object_size(id);
+        files->delta += overview_delta(store, id);
       }
     }
     compute_totals(root_);
     total->total_count = root_->total_count;
     total->total_size = root_->total_size;
+    total->total_delta = root_->total_delta;
     grand_total_ = root_->total_count > 0 ? root_->total_count : 1;
     // Most decision edits do not change which folders are empty; only rebuild
     // the per-parent visible-row cache when that actually changes.
@@ -1905,6 +1974,9 @@ class OverviewModel : public QAbstractItemModel {
   long long grand_total_ = 1;
   long long change_size_ = 0;
   bool change_size_set_ = false;
+  int sort_column_ = 1;
+  bool sort_descending_ = true;
+  std::unordered_set<std::string> expanded_paths_;
   std::vector<OverviewNode*> node_by_id_;
   std::unordered_map<OverviewNode*, OverviewNode*> files_nodes_;
   std::unordered_map<std::string, OverviewNode*> nodes_by_path_;

@@ -11,6 +11,14 @@
 
 ### Backports from qt-rsync
 
+- Overview gained a signed Delta column (net destination contribution per
+  folder, shown in the Total row instead of its name), lazy per-directory
+  sorting (only the top level and expanded folders sort on header clicks;
+  a folder sorts when expanded), a header menu to hide columns with
+  viewport fitting, and an expanded folder context menu (copy path/filename,
+  open source/destination, diff/tools, use as location, filters, Undo,
+  reset/exclude decisions, fold actions) in both views (Qt `f4db970`, C39).
+  The Total-row Δ now lives in the Delta column.
 - `--fuzzy-tree` is validated during Compare as well as sync (direct local
   probe with help-text fallback, one remote retry without the flag, cached
   result reset on location/profile/program changes); `--fuzzy` is sync-only.

@@ -228,7 +228,8 @@ def test_overview_stats_show_sizes_and_change() -> None:
     ]
     # Create 3072 - Deleted 4096 + Update differential 1000 = -24.
     total = pane.model.index(0, 0)
-    assert pane.model.data(total) == "Total - Δ -24 B"
+    assert pane.model.data(total) == "Total"
+    assert pane.model.data(total.siblingAtColumn(OverviewModel.DELTA)) == "-24 B"
     view.close()
     pane.close()
     (

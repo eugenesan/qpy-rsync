@@ -21,8 +21,8 @@ from PySide6.QtWidgets import (
 
 from qpy_rsync.core.changes import Change, ChangeAction, ObjectKind
 from qpy_rsync.core.units import (
-    format_signed_size,
     format_size,
+    format_size_signed_ui,
     format_size_signed_ui_rich,
     format_size_ui_rich,
     size_format_settings,
@@ -47,12 +47,14 @@ class OverviewNode:
     children: list["OverviewNode"] = field(default_factory=list)
     count: int = 0
     size: int = 0
+    delta: int = 0
     is_files: bool = False
     is_total: bool = False
     # Filled bottom-up once after the tree is built. Sorting compares these
     # repeatedly, so recomputing recursively on every access is expensive.
     _total_count: int = 0
     _total_size: int = 0
+    _total_delta: int = 0
 
     @property
     def total_count(self) -> int:
@@ -62,11 +64,38 @@ class OverviewNode:
     def total_size(self) -> int:
         return self._total_size
 
+    @property
+    def total_delta(self) -> int:
+        return self._total_delta
+
     def compute_totals(self) -> None:
         for child in self.children:
             child.compute_totals()
         self._total_count = self.count + sum(c.total_count for c in self.children)
         self._total_size = self.size + sum(c.total_size for c in self.children)
+        self._total_delta = self.delta + sum(c.total_delta for c in self.children)
+
+
+def _triple(value) -> tuple[int, int, int]:
+    """Normalize an aggregate to (count, size, delta); pairs mean delta 0."""
+    values = tuple(value)
+    if len(values) >= 3:
+        return int(values[0]), int(values[1]), int(values[2])
+    if len(values) == 2:
+        return int(values[0]), int(values[1]), 0
+    if len(values) == 1:
+        return int(values[0]), 0, 0
+    return 0, 0, 0
+
+
+def _change_delta(change: Change, source_size: int, dest_size: int) -> int:
+    if change.action is ChangeAction.CREATE:
+        return int(source_size)
+    if change.action is ChangeAction.UPDATE_CONTENT:
+        return int(source_size) - int(dest_size)
+    if change.action is ChangeAction.DELETE:
+        return -int(dest_size)
+    return 0
 
 
 class OverviewModel(QAbstractItemModel):
@@ -83,8 +112,9 @@ class OverviewModel(QAbstractItemModel):
     SHARE = 1
     ITEMS = 2
     SIZE = 3
-    COLUMN_COUNT = 4
-    HEADERS = ("Item", "Share", "Items", "Size")
+    DELTA = 4
+    COLUMN_COUNT = 5
+    HEADERS = ("Item", "Share", "Items", "Size", "Delta")
 
     def __init__(self, parent: object | None = None) -> None:
         super().__init__(parent)
@@ -98,28 +128,37 @@ class OverviewModel(QAbstractItemModel):
         # from the view. Cached per parent so rowCount and index stay cheap.
         self._visible_children: dict[int, list[OverviewNode]] = {}
         self._full_structure = False
-        self._applied_counts: dict[str, tuple[int, int]] = {}
+        self._applied_counts: dict[str, tuple[int, int, int]] = {}
+        self._expanded_paths: set[str] = set()
         # Estimated net destination size change, shown in the Total root
         # row's label ("Total - Δ ...") once statistics have selected it.
         self._change_size: int | None = None
 
     def _total_name(self) -> str:
-        if self._change_size is None:
-            return "Total"
-        return f"Total - Δ {format_signed_size(self._change_size)}"
+        return "Total"
 
     def set_change_size(self, size: int | None) -> None:
-        """Show the estimated net destination size change in the Total row."""
+        """Show the estimated net destination change in the Total Δ cell."""
         self._change_size = None if size is None else int(size)
         if not self.root.children:
             return
         total = self.root.children[0]
-        total.name = self._total_name()
+        total.name = "Total"
+        if size is not None:
+            total.delta = int(size)
+            total._total_delta = int(size)
         index = self.index(0, 0)
         if index.isValid():
             self.dataChanged.emit(
                 index,
                 index,
+                [Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole],
+            )
+        delta_index = self.index(0, self.DELTA)
+        if delta_index.isValid():
+            self.dataChanged.emit(
+                delta_index,
+                delta_index,
                 [Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole],
             )
 
@@ -141,24 +180,35 @@ class OverviewModel(QAbstractItemModel):
                 continue
             parent = path.rpartition("/")[0]
             values = counts.get(parent)
-            size = (
+            source_size = (
                 0
                 if change.kind is ObjectKind.DIRECTORY
                 else int(getattr(change, "size", None) or 0)
             )
+            dest_size = int(getattr(change, "destination_size", None) or 0)
+            size = source_size
             if (
                 not size
                 and change.action
                 in (ChangeAction.DELETE, ChangeAction.DESTINATION_ONLY)
             ):
-                size = int(getattr(change, "destination_size", None) or 0)
+                size = dest_size
+            delta = (
+                0
+                if change.kind is ObjectKind.DIRECTORY
+                else _change_delta(change, source_size, dest_size)
+            )
             if values is None:
-                counts[parent] = [1, size]
+                counts[parent] = [1, size, delta]
             else:
                 values[0] += 1
                 values[1] += size
+                values[2] += delta
         self.set_aggregates(
-            {parent: (values[0], values[1]) for parent, values in counts.items()},
+            {
+                parent: (values[0], values[1], values[2])
+                for parent, values in counts.items()
+            },
             root_name,
         )
 
@@ -169,13 +219,13 @@ class OverviewModel(QAbstractItemModel):
         Empty folders are hidden by the model instead of being removed and
         recreated on every filter change.
         """
-        structure = {path: (0, 0) for path in paths}
-        structure.setdefault("", (0, 0))
+        structure = {path: (0, 0, 0) for path in paths}
+        structure.setdefault("", (0, 0, 0))
         self._build_structure(structure, root_name)
         self._structure_signature = (root_name, "*")
         self._full_structure = True
         self._applied_counts = {}
-        self._finish_totals()
+        self._finish_totals(full=True)
         self.layoutChanged.emit()
 
     def _node_for(self, path: str) -> OverviewNode:
@@ -184,7 +234,7 @@ class OverviewModel(QAbstractItemModel):
         return self._folder_nodes[path]
 
     def _apply_counts_incrementally(
-        self, aggregates: dict[str, tuple[int, int]]
+        self, aggregates: dict[str, tuple[int, int, int]]
     ) -> bool:
         """Update only the folders whose counts changed.
 
@@ -207,12 +257,14 @@ class OverviewModel(QAbstractItemModel):
         affected: set[str] = set()
         for path in changed:
             node = self._node_for(path)
-            old_count, old_size = node.count, node.size
-            count, size = aggregates.get(path, (0, 0))
+            old_count, old_size, old_delta = node.count, node.size, node.delta
+            count, size, delta = _triple(aggregates.get(path, (0, 0, 0)))
             node.count = count
             node.size = size
+            node.delta = delta
             count_delta, size_delta = count - old_count, size - old_size
-            if not (count_delta or size_delta):
+            delta_delta = delta - old_delta
+            if not (count_delta or size_delta or delta_delta):
                 continue
             # Every ancestor's total includes this folder's own count, so
             # propagate only the own delta. Children send their own deltas
@@ -224,15 +276,18 @@ class OverviewModel(QAbstractItemModel):
                 folder = folders[current]
                 folder._total_count += count_delta
                 folder._total_size += size_delta
+                folder._total_delta += delta_delta
                 if not current:
                     break
                 current = current.rpartition("/")[0]
             if path == "" and node is not folders[""]:
                 node._total_count += count_delta
                 node._total_size += size_delta
+                node._total_delta += delta_delta
             if total is not None:
                 total._total_count += count_delta
                 total._total_size += size_delta
+                total._total_delta += delta_delta
         for path in sorted(affected, key=lambda item: item.count("/"), reverse=True):
             self._sort_node(folders[path])
         nodes = [folders[path] for path in affected]
@@ -244,13 +299,14 @@ class OverviewModel(QAbstractItemModel):
         return True
 
     def set_aggregates(
-        self, aggregates: dict[str, tuple[int, int]], root_name: str = ""
+        self, aggregates: dict[str, tuple[int, int, int]], root_name: str = ""
     ) -> None:
         """Apply per-folder totals without rebuilding the tree every time.
 
         A new comparison builds the full tree with :meth:`set_paths`, so a
         filter change only updates counts on the existing nodes.
         """
+        aggregates = {path: _triple(value) for path, value in aggregates.items()}
         if not (
             self._full_structure
             and self._structure_signature == (root_name, "*")
@@ -267,35 +323,41 @@ class OverviewModel(QAbstractItemModel):
         elif self._apply_counts_incrementally(aggregates):
             self.layoutChanged.emit()
 
-    def _update_counts(self, aggregates: dict[str, tuple[int, int]]) -> None:
+    def _update_counts(
+        self, aggregates: dict[str, tuple[int, int, int]]
+    ) -> None:
         folders = self._folder_nodes
         files = self._files_node
         for path, node in folders.items():
-            count, size = aggregates.get(path, (0, 0))
+            count, size, delta = _triple(aggregates.get(path, (0, 0, 0)))
             if path == "" and files is not None:
                 node = files
             node.count = count
             node.size = size
+            node.delta = delta
 
     def _build_structure(
-        self, aggregates: dict[str, tuple[int, int]], root_name: str
+        self, aggregates: dict[str, tuple[int, int, int]], root_name: str
     ) -> None:
         self.beginResetModel()
         self.root = OverviewNode("", "")
         base = OverviewNode(root_name or "/", "", self.root)
         self.root.children.append(base)
         folders: dict[str, OverviewNode] = {"": base}
-        for path, (count, size) in aggregates.items():
+        for path, value in aggregates.items():
             if not path:
                 continue
+            count, size, delta = _triple(value)
             node = self._ensure_folder(folders, path)
             node.count = count
             node.size = size
+            node.delta = delta
         self._files_node = None
         if "" in aggregates:
-            count, size = aggregates[""]
+            count, size, delta = _triple(aggregates[""])
             files = OverviewNode(
-                FILES_LABEL, "", base, count=count, size=size, is_files=True
+                FILES_LABEL, "", base, count=count, size=size,
+                delta=delta, is_files=True
             )
             base.children.append(files)
             self._files_node = files
@@ -310,12 +372,15 @@ class OverviewModel(QAbstractItemModel):
         self.root.children = [total] if total.children else []
         self.endResetModel()
 
-    def _finish_totals(self) -> None:
+    def _finish_totals(self, *, full: bool = False) -> None:
         """Recompute the subtree totals and the shares after a count change."""
         total = self.root.children[0] if self.root.children else None
         if total is not None:
             total.compute_totals()
-        self._sort_all()
+        if full:
+            self._sort_all_by_size()
+        else:
+            self._sort_top_and_expanded()
         nodes = [self.root, *self._folder_nodes.values()]
         if total is not None:
             nodes.append(total)
@@ -341,7 +406,7 @@ class OverviewModel(QAbstractItemModel):
                 parent = parent.rpartition("/")[0]
         if any(path not in self._folder_nodes for path in affected):
             return False
-        counts: dict[str, list[int]] = {path: [0, 0] for path in affected}
+        counts: dict[str, list[int]] = {path: [0, 0, 0] for path in affected}
         for change in changes:
             path = str(getattr(change, "path", "")).rstrip("/")
             if not path:
@@ -355,21 +420,34 @@ class OverviewModel(QAbstractItemModel):
                 continue
             values[0] += 1
             if change.kind is not ObjectKind.DIRECTORY:
-                values[1] += int(getattr(change, "size", None) or 0)
+                source_size = int(getattr(change, "size", None) or 0)
+                dest_size = int(
+                    getattr(change, "destination_size", None) or 0
+                )
+                size = source_size
+                if (
+                    not size
+                    and change.action
+                    in (ChangeAction.DELETE, ChangeAction.DESTINATION_ONLY)
+                ):
+                    size = dest_size
+                values[1] += size
+                values[2] += _change_delta(change, source_size, dest_size)
         # A folder that loses its last direct object has to disappear from
         # the tree; that is a structural change and needs a full rebuild.
-        for path, (count, _size) in counts.items():
+        for path, (count, _size, _delta) in counts.items():
             node = self._folder_nodes[path]
             if path == "" and self._files_node is not None:
                 node = self._files_node
             if count == 0 and node.count > 0:
                 return False
-        for path, (count, size) in counts.items():
+        for path, (count, size, delta) in counts.items():
             node = self._folder_nodes[path]
             if path == "" and self._files_node is not None:
                 node = self._files_node
             node.count = count
             node.size = size
+            node.delta = delta
         for path in sorted(affected, key=len, reverse=True):
             self._folder_nodes[path].compute_totals()
         self._finish_totals()
@@ -435,6 +513,8 @@ class OverviewModel(QAbstractItemModel):
                 return self._percentage(index)
             if index.column() == self.ITEMS:
                 return str(node.total_count)
+            if index.column() == self.DELTA:
+                return format_size_signed_ui(node.total_delta)
             return format_size(node.total_size)
         if role == self.ShareRole:
             return self._share(index)
@@ -466,15 +546,47 @@ class OverviewModel(QAbstractItemModel):
         return f"{round(self._share(index) * 100)}%"
 
     def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:  # noqa: A003
-        """Sort the folders by their number of objects or by their size."""
+        """Sort the top level and the expanded folders (lazy, like Qt)."""
         self._sort_column = column
         self._sort_order = order
         # The rows move, so the model is reset; a layout change would leave
         # the accessibility interface with a stale row count.
         self.beginResetModel()
-        self._sort_all()
+        self._sort_top_and_expanded()
         self._refresh_visible_children()
         self.endResetModel()
+
+    def set_expanded(self, path: str, expanded: bool) -> None:
+        if expanded:
+            self._expanded_paths.add(path)
+        else:
+            self._expanded_paths.discard(path)
+
+    def sort_subtree(self, index: QModelIndex) -> None:
+        """Sort one folder's direct children in the active column order."""
+        if not index.isValid():
+            return
+        node = index.internalPointer()
+        if node is None or len(node.children) < 2:
+            return
+        self.layoutAboutToBeChanged.emit()
+        self._sort_node(node)
+        self._refresh_visible_children([node])
+        self.layoutChanged.emit()
+
+    def _sort_children_of(self, node: OverviewNode) -> None:
+        self._sort_node(node)
+
+    def _sort_top_and_expanded(self) -> None:
+        total = self.root.children[0] if self.root.children else None
+        if total is not None:
+            self._sort_node(total)
+        for path in sorted(
+            self._expanded_paths, key=lambda item: (item.count("/"), item)
+        ):
+            node = self._folder_nodes.get(path)
+            if node is not None:
+                self._sort_node(node)
 
     def _refresh_visible_children(
         self, nodes: list[OverviewNode] | None = None
@@ -484,10 +596,14 @@ class OverviewModel(QAbstractItemModel):
             total = self.root.children[0] if self.root.children else None
             if total is not None:
                 nodes.append(total)
-        self._visible_children = {
+        refreshed = {
             id(node): [child for child in node.children if child.total_count]
             for node in nodes
         }
+        if nodes is None:
+            self._visible_children = refreshed
+        else:
+            self._visible_children.update(refreshed)
 
     def _refresh_level_totals(
         self, nodes: list[OverviewNode], total: OverviewNode | None
@@ -507,6 +623,8 @@ class OverviewModel(QAbstractItemModel):
             return lambda child: child.name.casefold()  # noqa: E731
         if self._sort_column == self.ITEMS:
             return lambda child: child.total_count  # noqa: E731
+        if self._sort_column == self.DELTA:
+            return lambda child: child.total_delta  # noqa: E731
         return lambda child: child.total_size  # noqa: E731
 
     def _sort_node(self, node: OverviewNode) -> None:
@@ -521,6 +639,16 @@ class OverviewModel(QAbstractItemModel):
     def _sort_all(self) -> None:
         for node in [self.root, *self._folder_nodes.values()]:
             self._sort_node(node)
+
+    def _sort_all_by_size(self) -> None:
+        """Build-time order: own size descending, then name (Qt parity)."""
+        for node in [self.root, *self._folder_nodes.values()]:
+            node.children.sort(key=lambda child: child.name.casefold())
+            node.children.sort(key=lambda child: child.size, reverse=True)
+        total = self.root.children[0] if self.root.children else None
+        if total is not None:
+            total.children.sort(key=lambda child: child.name.casefold())
+            total.children.sort(key=lambda child: child.total_size, reverse=True)
 
 
 class OverviewTree(QTreeView):
@@ -783,6 +911,178 @@ class StatisticsBar(QWidget):
             label.setText(text)
 
 
+class _OverviewContextMenu(QMenu):
+    """A menu whose actions also answer to single-key presses (Qt parity)."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._key_actions = {}
+
+    def bind_key(self, key: str, action) -> None:
+        self._key_actions[key.upper()] = action
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+            event.accept()
+            return
+        action = self._key_actions.get(event.key().name.upper() if hasattr(event.key(), "name") else "")
+        # Qt.Key is an enum in PySide6; compare its plain name instead.
+        name = getattr(event.key(), "name", str(event.key()))
+        action = self._key_actions.get(str(name).upper())
+        if action is not None and action.isEnabled():
+            if action.menu() is not None:
+                self.setActiveAction(action)
+                from PySide6.QtGui import QKeyEvent
+
+                self.keyPressEvent(
+                    QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier)
+                )
+            else:
+                action.trigger()
+                self.close()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+def build_overview_folder_menu(
+    parent,
+    path: str,
+    *,
+    source_local: bool = True,
+    destination_local: bool = True,
+    external_tools=(),
+    diff_name: str = "Diff Tool",
+    can_undo: bool = False,
+    explicit_decision=None,
+    decidable: bool = True,
+    expanded: bool = False,
+    on_copy=lambda _text: None,
+    on_open=lambda _pane: None,
+    on_diff=lambda: None,
+    on_tool=lambda _name, _pane: None,
+    on_use_as_location=lambda: None,
+    on_filter=lambda _pattern: None,
+    on_delete_filter=lambda _pattern: None,
+    on_delete_sync=lambda: None,
+    on_undo=lambda: None,
+    on_exclude=lambda: None,
+    on_remove_delete=lambda: None,
+    on_fold=lambda: None,
+    on_collapse_all=lambda: None,
+    on_expand_all=lambda: None,
+):
+    """Build the overview folder menu shared by both views (Qt C39)."""
+    from PySide6.QtWidgets import QApplication as _App
+
+    from qpy_rsync.backend.rsync_patterns import delete_phrases_for, phrases_for
+    from qpy_rsync.core.changes import ChangeDecision
+
+    menu = _OverviewContextMenu(parent)
+    menu.setToolTipsVisible(True)
+
+    def add_keyed(text: str, key: str, slot):
+        action = menu.addAction(f"{text}\t{key}")
+        action.triggered.connect(lambda _checked=False, s=slot: s())
+        menu.bind_key(key, action)
+        return action
+
+    heading = menu.addAction(path)
+    heading.setEnabled(False)
+    menu.addSeparator()
+    add_keyed("Copy Path", "P", lambda: on_copy(path))
+    add_keyed(
+        "Copy Filename", "F",
+        lambda: on_copy(path.rpartition("/")[2] or path),
+    )
+    add_keyed(
+        "Copy Relative Path", "R", lambda: on_copy(path.lstrip("/"))
+    )
+    if source_local or destination_local:
+        menu.addSeparator()
+        if source_local:
+            add_keyed(
+                "Open Source Directory", "D", lambda: on_open(0)
+            )
+        if destination_local:
+            if source_local:
+                menu.addAction("Open Destination Directory").triggered.connect(
+                    lambda _checked=False: on_open(2)
+                )
+            else:
+                add_keyed(
+                    "Open Destination Directory", "D", lambda: on_open(2)
+                )
+    enabled = [
+        tool for tool in external_tools
+        if getattr(tool, "enabled", True)
+    ]
+    directory_tools = [
+        tool for tool in enabled if getattr(tool, "directories", False)
+    ]
+    menu.addSeparator()
+    add_keyed(f"Open with {diff_name}", "1", on_diff)
+    if directory_tools:
+        source_menu = menu.addMenu("Open Source with ...")
+        menu.bind_key("2", source_menu.menuAction())
+        destination_menu = menu.addMenu("Open Destination with ...")
+        menu.bind_key("3", destination_menu.menuAction())
+        for tool in directory_tools:
+            source_menu.addAction(tool.name).triggered.connect(
+                lambda _checked=False, n=tool.name: on_tool(n, 0)
+            )
+            destination_menu.addAction(tool.name).triggered.connect(
+                lambda _checked=False, n=tool.name: on_tool(n, 2)
+            )
+    menu.addSeparator()
+    menu.addAction("Use as Source/Destination...").triggered.connect(
+        lambda _checked=False: on_use_as_location()
+    )
+    menu.addSeparator()
+    filter_menu = menu.addMenu("Exclude via Filter\tX")
+    menu.bind_key("X", filter_menu.menuAction())
+    for phrase in phrases_for(path, is_directory=True):
+        filter_menu.addAction(phrase.label).triggered.connect(
+            lambda _checked=False, p=phrase.pattern: on_filter(p)
+        )
+    delete_menu = menu.addMenu("Delete on Destination\tDel")
+    menu.bind_key("Del", delete_menu.menuAction())
+    for phrase in delete_phrases_for(path, is_directory=True):
+        delete_menu.addAction(phrase.label).triggered.connect(
+            lambda _checked=False, p=phrase.pattern: on_delete_filter(p)
+        )
+    delete_menu.addSeparator()
+    delete_menu.addAction("Decision only (apply at sync)").triggered.connect(
+        lambda _checked=False: on_delete_sync()
+    )
+    menu.addSeparator()
+    undo_action = menu.addAction("Undo")
+    undo_action.setEnabled(bool(can_undo))
+    undo_action.triggered.connect(lambda _checked=False: on_undo())
+    if explicit_decision is ChangeDecision.DELETE:
+        menu.addAction("Remove Delete Decision").triggered.connect(
+            lambda _checked=False: on_remove_delete()
+        )
+    elif explicit_decision is not ChangeDecision.EXCLUDE:
+        if not decidable:
+            exclude_action = menu.addAction("Exclude Folder\tSpace")
+            exclude_action.setEnabled(False)
+            exclude_action.setToolTip(
+                "Unchanged folders have nothing to synchronize. Use "
+                "Exclude via Filter to keep them out of future comparisons."
+            )
+        else:
+            add_keyed("Exclude Folder", "Space", on_exclude)
+    menu.addSeparator()
+    menu.addAction(
+        "Collapse Folder" if expanded else "Expand Folder"
+    ).triggered.connect(lambda _checked=False: on_fold())
+    add_keyed("Collapse All Folders", "C", on_collapse_all)
+    add_keyed("Expand All Folders", "E", on_expand_all)
+    return menu
+
+
 class OverviewPane(QWidget):
     """A compact overview of the comparison, in the style of FreeFileSync."""
 
@@ -792,6 +1092,13 @@ class OverviewPane(QWidget):
     restore_requested = Signal(str)
     filter_requested = Signal(str, str)
     use_as_location_requested = Signal(str)
+    open_directory_requested = Signal(int, str)
+    diff_requested = Signal(str)
+    tool_requested = Signal(str, str, int)
+    delete_filter_requested = Signal(str, str)
+    delete_requested = Signal(str)
+    undo_requested = Signal()
+    reset_decision_requested = Signal(str)
 
     def __init__(self, parent: object | None = None) -> None:
         super().__init__(parent)
@@ -801,6 +1108,16 @@ class OverviewPane(QWidget):
         layout.setSpacing(4)
 
         self.model = OverviewModel(self)
+        # Lookups supplied by the main window for the folder menu (C39).
+        self.pane_local_lookup = None
+        self.external_tools_lookup = None
+        self.can_undo_lookup = None
+        self.explicit_decision_lookup = None
+        self.decidable_lookup = None
+        self._hidden_column_widths: dict[int, int] = {}
+        self._fitting_columns = False
+        self._rebuilding_expansion = False
+        self._last_sort_section = OverviewModel.SHARE
         self.tree = OverviewTree()
         self.tree.setObjectName("overview-tree")
         # The item column takes the free space but can still be dragged.
@@ -821,7 +1138,7 @@ class OverviewPane(QWidget):
             OverviewModel.SIZE, OverviewSizeDelegate(self.tree)
         )
         self.tree.setItemDelegateForColumn(
-            OverviewModel.FOLDER, OverviewSizeDelegate(self.tree)
+            OverviewModel.DELTA, OverviewSizeDelegate(self.tree)
         )
         self.tree.header().setSortIndicatorShown(True)
         self.tree.header().setSectionsClickable(True)
@@ -840,6 +1157,21 @@ class OverviewPane(QWidget):
         self.tree.header().resizeSection(
             OverviewModel.SIZE, metrics.horizontalAdvance("0" * 11) + 8
         )
+        self.tree.header().resizeSection(OverviewModel.DELTA, 96)
+        header = self.tree.header()
+        header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header.customContextMenuRequested.connect(
+            lambda point: self._show_header_menu(header.mapToGlobal(point))
+        )
+        header.sectionResized.connect(
+            lambda *_a: None if self._fitting_columns else self.fit_columns()
+        )
+        header.geometriesChanged.connect(
+            lambda: None if self._fitting_columns else self.fit_columns()
+        )
+        header.sectionClicked.connect(self._on_header_section_clicked)
+        self.tree.expanded.connect(self._on_tree_expanded)
+        self.tree.collapsed.connect(self._on_tree_collapsed)
         self.tree.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         layout.addWidget(self.tree, 1)
         self.statistics = StatisticsBar(self)
@@ -858,54 +1190,180 @@ class OverviewPane(QWidget):
     # ------------------------------------------------------------------
     # Hiding and filtering, the way the comparison list does it
     # ------------------------------------------------------------------
+    def fit_columns(self) -> None:
+        """Fit the flexible column to the viewport (Qt fitColumns)."""
+        if getattr(self, "_fitting_columns", False):
+            return
+        header = self.tree.header()
+        flexible = -1
+        if not header.isSectionHidden(OverviewModel.FOLDER):
+            flexible = OverviewModel.FOLDER
+        else:
+            for column in range(OverviewModel.COLUMN_COUNT - 1, -1, -1):
+                if not header.isSectionHidden(column):
+                    flexible = column
+                    break
+        if flexible < 0:
+            return
+        self._fitting_columns = True
+        try:
+            stretchable = isinstance(header, _StretchableHeader)
+            if stretchable:
+                header._stretch_section = flexible
+                header._user_resized = False
+                header._grow()
+            else:
+                fixed = sum(
+                    header.sectionSize(column)
+                    for column in range(OverviewModel.COLUMN_COUNT)
+                    if column != flexible and not header.isSectionHidden(column)
+                )
+                width = max(
+                    header.minimumSectionSize(),
+                    self.tree.viewport().width() - fixed,
+                )
+                header.resizeSection(flexible, width)
+        finally:
+            self._fitting_columns = False
+
+    def _show_header_menu(self, position) -> None:
+        header = self.tree.header()
+        menu = QMenu(header)
+        for column, title in enumerate(OverviewModel.HEADERS):
+            action = menu.addAction(title)
+            action.setCheckable(True)
+            action.setChecked(not header.isSectionHidden(column))
+
+            def toggled(checked, column=column):
+                if not checked:
+                    self._hidden_column_widths[column] = header.sectionSize(column)
+                    header.setSectionHidden(column, True)
+                else:
+                    header.setSectionHidden(column, False)
+                    width = self._hidden_column_widths.pop(column, 0)
+                    if width > 0:
+                        self._fitting_columns = True
+                        header.resizeSection(column, width)
+                        self._fitting_columns = False
+                self.fit_columns()
+
+            action.toggled.connect(toggled)
+        menu.exec(position)
+
+    def _on_header_section_clicked(self, section: int) -> None:
+        if section == OverviewModel.DELTA and self._last_sort_section != OverviewModel.DELTA:
+            self.tree.header().setSortIndicator(
+                OverviewModel.DELTA, Qt.SortOrder.DescendingOrder
+            )
+        self._last_sort_section = section
+
+    def _on_tree_expanded(self, index) -> None:
+        if self._rebuilding_expansion or not index.isValid():
+            return
+        node = index.internalPointer()
+        if node is None:
+            return
+        if node.path:
+            self.model.set_expanded(node.path, True)
+        column = self.tree.header().sortIndicatorSection()
+        if column >= 0:
+            self.model.sort_subtree(index)
+
+    def _on_tree_collapsed(self, index) -> None:
+        if self._rebuilding_expansion or not index.isValid():
+            return
+        node = index.internalPointer()
+        if node is not None and node.path:
+            self.model.set_expanded(node.path, False)
+
     def eventFilter(self, watched: object, event: object) -> bool:  # noqa: N802
         if (
             watched is self.tree
             and getattr(event, "type", lambda: None)() == QEvent.Type.KeyPress
-            and getattr(event, "key", lambda: None)() == Qt.Key.Key_Space
         ):
+            key = getattr(event, "key", lambda: None)()
             index = self.tree.currentIndex()
-            if index.isValid():
-                node: OverviewNode = index.internalPointer()
-                if node.path and not node.is_total:
-                    self.exclusion_requested.emit(node.path)
-                    return True
+            if key == Qt.Key.Key_Space:
+                if index.isValid():
+                    node: OverviewNode = index.internalPointer()
+                    if node.path and not node.is_total:
+                        self.exclusion_requested.emit(node.path)
+                        return True
+            elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                if index.isValid():
+                    node = index.internalPointer()
+                    if node is not None and node.path and not node.is_total:
+                        rect = self.tree.visualRect(index)
+                        self._show_context_menu(
+                            self.tree.viewport().mapFromGlobal(
+                                self.tree.viewport().mapToGlobal(rect.center())
+                            ),
+                            index=index,
+                        )
+                        return True
         return super().eventFilter(watched, event)  # type: ignore[arg-type]
 
-    def _show_context_menu(self, point: object) -> None:
-        index = self.tree.indexAt(point)
+    def _show_context_menu(self, point: object, index=None) -> None:
+        if index is None:
+            index = self.tree.indexAt(point)
         if not index.isValid():
             return
         node: OverviewNode = index.internalPointer()
         if not node.path or node.is_total:
             return
-        from qpy_rsync.backend.rsync_patterns import phrases_for
+        path = node.path
+        from PySide6.QtWidgets import QApplication as _App
 
-        menu = QMenu(self.tree)
-        heading = menu.addAction(node.path)
-        heading.setEnabled(False)
-        menu.addSeparator()
-        exclusion_action = menu.addAction("Exclude Folder\tSpace")
-        restore_action = menu.addAction("Restore Folder")
-        menu.addSeparator()
-        use_as_location = menu.addAction("Use as Source/Destination...")
-        menu.addSeparator()
-        filter_menu = menu.addMenu("Exclude via Filter\tX")
-        filter_menu.menuAction().setShortcut("X")
-        filter_actions = []
-        for phrase in phrases_for(node.path, is_directory=True):
-            action = filter_menu.addAction(phrase.label)
-            action.setData(phrase.pattern)
-            filter_actions.append(action)
-        selected = menu.exec(self.tree.viewport().mapToGlobal(point))
-        if selected is exclusion_action:
-            self.exclusion_requested.emit(node.path)
-        elif selected is restore_action:
-            self.restore_requested.emit(node.path)
-        elif selected is use_as_location:
-            self.use_as_location_requested.emit(node.path)
-        elif selected in filter_actions:
-            self.filter_requested.emit(selected.text(), node.path)
+        def located(pane: int) -> bool:
+            lookup = getattr(self, "pane_local_lookup", None)
+            return True if lookup is None else bool(lookup(pane))
+
+        tools_lookup = getattr(self, "external_tools_lookup", None)
+        try:
+            tools = list(tools_lookup() or []) if tools_lookup else []
+        except Exception:  # noqa: BLE001 - a broken lookup must not break the menu
+            tools = []
+        can_undo_lookup = getattr(self, "can_undo_lookup", None)
+        explicit_lookup = getattr(self, "explicit_decision_lookup", None)
+        decidable_lookup = getattr(self, "decidable_lookup", None)
+        try:
+            explicit = explicit_lookup(path) if explicit_lookup else None
+        except Exception:  # noqa: BLE001
+            explicit = None
+        menu = build_overview_folder_menu(
+            self.tree,
+            path,
+            source_local=located(0),
+            destination_local=located(2),
+            external_tools=tools,
+            can_undo=bool(can_undo_lookup() if can_undo_lookup else False),
+            explicit_decision=explicit,
+            decidable=bool(decidable_lookup(path))
+            if decidable_lookup
+            else True,
+            expanded=self.tree.isExpanded(index),
+            on_copy=lambda text: _App.clipboard().setText(text),
+            on_open=lambda pane: self.open_directory_requested.emit(pane, path),
+            on_diff=lambda: self.diff_requested.emit(path),
+            on_tool=lambda name, pane: self.tool_requested.emit(
+                name, path, pane
+            ),
+            on_use_as_location=lambda: self.use_as_location_requested.emit(path),
+            on_filter=lambda pattern: self.filter_requested.emit(pattern, path),
+            on_delete_filter=lambda pattern: self.delete_filter_requested.emit(
+                pattern, path
+            ),
+            on_delete_sync=lambda: self.delete_requested.emit(path),
+            on_undo=lambda: self.undo_requested.emit(),
+            on_exclude=lambda: self.exclusion_requested.emit(path),
+            on_remove_delete=lambda: self.reset_decision_requested.emit(path),
+            on_fold=lambda i=index: self.tree.setExpanded(
+                i, not self.tree.isExpanded(i)
+            ),
+            on_collapse_all=lambda: self.tree.collapseAll(),
+            on_expand_all=lambda: self.tree.expandAll(),
+        )
+        menu.exec(self.tree.viewport().mapToGlobal(point))
 
     def set_statistics(self, summary: object | None, *, estimate: bool = False) -> None:
         """Show the selected amounts below the overview."""
@@ -921,7 +1379,7 @@ class OverviewPane(QWidget):
         self.model.set_change_size(change)
 
     def column_widths(self) -> list[int]:
-        """The current widths of the four overview columns."""
+        """The current widths of the five overview columns."""
         header = self.tree.header()
         return [
             header.sectionSize(column)
@@ -954,7 +1412,11 @@ class OverviewPane(QWidget):
             column = OverviewModel.SHARE
             order = Qt.SortOrder.DescendingOrder
         self.model.set_changes(changes, root_name)
-        self.tree.sortByColumn(column, order)
+        self._rebuilding_expansion = True
+        try:
+            self.tree.sortByColumn(column, order)
+        finally:
+            self._rebuilding_expansion = False
         total = self.model.index(0, 0)
         if total.isValid():
             self.tree.expand(total)
@@ -964,13 +1426,21 @@ class OverviewPane(QWidget):
         self.model.set_paths(paths, root_name)
         total = self.model.index(0, 0)
         if total.isValid():
-            self.tree.expand(total)
+            self._rebuilding_expansion = True
+            try:
+                self.tree.expand(total)
+            finally:
+                self._rebuilding_expansion = False
 
     def set_aggregates(
-        self, aggregates: dict[str, tuple[int, int]], root_name: str = ""
+        self, aggregates: dict[str, tuple[int, int, int]], root_name: str = ""
     ) -> None:
         """Apply totals collected by the comparison model's filter pass."""
         self.model.set_aggregates(aggregates, root_name)
         total = self.model.index(0, 0)
         if total.isValid():
-            self.tree.expand(total)
+            self._rebuilding_expansion = True
+            try:
+                self.tree.expand(total)
+            finally:
+                self._rebuilding_expansion = False

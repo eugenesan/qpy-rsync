@@ -186,6 +186,17 @@ class FlatRow:
     directory: object | None = None
 
 
+
+def _delta_for(action, source_size: int, dest_size: int) -> int:
+    """Net destination size change one object contributes (Qt OverviewModel)."""
+    if action is ChangeAction.CREATE:
+        return int(source_size)
+    if action is ChangeAction.UPDATE_CONTENT:
+        return int(source_size) - int(dest_size)
+    if action is ChangeAction.DELETE:
+        return -int(dest_size)
+    return 0
+
 class FlatChangeModel(QAbstractTableModel):
     """The comparison as a flat list of directory groups and items.
 
@@ -1192,7 +1203,7 @@ class FlatChangeModel(QAbstractTableModel):
         # used to rescan every change after this pass, which dominated the
         # cost of a global filter change on large comparisons.
         dir_paths = self._dir_paths
-        aggregate_counts: list[list[int]] = [[0, 0] for _ in dir_paths]
+        aggregate_counts: list[list[int]] = [[0, 0, 0] for _ in dir_paths]
         # The same totals without the excluded items feed the directory rows.
         # They are collected here so the end of the pass no longer has to
         # walk every change a second time.
@@ -1286,6 +1297,13 @@ class FlatChangeModel(QAbstractTableModel):
                 values = aggregate_counts[dir_index]
                 values[0] += 1
                 values[1] += object_size
+                values[2] += _delta_for(
+                    effective_actions[ci]
+                    if len(effective_actions) == len(self.changes)
+                    else change_actions[ci],
+                    change_sizes[ci],
+                    change_destination_sizes[ci],
+                )
                 visual_stats["count"] += 1
                 visual_stats["size"] += object_size
                 visual_action = (
@@ -1466,7 +1484,7 @@ class FlatChangeModel(QAbstractTableModel):
                 )
         visible_rows: list[int] = []
         visible_change_indices: set[int] = set()
-        aggregates: list[list[int]] = [[0, 0] for _ in self._dir_paths]
+        aggregates: list[list[int]] = [[0, 0, 0] for _ in self._dir_paths]
         visual_stats = {
             "count": 0, "size": 0, "creates": 0, "updates": 0,
             "metadata": 0, "deletions": 0, "deleted_size": 0, "kept": 0,
@@ -1519,6 +1537,13 @@ class FlatChangeModel(QAbstractTableModel):
                 values = aggregates[row_dir_index[index]]
                 values[0] += 1
                 values[1] += object_size
+                values[2] += _delta_for(
+                    effective_actions[ci]
+                    if len(effective_actions) == len(self.changes)
+                    else self.changes[ci].action,
+                    change_sizes[ci],
+                    self._change_destination_sizes[ci],
+                )
                 visual_stats["count"] += 1
                 visual_stats["size"] += object_size
                 visual_action = (
@@ -1575,7 +1600,7 @@ class FlatChangeModel(QAbstractTableModel):
             self._overview_aggregates = self._sync_overview_aggregates()
             return
         self._overview_aggregates = {
-            path: (values[0], values[1])
+            path: (values[0], values[1], values[2] if len(values) > 2 else 0)
             for path, values in zip(self._dir_paths, self._aggregate_counts)
             if values[0]
         }
@@ -1588,7 +1613,7 @@ class FlatChangeModel(QAbstractTableModel):
         self.overview_sync_mode = enabled
         self._publish_overview_aggregates()
 
-    def _sync_overview_aggregates(self) -> dict[str, tuple[int, int]]:
+    def _sync_overview_aggregates(self) -> dict[str, tuple[int, int, int]]:
         """Per-folder totals of what Synchronize will do (Qt Sync mode)."""
         result: dict[str, tuple[int, int]] = {}
         has_explicit = self.decisions.has_explicit()
@@ -1621,13 +1646,33 @@ class FlatChangeModel(QAbstractTableModel):
                 if len(parents) == len(self.changes)
                 else path.rpartition("/")[0]
             )
-            count, size = result.get(parent, (0, 0))
+            count, size, delta = result.get(parent, (0, 0, 0))
             size_add = (
                 0
                 if change.kind is ObjectKind.DIRECTORY
                 else object_sizes[index]
             )
-            result[parent] = (count + 1, size + size_add)
+            effective = (
+                ChangeAction.DELETE
+                if decision is ChangeDecision.DELETE
+                else (
+                    ChangeAction.DELETE
+                    if change.action is ChangeAction.DESTINATION_ONLY
+                    else change.action
+                )
+            )
+            delta_add = (
+                0
+                if change.kind is ObjectKind.DIRECTORY
+                else _delta_for(
+                    effective,
+                    int(change.size or 0),
+                    self._change_destination_sizes[index]
+                    if index < len(self._change_destination_sizes)
+                    else 0,
+                )
+            )
+            result[parent] = (count + 1, size + size_add, delta + delta_add)
         return result
 
     def visual_summary(self):
@@ -1668,8 +1713,21 @@ class FlatChangeModel(QAbstractTableModel):
                 else self._change_sizes
             )
             values[1] += sign * object_sizes[change_index]
+            if len(values) > 2:
+                effective = (
+                    self._change_effective_actions[change_index]
+                    if len(self._change_effective_actions) == len(self.changes)
+                    else self.changes[change_index].action
+                )
+                values[2] += sign * _delta_for(
+                    effective,
+                    self._change_sizes[change_index],
+                    self._change_destination_sizes[change_index]
+                    if change_index < len(self._change_destination_sizes)
+                    else 0,
+                )
 
-    def overview_aggregates(self) -> dict[str, tuple[int, int]]:
+    def overview_aggregates(self) -> dict[str, tuple[int, int, int]]:
         """The per-folder totals of the items the filters show."""
         return self._overview_aggregates
 

@@ -129,16 +129,27 @@ def test_overview_aggregates_match_the_visible_changes() -> None:
     model = FlatChangeModel()
     model.set_changes(changes)
 
-    def expected() -> dict[str, tuple[int, int]]:
+    def expected() -> dict[str, tuple[int, int, int]]:
         counts: dict[str, list[int]] = {}
         for change in model.visible_changes():
             path = str(change.path).rstrip("/")
             parent = path.rpartition("/")[0]
-            values = counts.get(parent, [0, 0])
+            values = counts.get(parent, [0, 0, 0])
+            size = int(change.size or 0)
+            dest = int(getattr(change, "destination_size", None) or 0)
             values[0] += 1
-            values[1] += int(change.size or 0)
+            values[1] += size
+            if change.action is ChangeAction.CREATE:
+                values[2] += size
+            elif change.action is ChangeAction.UPDATE_CONTENT:
+                values[2] += size - dest
+            elif change.action is ChangeAction.DELETE:
+                values[2] -= dest
             counts[parent] = values
-        return {path: (values[0], values[1]) for path, values in counts.items()}
+        return {
+            path: (values[0], values[1], values[2])
+            for path, values in counts.items()
+        }
 
     assert model.overview_aggregates() == expected()
     model.set_visible_actions({ChangeAction.CREATE})
@@ -180,9 +191,9 @@ def test_reported_directories_count_in_their_parent() -> None:
     assert model._directories["tools"].subtree_items == 1
     assert model._directories["plain"].subtree_items == 1
     assert model.overview_aggregates() == {
-        "": (3, 150),
-        "tools": (1, 25),
-        "plain": (1, 5),
+        "": (3, 150, 150),
+        "tools": (1, 25, 25),
+        "plain": (1, 5, 5),
     }
 
     overview = OverviewModel()

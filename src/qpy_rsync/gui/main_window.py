@@ -1057,6 +1057,24 @@ class MainWindow(QMainWindow):
         self.overview.restore_requested.connect(self._restore_path)
         self.overview.filter_requested.connect(self._add_filter_phrase)
         self.overview.use_as_location_requested.connect(self._use_as_location)
+        self.overview.open_directory_requested.connect(
+            self._overview_open_directory
+        )
+        self.overview.diff_requested.connect(self._overview_diff)
+        self.overview.tool_requested.connect(self._overview_tool)
+        self.overview.delete_filter_requested.connect(self._add_filter_phrase)
+        self.overview.delete_requested.connect(self._mark_delete_from_ui)
+        self.overview.undo_requested.connect(self._overview_undo)
+        self.overview.reset_decision_requested.connect(self._overview_reset_decision)
+        self.overview.pane_local_lookup = self._overview_pane_local
+        self.overview.external_tools_lookup = lambda: self._external_tools
+        self.overview.can_undo_lookup = (
+            lambda: self.comparison.model.decision_history.can_undo
+        )
+        self.overview.explicit_decision_lookup = (
+            lambda path: self.comparison.model.decisions.explicit(path)
+        )
+        self.overview.decidable_lookup = self._overview_decidable
         self._install_navigation_shortcuts()
         log_splitter.addWidget(self.overview)
         log_splitter.setStretchFactor(0, 1)
@@ -6329,41 +6347,118 @@ class MainWindow(QMainWindow):
         }
         self._hybrid_view.apply_python_decisions(values)
 
-    def _native_overview_context_menu(self, path: str, x: int, y: int) -> None:
-        """Folder actions for the native overview tree."""
-        from PySide6.QtCore import QPoint
-        from PySide6.QtWidgets import QMenu
+    def _overview_pane_local(self, pane: int) -> bool:
+        try:
+            profile = self._profile()
+        except ValueError:
+            endpoint = self.source_edit if pane == 0 else self.destination_edit
+            try:
+                return parse_endpoint(endpoint.text()).kind is EndpointKind.LOCAL
+            except ValueError:
+                return False
+        endpoint = profile.source if pane == 0 else profile.destination
+        return endpoint.kind is EndpointKind.LOCAL
 
-        from qpy_rsync.backend.rsync_patterns import phrases_for
+    def _overview_decidable(self, path: str) -> bool:
+        clean = str(path).rstrip("/")
+        for change in self.comparison.model.changes:
+            if str(change.path).rstrip("/") == clean:
+                return change.action is not ChangeAction.NO_CHANGE
+        return True
+
+    def _overview_open_directory(self, pane: int, path: str) -> None:
+        from qpy_rsync.services.file_reveal import reveal_file
+
+        if self._active_profile is not None:
+            root = (
+                self._active_profile.source.path
+                if pane == 0
+                else self._active_profile.destination.path
+            )
+        else:
+            root = (
+                self.source_edit.text() if pane == 0 else self.destination_edit.text()
+            )
+        reveal_file(Path(root) / path)
+
+    def _overview_diff(self, path: str) -> None:
+        clean = str(path).rstrip("/")
+        change = next(
+            (
+                item
+                for item in self.comparison.model.changes
+                if str(item.path).rstrip("/") == clean
+            ),
+            None,
+        )
+        if change is not None:
+            self._open_diff_tool(change)
+
+    def _overview_tool(self, name: str, path: str, pane: int) -> None:
+        self._run_external_tool(
+            name, path, "source" if pane == 0 else "destination", True
+        )
+
+    def _overview_undo(self) -> None:
+        # In hybrid mode the comparison's undo is patched to sync native.
+        self.comparison.undo_decision()
+
+    def _overview_reset_decision(self, path: str) -> None:
+        self.comparison.model.reset_decision(str(path).rstrip("/"))
+        if self._hybrid_view is not None:
+            self._sync_native_decisions()
+
+    def _native_overview_context_menu(self, path: str, x: int, y: int) -> None:
+        """Folder actions for the native overview tree (shared builder)."""
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QApplication
+
+        from qpy_rsync.gui.overview import build_overview_folder_menu
 
         path = str(path).rstrip("/")
         if not path:
             return
-        menu = QMenu(self)
-        heading = menu.addAction(path)
-        heading.setEnabled(False)
-        menu.addSeparator()
-        exclude_action = menu.addAction("Exclude Folder\tSpace")
-        restore_action = menu.addAction("Restore Folder")
-        menu.addSeparator()
-        use_as_location = menu.addAction("Use as Source/Destination...")
-        menu.addSeparator()
-        filter_menu = menu.addMenu("Exclude via Filter\tX")
-        filter_menu.menuAction().setShortcut("X")
-        filter_actions = []
-        for phrase in phrases_for(path, is_directory=True):
-            entry = filter_menu.addAction(phrase.label)
-            entry.setData(phrase.pattern)
-            filter_actions.append(entry)
-        chosen = menu.exec(QPoint(x, y))
-        if chosen is exclude_action:
-            self._exclude_path(path)
-        elif chosen is restore_action:
-            self._restore_path(path)
-        elif chosen is use_as_location:
-            self._use_as_location(path)
-        elif chosen in filter_actions:
-            self._add_filter_phrase(chosen.data(), path)
+        view = self._hybrid_view
+        menu = build_overview_folder_menu(
+            self,
+            path,
+            source_local=self._overview_pane_local(0),
+            destination_local=self._overview_pane_local(2),
+            external_tools=self._external_tools,
+            can_undo=bool(
+                self.comparison.model.decision_history.can_undo
+            ),
+            explicit_decision=self.comparison.model.decisions.explicit(path),
+            decidable=self._overview_decidable(path),
+            expanded=bool(view is not None and view.is_collapsed(path) is False)
+            if view is not None
+            else False,
+            on_copy=lambda text: QApplication.clipboard().setText(text),
+            on_open=lambda pane: self._overview_open_directory(pane, path),
+            on_diff=lambda: self._overview_diff(path),
+            on_tool=lambda name, pane: self._overview_tool(name, path, pane),
+            on_use_as_location=lambda: self._use_as_location(path),
+            on_filter=lambda pattern: self._add_filter_phrase(pattern, path),
+            on_delete_filter=lambda pattern: self._add_filter_phrase(
+                pattern, path
+            ),
+            on_delete_sync=lambda: self._mark_delete_from_ui(path),
+            on_undo=lambda: self._overview_undo(),
+            on_exclude=lambda: self._exclude_path(path),
+            on_remove_delete=lambda: self._overview_reset_decision(path),
+            on_fold=lambda: (
+                view.set_collapsed(path, not view.is_collapsed(path))
+                if view is not None
+                else None
+            ),
+            on_collapse_all=lambda: (
+                view.collapse_all(True) if view is not None else None
+            ),
+            on_expand_all=lambda: (
+                view.collapse_all(False) if view is not None else None
+            ),
+        )
+        menu.exec(QPoint(x, y))
 
     def _native_context_menu(self, pane: int, path: str, x: int, y: int) -> None:
         """Full row menu for the native comparison lists."""

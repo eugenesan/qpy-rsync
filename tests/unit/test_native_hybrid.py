@@ -189,7 +189,8 @@ def test_native_overview_total_shows_the_net_change() -> None:
     application.processEvents()
     tree = view.overview_widget.findChildren(QTreeView)[0]
     total = tree.model().index(0, 0)
-    assert tree.model().data(total) == "Total - Δ -24 B"
+    assert tree.model().data(total) == "Total"
+    assert tree.model().data(total.siblingAtColumn(4)) == "-24 B"
     view.shutdown()
 
 

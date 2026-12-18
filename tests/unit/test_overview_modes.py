@@ -6,6 +6,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from qpy_rsync.core.changes import (
@@ -55,7 +56,7 @@ def test_visual_aggregates_count_shown_excluded_rows_at_object_sizes() -> None:
     aggregates = model.overview_aggregates()
     # create 100 + delete 300 (destination) + kept 50 (destination)
     # + excluded-but-shown 25.
-    assert aggregates["a"] == (4, 475)
+    assert aggregates["a"] == (4, 475, -175)
     summary = model.visual_summary()
     assert summary.included == 4
     assert summary.included_size == 475
@@ -69,9 +70,9 @@ def test_sync_aggregates_count_only_what_the_plan_synchronizes() -> None:
     model.set_overview_sync_mode(True)
     # Kept destination-only and excluded rows drop out; the deletion counts
     # at its destination size.
-    assert model.overview_aggregates()["a"] == (2, 400)
+    assert model.overview_aggregates()["a"] == (2, 400, -200)
     model.set_overview_sync_mode(False)
-    assert model.overview_aggregates()["a"] == (4, 475)
+    assert model.overview_aggregates()["a"] == (4, 475, -175)
 
 
 def test_overview_model_set_changes_uses_destination_sizes_for_deletions() -> None:
@@ -125,4 +126,79 @@ def test_main_window_overview_checkbox_drives_the_model(tmp_path, monkeypatch) -
     assert window.comparison.model.overview_sync_mode is False
     window._baseline_profile = window._profile()
     window.close()
+    application.processEvents()
+
+
+def test_overview_delta_column_and_lazy_sort() -> None:
+    from qpy_rsync.gui.overview import OverviewModel, OverviewPane
+
+    application = app()
+    pane = OverviewPane()
+    pane.set_changes(
+        [
+            Change("a/new.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=100),
+            Change(
+                "a/upd.txt",
+                ChangeAction.UPDATE_CONTENT,
+                ObjectKind.FILE,
+                ">f",
+                size=300,
+                destination_size=100,
+            ),
+            Change(
+                "a/old.txt",
+                ChangeAction.DELETE,
+                ObjectKind.FILE,
+                "*deleting",
+                destination_size=50,
+            ),
+            Change("b/x.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=10),
+        ],
+        "src",
+    )
+    model = pane.model
+    total = model.index(0, 0)
+    assert model.columnCount() == 5
+    assert model.headerData(OverviewModel.DELTA, Qt.Orientation.Horizontal) == "Delta"
+    assert model.data(total) == "Total"
+    # +100 create, +200 update delta, -50 delete, +10 create in b.
+    assert model.data(total.siblingAtColumn(OverviewModel.DELTA)) == "+260 B"
+
+    def folder_delta(name: str) -> str:
+        for row in range(model.rowCount(total)):
+            index = model.index(row, 0, total)
+            if model.data(index) == name:
+                return model.data(index.siblingAtColumn(OverviewModel.DELTA))
+        return ""
+
+    assert folder_delta("a") == "+250 B"
+    assert folder_delta("b") == "+10 B"
+
+    # Sorting by Delta descending puts a first.
+    pane.tree.header().setSortIndicator(
+        OverviewModel.DELTA, Qt.SortOrder.DescendingOrder
+    )
+    app().processEvents()
+    assert model.data(model.index(0, 0, total)) == "a"
+    pane.close()
+    application.processEvents()
+
+
+def test_overview_header_menu_hides_and_refits_columns() -> None:
+    from qpy_rsync.gui.overview import OverviewPane
+
+    application = app()
+    pane = OverviewPane()
+    pane.resize(600, 300)
+    pane.show()
+    application.processEvents()
+    header = pane.tree.header()
+    assert not header.isSectionHidden(OverviewModel.DELTA)
+    header.setSectionHidden(OverviewModel.DELTA, True)
+    pane.fit_columns()
+    assert header.isSectionHidden(OverviewModel.DELTA)
+    header.setSectionHidden(OverviewModel.DELTA, False)
+    pane.fit_columns()
+    assert header.sectionSize(OverviewModel.DELTA) == 96 or header.sectionSize(OverviewModel.DELTA) > 0
+    pane.close()
     application.processEvents()

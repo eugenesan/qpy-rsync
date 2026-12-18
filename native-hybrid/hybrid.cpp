@@ -59,6 +59,10 @@ struct Session {
   int current_path_id = -1;
   int last_hidden_path_id = -1;
   bool sorting_link = false;
+  int overview_last_sort_section = 1;
+  bool overview_rebuilding = false;
+  bool overview_fitting = false;
+  QHash<int, int> overview_hidden_widths;
   TableModel* models[3] = {nullptr, nullptr, nullptr};
   OverviewModel* overview = nullptr;
   QTableView* views[3] = {nullptr, nullptr, nullptr};
@@ -324,7 +328,7 @@ void refresh_native_models(Session& s, bool expand_overview = false) {
           s.overview_view->header()->sortIndicatorSection();
       const Qt::SortOrder sort_order =
           s.overview_view->header()->sortIndicatorOrder();
-      s.overview->build(s.store, true);
+      s.overview->build(s.store, !s.store.overview_sync_mode);
       if (sort_section >= 0) s.overview->sort(sort_section, sort_order);
     } else if (!s.overview->refresh_counts(s.store)) {
       // A new folder appeared: the cached node tree cannot describe it.
@@ -332,7 +336,7 @@ void refresh_native_models(Session& s, bool expand_overview = false) {
           s.overview_view->header()->sortIndicatorSection();
       const Qt::SortOrder sort_order =
           s.overview_view->header()->sortIndicatorOrder();
-      s.overview->build(s.store, true);
+      s.overview->build(s.store, !s.store.overview_sync_mode);
       if (sort_section >= 0) s.overview->sort(sort_section, sort_order);
     }
     native_perf("native.overview_update", phase.elapsed());
@@ -340,6 +344,7 @@ void refresh_native_models(Session& s, bool expand_overview = false) {
       std::fprintf(stderr, "[qpy-rsync native] overview_update ms=%lld\n",
                    static_cast<long long>(phase.elapsed()));
     }
+    s.overview_rebuilding = true;
     const QModelIndex total = s.overview->index(0, 0);
     if (total.isValid()) s.overview_view->expand(total);
     // A counts-only update leaves the row structure (and therefore the view's
@@ -350,6 +355,7 @@ void refresh_native_models(Session& s, bool expand_overview = false) {
         if (index.isValid()) s.overview_view->expand(index);
       }
     }
+    s.overview_rebuilding = false;
   }
   repaint_native_area(s);
 }
@@ -451,11 +457,8 @@ class OverviewDelegate : public QStyledItemDelegate {
       const QString size_text = index.data(Qt::DisplayRole).toString();
       QString number_part;
       QString unit_part;
-      const bool total_label =
-          index.column() == 0 &&
-          size_text.startsWith(QStringLiteral("Total - Δ "));
       if (sizeFormatSettings().italicUnits &&
-          (index.column() == 3 || total_label) &&
+          (index.column() == 3 || index.column() == 4) &&
           qpy_split_size_unit(size_text, &number_part, &unit_part)) {
         QStyleOptionViewItem opt(option);
         initStyleOption(&opt, index);
@@ -1336,6 +1339,62 @@ class OverviewTreeView : public QTreeView {
   QIcon jump_icon_;
 };
 
+void fit_overview_columns(Session& s) {
+  if (s.overview_fitting || s.overview_view == nullptr) return;
+  QHeaderView* header = s.overview_view->header();
+  int flexible = -1;
+  if (!header->isSectionHidden(0)) {
+    flexible = 0;
+  } else {
+    for (int column = 4; column >= 0; --column) {
+      if (!header->isSectionHidden(column)) {
+        flexible = column;
+        break;
+      }
+    }
+  }
+  if (flexible < 0) return;
+  s.overview_fitting = true;
+  int fixed = 0;
+  for (int column = 0; column < 5; ++column) {
+    if (column != flexible && !header->isSectionHidden(column)) {
+      fixed += header->sectionSize(column);
+    }
+  }
+  const int width =
+      qMax(header->minimumSectionSize(), s.overview_view->viewport()->width() - fixed);
+  if (header->sectionSize(flexible) != width) {
+    header->resizeSection(flexible, width);
+  }
+  s.overview_fitting = false;
+}
+
+void show_overview_header_menu(Session& s, const QPoint& position) {
+  QHeaderView* header = s.overview_view->header();
+  QMenu menu(header);
+  static const char* names[5] = {"Item", "Share", "Items", "Size", "Delta"};
+  for (int column = 0; column < 5; ++column) {
+    auto* action = menu.addAction(QString::fromLatin1(names[column]));
+    action->setCheckable(true);
+    action->setChecked(!header->isSectionHidden(column));
+    QObject::connect(action, &QAction::toggled, header,
+                     [&s, header, column](bool checked) {
+                       if (!checked) {
+                         s.overview_hidden_widths.insert(
+                             column, header->sectionSize(column));
+                         header->setSectionHidden(column, true);
+                       } else {
+                         header->setSectionHidden(column, false);
+                         const int width =
+                             s.overview_hidden_widths.take(column);
+                         if (width > 0) header->resizeSection(column, width);
+                       }
+                       fit_overview_columns(s);
+                     });
+  }
+  menu.exec(position);
+}
+
 QWidget* ensure_overview_widget(Session& s) {
   if (s.overview_widget == nullptr) {
     s.overview_widget = new QWidget();
@@ -1357,13 +1416,52 @@ QWidget* ensure_overview_widget(Session& s) {
     s.overview_view->sortByColumn(1, Qt::DescendingOrder);
     s.overview_view->setItemDelegate(new OverviewDelegate(s.overview_widget));
     s.overview_view->header()->setStretchLastSection(false);
-    s.overview_view->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    s.overview_view->header()->setSectionResizeMode(1, QHeaderView::Fixed);
+    for (int column = 0; column < 5; ++column) {
+      s.overview_view->header()->setSectionResizeMode(
+          column, QHeaderView::Interactive);
+    }
     s.overview_view->header()->resizeSection(1, 96);
-    s.overview_view->header()->setSectionResizeMode(2, QHeaderView::Fixed);
     s.overview_view->header()->resizeSection(2, 64);
-    s.overview_view->header()->setSectionResizeMode(3, QHeaderView::Fixed);
     s.overview_view->header()->resizeSection(3, 84);
+    s.overview_view->header()->resizeSection(4, 96);
+    s.overview_view->header()->setContextMenuPolicy(Qt::CustomContextMenu);
+    QObject::connect(
+        s.overview_view->header(), &QHeaderView::customContextMenuRequested,
+        s.overview_view,
+        [&s](const QPoint& position) { show_overview_header_menu(s, position); });
+    QObject::connect(
+        s.overview_view->header(), &QHeaderView::sectionClicked,
+        s.overview_view,
+        [&s](int section) {
+          if (section == 4 && s.overview_last_sort_section != 4) {
+            s.overview_view->header()->setSortIndicator(
+                4, Qt::DescendingOrder);
+          }
+          s.overview_last_sort_section = section;
+        });
+    QObject::connect(
+        s.overview_view->header(), &QHeaderView::geometriesChanged, s.overview_view,
+        [&s]() { fit_overview_columns(s); });
+    QObject::connect(
+        s.overview_view, &QTreeView::expanded, s.overview_view,
+        [&s](const QModelIndex& index) {
+          if (s.overview_rebuilding) return;
+          const QString path = index.data(Qt::UserRole).toString();
+          if (!path.isEmpty()) {
+            s.overview->set_expanded(path.toStdString(), true);
+          }
+          const int column = s.overview_view->header()->sortIndicatorSection();
+          if (column >= 0) s.overview->sort_subtree(index);
+        });
+    QObject::connect(
+        s.overview_view, &QTreeView::collapsed, s.overview_view,
+        [&s](const QModelIndex& index) {
+          if (s.overview_rebuilding) return;
+          const QString path = index.data(Qt::UserRole).toString();
+          if (!path.isEmpty()) {
+            s.overview->set_expanded(path.toStdString(), false);
+          }
+        });
     layout->addWidget(s.overview_view);
     layout->addWidget(s.stats_widget);
     overview_view->jump_callback = [](const QString& path) {
@@ -1661,7 +1759,7 @@ NB_MODULE(native_hybrid, m) {
     Session& s = session();
     if (s.overview_view == nullptr) return widths;
     QHeaderView* header = s.overview_view->header();
-    for (int column = 0; column < 4; ++column) {
+    for (int column = 0; column < 5; ++column) {
       widths.push_back(header->sectionSize(column));
     }
     return widths;
@@ -1671,7 +1769,7 @@ NB_MODULE(native_hybrid, m) {
     Session& s = session();
     if (s.overview_view == nullptr) return;
     QHeaderView* header = s.overview_view->header();
-    const int count = std::min<int>(widths.size(), 4);
+    const int count = std::min<int>(widths.size(), 5);
     for (int column = 0; column < count; ++column) {
       if (widths[column] > 0) header->resizeSection(column, widths[column]);
     }
@@ -1906,10 +2004,12 @@ NB_MODULE(native_hybrid, m) {
       const int sort_section = s.overview_view->header()->sortIndicatorSection();
       const Qt::SortOrder sort_order =
           s.overview_view->header()->sortIndicatorOrder();
-      s.overview->build(s.store, true);
+      s.overview->build(s.store, !s.store.overview_sync_mode);
       if (sort_section >= 0) s.overview->sort(sort_section, sort_order);
+      s.overview_rebuilding = true;
       const QModelIndex total = s.overview->index(0, 0);
       if (total.isValid()) s.overview_view->expand(total);
+      s.overview_rebuilding = false;
     }
     update_stats(s);
   });
