@@ -51,7 +51,9 @@ def test_compare_keeps_the_journal(monkeypatch) -> None:
     assert "PREVIOUS OPERATION" in window.log.toPlainText()
 
     calls: list[object] = []
-    window._service.compare = lambda profile: calls.append(profile)  # type: ignore[method-assign]
+    window._service.compare = (  # type: ignore[method-assign]
+        lambda profile, **_kwargs: calls.append(profile)
+    )
     window._compare()
     assert calls  # the comparison actually started
     window._flush_log()
