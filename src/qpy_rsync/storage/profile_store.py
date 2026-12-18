@@ -29,12 +29,30 @@ def profile_to_json(profile: SyncProfile) -> str:
     Storing the editor text as ``filter_lines`` keeps it human-editable and
     avoids backslash-n escapes in the JSON file. The derived ``filters`` list
     is rebuilt from those lines when the profile is loaded.
+
+    The byte format matches qt-rsync's ``QJsonDocument::Indented`` writer
+    (four-space indent, sorted keys, raw UTF-8, no legacy ``delete`` flag,
+    empty endpoint host/user omitted) so a profile saved by either app
+    diffs cleanly in the other.
     """
     data = _jsonable(profile)
     text = str(data.pop("filter_text", ""))
     data.pop("filters", None)
     data["filter_lines"] = text.split("\n")
-    return json.dumps(data, indent=2, sort_keys=True) + "\n"
+    transfer = data.get("transfer")
+    if isinstance(transfer, dict):
+        # Legacy Boolean, migrated to sync_mode on load; qt-rsync has no
+        # such field and a stored false would only churn the file.
+        transfer.pop("delete", None)
+    for endpoint_key in ("source", "destination"):
+        endpoint = data.get(endpoint_key)
+        if isinstance(endpoint, dict):
+            for field_name in ("host", "user"):
+                if not endpoint.get(field_name):
+                    endpoint.pop(field_name, None)
+    return json.dumps(
+        data, indent=4, ensure_ascii=False, sort_keys=True
+    ) + "\n"
 
 
 def save_profile(path: Path, profile: SyncProfile) -> None:
@@ -82,7 +100,12 @@ def load_profile(path: Path, diagnostic: list[str] | None = None) -> SyncProfile
         if diagnostic is not None:
             diagnostic.append(_PARSE_DIAGNOSTIC)
         raise
-    return profile_from_json(payload, diagnostic)
+    profile = profile_from_json(payload, diagnostic)
+    if not profile.name:
+        # The UI derives the profile name from the file name; match it
+        # when a file (e.g. hand-written) carries no name of its own.
+        profile.name = path.stem
+    return profile
 
 
 def _profile_from_dict(raw: dict[str, Any], diagnostic: list[str] | None = None) -> SyncProfile:
@@ -120,4 +143,4 @@ def _profile_from_dict(raw: dict[str, Any], diagnostic: list[str] | None = None)
     filter_lines = raw.get("filter_lines", [])
     filter_text = "\n".join(str(line) for line in filter_lines) if filter_lines else ""
     filters = filter_text_to_rules(filter_text)
-    return SyncProfile(name=raw["name"], description=raw.get("description", ""), source=source, destination=destination, profile_id=raw.get("profile_id", ""), schema_version=version, conflict_policy=ConflictPolicy(raw.get("conflict_policy", "override")), preservation=preservation, transfer=transfer, backup=backup, filters=filters, filter_text=filter_text, inventory_after_compare=bool(raw.get("inventory_after_compare", False)))
+    return SyncProfile(name=str(raw.get("name") or ""), description=raw.get("description", ""), source=source, destination=destination, profile_id=raw.get("profile_id", ""), schema_version=version, conflict_policy=ConflictPolicy(raw.get("conflict_policy", "override")), preservation=preservation, transfer=transfer, backup=backup, filters=filters, filter_text=filter_text, inventory_after_compare=bool(raw.get("inventory_after_compare", False)))

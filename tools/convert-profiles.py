@@ -90,7 +90,10 @@ def convert_file(path: Path, *, dry_run: bool, backup: bool) -> str:
         return "unchanged"
     if dry_run:
         return "would convert"
-    payload = json.dumps(converted, indent=2, sort_keys=True) + "\n"
+    payload = (
+        json.dumps(converted, indent=4, ensure_ascii=False, sort_keys=True)
+        + "\n"
+    )
     if backup:
         backup_path = path.with_name(path.name + ".bak")
         if not backup_path.exists():

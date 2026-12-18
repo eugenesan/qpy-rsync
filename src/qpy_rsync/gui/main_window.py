@@ -2324,8 +2324,30 @@ class MainWindow(QMainWindow):
         )
 
     def _profile(self) -> SyncProfile:
+        # Identity (name/id/description) is not editable in the UI; carry
+        # it over from the loaded profile like qt-rsync instead of minting
+        # a fresh UUID and the literal name "default" on every save. The
+        # displayed name always follows the file name, as the log naming
+        # already does.
+        identity = getattr(self, "_baseline_profile", None) or getattr(
+            self, "_active_profile", None
+        )
+        profile_path = getattr(self, "_profile_path", None)
+        if profile_path is not None:
+            name = profile_path.stem or "default"
+        elif identity is not None and identity.name:
+            name = identity.name
+        else:
+            name = "default"
+        identity_fields: dict[str, object] = {}
+        if identity is not None:
+            if identity.profile_id:
+                identity_fields["profile_id"] = identity.profile_id
+            if identity.description:
+                identity_fields["description"] = identity.description
         return SyncProfile(
-            name="default",
+            name=name,
+            **identity_fields,
             source=parse_endpoint(self.source_edit.text()),
             destination=parse_endpoint(self.destination_edit.text()),
             filters=list(self._filters),

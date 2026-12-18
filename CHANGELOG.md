@@ -11,6 +11,12 @@
 
 ### Backports from qt-rsync
 
+- Profile files are now written byte-identically to qt-rsync's writer
+  (four-space indent, sorted keys, raw UTF-8, no legacy transfer "delete"
+  flag, no null endpoint host/user), and saves preserve the profile
+  id/description instead of minting a fresh UUID and the literal name
+  "default" — the name now follows the file name, as in the UI. Reading
+  stays tolerant of legacy files.
 - Hybrid view opened empty at startup: the native panes are now swapped
   through the comparison stack introduced for the docked log viewer.
 - The Layouts menu gained a "Legacy Python views" toggle (key V) sharing

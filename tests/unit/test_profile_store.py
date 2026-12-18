@@ -97,3 +97,45 @@ def test_parse_diagnostic_is_returned(tmp_path: Path) -> None:
         "Could not parse the profile; using current defaults. "
         "Use Save As to write a valid profile."
     ]
+
+
+def test_writer_matches_qt_byte_format(tmp_path: Path) -> None:
+    import json
+
+    profile = SyncProfile(
+        name="βήτα",
+        source=Endpoint(EndpointKind.LOCAL, "/a"),
+        destination=Endpoint(EndpointKind.LOCAL, "/b"),
+    )
+    path = tmp_path / "qtfmt.json"
+    save_profile(path, profile)
+    text = path.read_text(encoding="utf-8")
+    data = json.loads(text)
+    # Four-space indent, sorted keys, raw UTF-8 (QJsonDocument::Indented).
+    assert text.startswith('{\n    "backup": {')
+    assert "βήτα" in text
+    assert "\\u03b2" not in text
+    assert list(data) == sorted(data)
+    # No legacy transfer.delete, no null endpoint host/user.
+    assert "delete" not in data["transfer"]
+    assert "host" not in data["source"]
+    assert "user" not in data["destination"]
+    assert text.endswith("}\n")
+
+
+def test_qt_shaped_file_round_trips(tmp_path: Path) -> None:
+    # A hand-written/qt-rsync-shaped file: no delete, no host/user keys,
+    # no name field at all.
+    path = tmp_path / "docs.json"
+    path.write_text(
+        '{\n    "source": {"kind": "local", "path": "/a"},\n'
+        '    "destination": {"kind": "ssh", "path": "/b", "host": "nas"},\n'
+        '    "transfer": {"sync_mode": "mirror"},\n'
+        '    "filter_lines": ["- *.tmp"]\n}\n',
+        encoding="utf-8",
+    )
+    loaded = load_profile(path)
+    assert loaded.name == "docs"
+    assert loaded.transfer.sync_mode.value == "mirror"
+    assert not loaded.transfer.delete
+    assert [rule.rule for rule in loaded.filters] == ["- *.tmp"]

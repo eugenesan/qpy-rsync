@@ -4048,3 +4048,31 @@ def test_verify_visibility_setting_applies_on_dialog_accept(
     window._baseline_profile = window._profile()
     window.close()
     application.processEvents()
+
+
+def test_profile_identity_survives_rebuild(tmp_path) -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    from qpy_rsync.core.models import SyncProfile
+
+    from qpy_rsync.core.enums import EndpointKind
+    from qpy_rsync.core.models import Endpoint
+
+    baseline = SyncProfile(
+        name="stale-name",
+        source=Endpoint(EndpointKind.LOCAL, "/a"),
+        destination=Endpoint(EndpointKind.LOCAL, "/b"),
+        profile_id="fixed-id-123",
+        description="keep me",
+    )
+    window.source_edit.setText("/a")
+    window.destination_edit.setText("/b")
+    window._baseline_profile = baseline
+    window._profile_path = tmp_path / "my-docs.json"
+    rebuilt = window._profile()
+    assert rebuilt.name == "my-docs"
+    assert rebuilt.profile_id == "fixed-id-123"
+    assert rebuilt.description == "keep me"
+    window.close()
+    application.processEvents()
