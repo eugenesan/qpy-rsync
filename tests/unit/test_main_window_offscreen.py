@@ -3413,6 +3413,38 @@ def test_external_tool_terminal_mode_wraps_the_command(tmp_path, monkeypatch) ->
     application.processEvents()
 
 
+def test_layout_menu_switches_between_python_and_native_views(monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    application = app()
+    app_settings().clear()
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.Yes),
+    )
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    action = window._legacy_python_action
+    assert action is not None
+    assert action.isChecked() == window._legacy_python
+    window._set_legacy_python_views(False)
+    application.processEvents()
+    if window._hybrid_view is None:
+        # Native extension unavailable here: the switch falls back.
+        assert window._legacy_python
+    else:
+        assert not window._legacy_python
+        assert window.comparison_stack.currentWidget() is window._hybrid_view.widget
+        window._set_legacy_python_views(True)
+        application.processEvents()
+        assert window._legacy_python
+        assert window.comparison_stack.currentWidget() is window.comparison
+    window.close()
+    application.processEvents()
+
+
 def test_log_viewer_docks_in_comparison_area(tmp_path) -> None:
     import time
 
@@ -3688,6 +3720,8 @@ def test_shortcut_remap_and_keyed_menus() -> None:
         "Compare with overview\tO",
         "",
         "Log viewer instead of comparison\tL",
+        "",
+        "Legacy Python views\tV",
     ]
     window._set_layout_mode("focus")
     window.layout_menu.keyPressEvent(

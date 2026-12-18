@@ -891,6 +891,20 @@ class MainWindow(QMainWindow):
         self._log_viewer_instead_action.toggled.connect(
             self._set_log_instead_of_comparison
         )
+        self.layout_menu.addSeparator()
+        self._legacy_python_action = self.layout_menu.add_keyed_action(
+            "Legacy Python views", "V"
+        )
+        self._legacy_python_action.setCheckable(True)
+        self._legacy_python_action.setToolTip(
+            "Use the original Python comparison views instead of the "
+            "native Qt views. Switching back rebuilds the Python model; "
+            "decisions and the plan stay in Python either way. The same "
+            "choice is in Settings > Advanced."
+        )
+        self._legacy_python_action.triggered.connect(
+            lambda checked=False: self._set_legacy_python_views(bool(checked))
+        )
         self.layout_button = QToolButton()
         self.layout_button.setIcon(layout_mode_icon())
         self.layout_button.setToolTip("Compare layout")
@@ -2683,6 +2697,63 @@ class MainWindow(QMainWindow):
         viewer.step_docked_search(direction, focus_result)
         self._sync_search_ui_from_viewer()
 
+    def _set_legacy_python_views(self, python: bool) -> None:
+        """Switch between the native and legacy Python comparison views.
+
+        Shared by Settings > Advanced and the Layouts menu toggle; asks
+        first, persists ``advanced/python_view``, and falls back to the
+        Python view (with a warning) if the native extension cannot load.
+        """
+        python = bool(python)
+        if python == self._legacy_python:
+            return
+        if python:
+            detail = (
+                "The legacy Python view is kept for compatibility. "
+                "Switching to it requires rebuilding its model from "
+                "scratch; on a large comparison this can take minutes "
+                "and the UI will be busy while it runs. No data is "
+                "lost: decisions and the plan stay in Python."
+            )
+        else:
+            detail = (
+                "Switch back to the native Qt comparison views? They "
+                "are the default and keep rsync, decisions, plan and "
+                "validation in Python while drawing the lists and "
+                "overview natively. The change applies immediately."
+            )
+        answer = QMessageBox.question(
+            self,
+            "Switch comparison view?",
+            detail + "\n\nSwitch now?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        settings = app_settings()
+        if answer != QMessageBox.StandardButton.Yes:
+            self._refresh_layout_button()
+            return
+        settings.setValue("advanced/python_view", python)
+        settings.sync()
+        self._legacy_python = python
+        self._hybrid_enabled = not python
+        if python:
+            self._disable_hybrid_view()
+        else:
+            self._enable_hybrid_view()
+            if self._hybrid_view is None:
+                QMessageBox.warning(
+                    self,
+                    "Native views unavailable",
+                    "The native comparison extension is not built or "
+                    "could not be loaded. The Python view stays active.",
+                )
+                self._legacy_python = True
+                self._hybrid_enabled = False
+                settings.setValue("advanced/python_view", True)
+                settings.sync()
+        self._refresh_layout_button()
+
     def _set_log_instead_of_comparison(self, on: bool) -> None:
         self._log_instead_of_comparison = bool(on)
         if not on and self._log_replaces_comparison:
@@ -2869,50 +2940,7 @@ class MainWindow(QMainWindow):
             settings.sync()
             self._update_verification_visibility()
             self._update_conflict_ui()
-            python = dialog.python_view()
-            if python != self._legacy_python:
-                if python:
-                    detail = (
-                        "The legacy Python view is kept for compatibility. "
-                        "Switching to it requires rebuilding its model from "
-                        "scratch; on a large comparison this can take minutes "
-                        "and the UI will be busy while it runs. No data is "
-                        "lost: decisions and the plan stay in Python."
-                    )
-                else:
-                    detail = (
-                        "Switch back to the native Qt comparison views? They "
-                        "are the default and keep rsync, decisions, plan and "
-                        "validation in Python while drawing the lists and "
-                        "overview natively. The change applies immediately."
-                    )
-                answer = QMessageBox.question(
-                    self,
-                    "Switch comparison view?",
-                    detail + "\n\nSwitch now?",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No,
-                )
-                if answer != QMessageBox.StandardButton.Yes:
-                    python = self._legacy_python
-                settings.setValue("advanced/python_view", python)
-                settings.sync()
-                self._legacy_python = python
-                self._hybrid_enabled = not python
-                if python:
-                    self._disable_hybrid_view()
-                else:
-                    self._enable_hybrid_view()
-                    if self._hybrid_view is None:
-                        QMessageBox.warning(
-                            self, "Native views unavailable",
-                            "The native comparison extension is not built or "
-                            "could not be loaded. The Python view stays active.",
-                        )
-                        self._legacy_python = True
-                        self._hybrid_enabled = False
-                        settings.setValue("advanced/python_view", True)
-                        settings.sync()
+            self._set_legacy_python_views(dialog.python_view())
             self._external_tools = dialog.external_tools()
             self._diff_command = dialog.diff_command()
             save_tools(self._external_tools)
@@ -7669,6 +7697,9 @@ class MainWindow(QMainWindow):
             action.setChecked(mode == self._layout_mode)  # type: ignore[union-attr]
         for mode, action in getattr(self, "view_layout_actions", {}).items():
             action.setChecked(mode == self._layout_mode)  # type: ignore[union-attr]
+        legacy_action = getattr(self, "_legacy_python_action", None)
+        if legacy_action is not None:
+            legacy_action.setChecked(bool(getattr(self, "_legacy_python", False)))
 
     def _cycle_layout(self, delta: int) -> None:
         names = [mode for mode, _ in LAYOUT_MODES]
