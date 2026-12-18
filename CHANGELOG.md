@@ -11,6 +11,13 @@
 
 ### Backports from qt-rsync
 
+- Sync journal filtering ignores itemized records (for example a
+  `*deleting` line whose path contains "error"/"warning") so delete
+  reporting no longer bleeds into the journal; summary lines still
+  reach it.
+- Live-output insertion batches consecutive same-colour lines into one
+  document edit, keeping the UI responsive during large retained syncs
+  (both views; no change to retained lines or colours).
 - Closing the live-output window now asks for confirmation when it
   holds the only copy of the run output (raw rsync logging disabled),
   both standalone and docked; the comparison/cursor stays until the

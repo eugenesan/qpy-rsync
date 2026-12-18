@@ -763,12 +763,40 @@ class RsyncOutputWindow(QDialog):
                     )
             cursor = QTextCursor(document)
             cursor.movePosition(QTextCursor.MoveOperation.End)
+            # Insert consecutive non-progress lines that share one format as
+            # a single text run: a per-line insertText for a 200k-line sync
+            # is pathologically slow and floods one spool tick.
+            run_text = ""
+            run_format = None
+            run_key = None
+            has_run = False
+
+            def format_key(fmt: QTextCharFormat):
+                return (
+                    fmt.foreground().color().name(),
+                    fmt.fontWeight(),
+                    fmt.fontItalic(),
+                )
+
+            def flush_run() -> None:
+                nonlocal run_text, run_format, run_key, has_run
+                if not has_run:
+                    return
+                if not document.isEmpty():
+                    cursor.insertBlock()
+                cursor.insertText(run_text, run_format)
+                cursor.movePosition(QTextCursor.MoveOperation.End)
+                run_text = ""
+                run_format = None
+                run_key = None
+                has_run = False
+
             for line in lines:
                 if document.isEmpty() and not line:
                     continue
                 progress = parse_sync_progress(line) is not None
-                fmt = self._format_for_line(line)
                 if progress and last_progress:
+                    flush_run()
                     last = document.lastBlock()
                     replace = QTextCursor(document)
                     replace.setPosition(last.position())
@@ -776,13 +804,26 @@ class RsyncOutputWindow(QDialog):
                         last.position() + len(last.text()),
                         QTextCursor.MoveMode.KeepAnchor,
                     )
-                    replace.insertText(line, fmt)
+                    replace.insertText(line, self._format_for_line(line))
                     cursor.movePosition(QTextCursor.MoveOperation.End)
-                else:
+                elif not line:
+                    flush_run()
                     if not document.isEmpty():
                         cursor.insertBlock()
-                    cursor.insertText(line, fmt)
+                    cursor.insertText(line, self._format_for_line(line))
+                else:
+                    fmt = self._format_for_line(line)
+                    key = format_key(fmt)
+                    if has_run and key == run_key:
+                        run_text += "\n" + line
+                    else:
+                        flush_run()
+                        run_text = line
+                        run_format = fmt
+                        run_key = key
+                        has_run = True
                 last_progress = progress
+            flush_run()
         finally:
             self.view.setUpdatesEnabled(True)
         if self._entry_blocks_stale:

@@ -3675,6 +3675,30 @@ def test_sync_journal_keeps_summaries_and_tree_basis_aggregate() -> None:
     application.processEvents()
 
 
+def test_sync_journal_ignores_itemized_delete_records() -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.log.clear()
+    window._rsync_output_logging = False
+    window._append_sync_line(
+        "*deleting  |qpy-rsync|0|qpy-rsync|1969/12/31-17:00:00|qpy-rsync|"
+        "docs/error.log"
+    )
+    window._append_sync_line(
+        ">f.st......|qpy-rsync|5|qpy-rsync|2026/12/17-18:01:00|qpy-rsync|"
+        "docs/warning.txt"
+    )
+    window._append_sync_line("Number of files: 5 (reg: 5)")
+    application.processEvents()
+    text = window.log.toPlainText()
+    assert "docs/error.log" not in text
+    assert "docs/warning.txt" not in text
+    assert "Number of files: 5" in text
+    window.close()
+    application.processEvents()
+
+
 def test_journal_uses_shared_log_line_colours() -> None:
     application = app()
     app_settings().clear()

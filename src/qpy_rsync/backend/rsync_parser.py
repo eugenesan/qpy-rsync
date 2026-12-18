@@ -64,6 +64,31 @@ def _kind(code: str) -> ObjectKind:
     return _TYPE_MAP.get(code[1] if len(code) > 1 else "", ObjectKind.UNKNOWN)
 
 
+def looks_like_itemized_record(line: str) -> bool:
+    """Whether a raw rsync line is a complete itemized record (Qt parity).
+
+    Used before journal summary/severity checks so an itemized record whose
+    path happens to contain "error", "failed" or "warning" (for example a
+    `*deleting` line) is not journalled as a summary.
+    """
+    text = line.rstrip("\r\n")
+    if not text or ITEM_SEPARATOR not in text:
+        return False
+    parts = text.split(ITEM_SEPARATOR)
+    if len(parts) != 4:
+        return False
+    code = parts[0].strip()
+    deleting = code.startswith("*deleting")
+    if not code or (not deleting and len(code) != 11):
+        return False
+    if not deleting:
+        size = parts[1].strip()
+        if not size.isdigit():
+            return False
+    path = parts[3].strip()
+    return bool(path) and path not in {".", "./"}
+
+
 def parse_record(line: str, *, delete_enabled: bool = True) -> Change | None:
     line = line.rstrip("\r\n")
     if not line:

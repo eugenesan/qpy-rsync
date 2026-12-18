@@ -124,3 +124,17 @@ def test_tree_basis_advisory_is_not_a_record() -> None:
     # compare service routes it to the tree-basis aggregate instead of
     # journaling it; see test_compare_service).
     assert any("tree basis" in line for line in result.diagnostics)
+
+
+def test_looks_like_itemized_record_rejects_summaries_and_malformed() -> None:
+    from qpy_rsync.backend.rsync_parser import looks_like_itemized_record
+
+    assert looks_like_itemized_record(
+        "*deleting  |qpy-rsync|0|qpy-rsync|1969/12/31-17:00:00|qpy-rsync|docs/error.log"
+    )
+    assert looks_like_itemized_record(
+        ">f.st......|qpy-rsync|5|qpy-rsync|2026/12/17-18:01:00|qpy-rsync|docs/warning.txt"
+    )
+    assert not looks_like_itemized_record("Number of files: 5")
+    assert not looks_like_itemized_record("found tree basis: a => b (copy)")
+    assert not looks_like_itemized_record(">f.st......|qpy-rsync|bad|qpy-rsync||qpy-rsync|a")

@@ -111,6 +111,7 @@ from qpy_rsync.backend.rsync_command import (
     set_rsync_program,
 )
 from qpy_rsync.backend.rsync_filters import filter_text_to_rules, shorten_filter_text
+from qpy_rsync.backend.rsync_parser import looks_like_itemized_record
 from qpy_rsync.core.changes import ChangeAction, ChangeDecision, ObjectKind
 from qpy_rsync.core.endpoints import parse_endpoint
 from qpy_rsync.storage.profile_store import (
@@ -7456,6 +7457,7 @@ class MainWindow(QMainWindow):
             cleaned
             and is_rsync_summary_line(cleaned)
             and parse_tree_basis_line(cleaned) is None
+            and not looks_like_itemized_record(cleaned)
             and (self._bulk_rsync or not self._rsync_output_logging)
         ):
             self._append_log(cleaned)
