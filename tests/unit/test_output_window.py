@@ -325,5 +325,71 @@ def test_retain_all_keeps_every_live_line() -> None:
     assert "line 0" in viewer.text()
     assert "line 14999" in viewer.text()
     assert viewer.view.document().blockCount() > 10000
+    viewer.set_retain_all(False)
     viewer.close()
     app().processEvents()
+
+
+def test_closing_only_copy_viewer_asks_for_confirmation(monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    app()
+    viewer = RsyncOutputWindow()
+    viewer.set_retain_all(True)
+    viewer.begin_run("synchronization", "")
+    viewer.append_line("some output")
+    viewer.show()
+    app().processEvents()
+
+    answers = iter([QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes])
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *_a, **_k: next(answers)),
+    )
+    viewer.close()
+    app().processEvents()
+    assert viewer.isVisible()
+    assert "some output" in viewer.text()
+    viewer.close()
+    app().processEvents()
+    assert not viewer.isVisible()
+
+
+def test_closing_embedded_only_copy_keeps_comparison_until_confirmed(
+    monkeypatch,
+) -> None:
+    from PySide6.QtWidgets import QMessageBox, QStackedWidget, QWidget
+
+    app()
+    stack = QStackedWidget()
+    stack.addWidget(QWidget())
+    viewer = RsyncOutputWindow(stack, embedded=True)
+    stack.addWidget(viewer)
+    stack.setCurrentWidget(viewer)
+    closed: list[bool] = []
+    viewer.closed.connect(lambda: closed.append(True))
+    viewer.set_retain_all(True)
+    viewer.begin_run("synchronization", "")
+    viewer.append_line("some output")
+    stack.show()
+    app().processEvents()
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.No),
+    )
+    viewer.close_button.click()
+    app().processEvents()
+    assert closed == []
+    assert stack.currentWidget() is viewer
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.Yes),
+    )
+    viewer.close_button.click()
+    app().processEvents()
+    assert closed == [True]

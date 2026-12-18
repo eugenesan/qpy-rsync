@@ -11,6 +11,10 @@
 
 ### Backports from qt-rsync
 
+- Closing the live-output window now asks for confirmation when it
+  holds the only copy of the run output (raw rsync logging disabled),
+  both standalone and docked; the comparison/cursor stays until the
+  discard is confirmed.
 - Live rsync output now retains every line when raw rsync logging is
   disabled (the window is then the only record of the run, so the
   anti-freeze burst/document caps no longer discard early output), and

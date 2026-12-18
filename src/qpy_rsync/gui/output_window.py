@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollBar,
@@ -227,6 +228,7 @@ class RsyncOutputWindow(QDialog):
         self._search_position = -1
         self._live_lines: list[str] = []
         self._retain_all = False
+        self._discard_confirmed = False
         self._action_colours = list(DEFAULT_ACTION_COLOURS)
         self._apply_current_colours()
 
@@ -478,6 +480,7 @@ class RsyncOutputWindow(QDialog):
     # Modes
     # ------------------------------------------------------------------
     def begin_run(self, title: str, command_line: str = "") -> None:
+        self._discard_confirmed = False
         self._mode = "tail"
         self._tail_timer.stop()
         self._log_path = ""
@@ -541,7 +544,31 @@ class RsyncOutputWindow(QDialog):
             self.raise_()
             self.activateWindow()
 
+    def _only_copy(self) -> bool:
+        """Whether closing would discard the only copy of the run output."""
+        return (
+            self._retain_all
+            and self._mode == "tail"
+            and not self._discard_confirmed
+            and not self.view.document().isEmpty()
+        )
+
     def closeEvent(self, event) -> None:  # noqa: N802
+        if self._only_copy():
+            answer = QMessageBox.question(
+                self,
+                "Close live rsync output?",
+                "This window contains the only copy of the rsync output "
+                "because raw rsync logging is disabled.\n\n"
+                "Close it and discard the output?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()
+                return
+            self._discard_confirmed = True
         super().closeEvent(event)
         if self._embedded:
             self.closed.emit()
@@ -549,8 +576,11 @@ class RsyncOutputWindow(QDialog):
     def keyPressEvent(self, event) -> None:  # noqa: N802
         # QDialog's default Esc handling hides a docked viewer without a
         # close event; route Esc through close() so the main window can
-        # restore the comparison pane.
-        if self._embedded and event.key() == Qt.Key.Key_Escape:
+        # restore the comparison pane (and so the only-copy confirmation
+        # also applies to Esc on a standalone window).
+        if event.key() == Qt.Key.Key_Escape and (
+            self._embedded or self._only_copy()
+        ):
             event.accept()
             self.close()
             return
