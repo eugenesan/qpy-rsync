@@ -947,8 +947,10 @@ class FlatComparisonView(QWidget):
         self.source.horizontalHeader().resizeSection(self.model.SOURCE_SIZE, size_width)
         self.source.horizontalHeader().resizeSection(self.model.SOURCE_TIME, time_width)
         self.source.horizontalHeader().resizeSection(self.model.SOURCE_SIZE_BYTES, bytes_width)
+        # Fixed, like Qt: the pane is exactly one column wide, so a
+        # user-narrowed section would leave an empty strip on its right.
         self.action.horizontalHeader().setSectionResizeMode(
-            self.model.ACTION, QHeaderView.ResizeMode.Interactive
+            self.model.ACTION, QHeaderView.ResizeMode.Fixed
         )
         self.action.horizontalHeader().resizeSection(self.model.ACTION, ACTION_PANE_WIDTH)
         self.destination.horizontalHeader().setSectionResizeMode(

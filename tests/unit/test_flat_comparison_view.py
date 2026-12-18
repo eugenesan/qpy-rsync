@@ -1079,6 +1079,29 @@ def test_undo_redo_and_reset_land_on_the_affected_item() -> None:
     application.processEvents()
 
 
+def test_decisions_column_is_fixed_width_without_a_strip() -> None:
+    from PySide6.QtWidgets import QHeaderView
+
+    from qpy_rsync.gui.controls import ACTION_PANE_WIDTH
+
+    application = app()
+    view = FlatComparisonView()
+    view.resize(900, 300)
+    view.show()
+    application.processEvents()
+    header = view.action.horizontalHeader()
+    # Fixed like Qt: the pane is one column wide, and narrowing the
+    # section would leave an empty vertical strip on its right.
+    assert (
+        header.sectionResizeMode(view.model.ACTION)
+        == QHeaderView.ResizeMode.Fixed
+    )
+    assert header.sectionSize(view.model.ACTION) == ACTION_PANE_WIDTH
+    assert view.action.width() == ACTION_PANE_WIDTH
+    view.close()
+    application.processEvents()
+
+
 def test_decisions_pane_pointer_click_focuses_pane() -> None:
     from PySide6.QtCore import QEvent, QPointF
     from PySide6.QtGui import QMouseEvent
