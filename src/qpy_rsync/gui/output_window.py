@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 
-from PySide6.QtCore import QEvent, QSize, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -229,6 +229,9 @@ class RsyncOutputWindow(QDialog):
         self._live_lines: list[str] = []
         self._retain_all = False
         self._discard_confirmed = False
+        self._formatted_blocks: list[bool] = []
+        self._formatting_visible = False
+        self._format_cache: dict[str, QTextCharFormat] = {}
         self._action_colours = list(DEFAULT_ACTION_COLOURS)
         self._apply_current_colours()
 
@@ -433,6 +436,10 @@ class RsyncOutputWindow(QDialog):
         self._scroll_timer = QTimer(self)
         self._scroll_timer.setSingleShot(True)
         self._scroll_timer.timeout.connect(self._scroll_to_bottom_if_following)
+        self._format_timer = QTimer(self)
+        self._format_timer.setSingleShot(True)
+        self._format_timer.setInterval(0)
+        self._format_timer.timeout.connect(self._format_visible_blocks)
         self._follow_scroll_pending = False
         self._adjusting_follow_scroll = False
         vertical = self.view.verticalScrollBar()
@@ -456,6 +463,7 @@ class RsyncOutputWindow(QDialog):
 
     def _apply_current_colours(self) -> None:
         self._action_colours = action_colour_list()
+        self._format_cache.clear()
 
     def is_embedded(self) -> bool:
         return self._embedded
@@ -498,6 +506,7 @@ class RsyncOutputWindow(QDialog):
         self._base_title = title
         self.setWindowTitle(f"rsync output — {title}")
         self.view.clear()
+        self._reset_format_tracker()
         self.path_label.clear()
         self.path_label.hide()
         self.log_disabled_label.hide()
@@ -607,6 +616,7 @@ class RsyncOutputWindow(QDialog):
     # ------------------------------------------------------------------
     def load_log_file(self) -> None:
         self.view.clear()
+        self._reset_format_tracker()
         self._entry_blocks.clear()
         self._log_offset = 0
         try:
@@ -710,6 +720,142 @@ class RsyncOutputWindow(QDialog):
             lines = [f"--- skipped {skipped} line(s) ---"] + lines[-MAX_LIVE_BURST:]
         self.append_lines(lines)
 
+    def _reset_format_tracker(self, formatted: bool = False) -> None:
+        count = self.view.document().blockCount()
+        self._formatted_blocks = [formatted] * count
+
+    def _format_visible_blocks(self) -> None:
+        if self._formatting_visible:
+            return
+        document = self.view.document()
+        count = document.blockCount()
+        if count == 0:
+            return
+        if len(self._formatted_blocks) != count:
+            if not self._retain_all:
+                return
+            self._formatted_blocks = (
+                self._formatted_blocks[:count]
+                + [False] * max(0, count - len(self._formatted_blocks))
+            )[:count]
+        self._formatting_visible = True
+        try:
+            edit = QTextCursor(document)
+            edit.beginEditBlock()
+            line_height = max(1, self.view.fontMetrics().lineSpacing())
+            visible = max(
+                8,
+                self.view.viewport().height() // line_height + 6,
+            )
+            first = self.view.cursorForPosition(QPoint(1, 1)).block()
+            start = (
+                max(0, first.blockNumber() - 2)
+                if first.isValid()
+                else max(0, count - visible)
+            )
+            end = min(count, start + visible)
+            for number in range(start, end):
+                if self._formatted_blocks[number]:
+                    continue
+                block = document.findBlockByNumber(number)
+                if not block.isValid():
+                    continue
+                text = block.text()
+                self._formatted_blocks[number] = True
+                if not text:
+                    continue
+                cursor = QTextCursor(block)
+                cursor.movePosition(
+                    QTextCursor.MoveOperation.EndOfBlock,
+                    QTextCursor.MoveMode.KeepAnchor,
+                )
+                cursor.setCharFormat(self._format_for_line(text))
+            edit.endEditBlock()
+        finally:
+            self._formatting_visible = False
+
+    def _append_lines_lazy(
+        self,
+        lines: list[str],
+        blocks_before: int,
+        was_at_bottom: bool,
+    ) -> None:
+        document = self.view.document()
+        try:
+            last_progress = (
+                not document.isEmpty()
+                and parse_sync_progress(document.lastBlock().text()) is not None
+            )
+            cursor = QTextCursor(document)
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            run: list[str] = []
+            run_entries: list[bool] = []
+            document_empty = document.isEmpty()
+
+            def flush_run() -> None:
+                nonlocal run, run_entries
+                if not run:
+                    return
+                added = len(run)
+                text = "\n".join(run)
+                first_block = document.blockCount()
+                if not document.isEmpty():
+                    cursor.insertBlock()
+                cursor.insertText(text)
+                cursor.movePosition(QTextCursor.MoveOperation.End)
+                self._formatted_blocks.extend([False] * added)
+                for offset, is_entry in enumerate(run_entries):
+                    if is_entry:
+                        self._entry_blocks.append(first_block + offset)
+                run = []
+                run_entries = []
+
+            for line in lines:
+                if document_empty and not line:
+                    continue
+                progress = parse_sync_progress(line) is not None
+                if progress and last_progress:
+                    flush_run()
+                    last = document.lastBlock()
+                    replace = QTextCursor(document)
+                    replace.setPosition(last.position())
+                    replace.setPosition(
+                        last.position() + len(last.text()),
+                        QTextCursor.MoveMode.KeepAnchor,
+                    )
+                    replace.insertText(line)
+                    cursor.movePosition(QTextCursor.MoveOperation.End)
+                    number = last.blockNumber()
+                    if number < len(self._formatted_blocks):
+                        self._formatted_blocks[number] = False
+                elif not line:
+                    flush_run()
+                    if document.isEmpty():
+                        continue
+                    cursor.insertBlock()
+                    cursor.movePosition(QTextCursor.MoveOperation.End)
+                    self._formatted_blocks.append(False)
+                else:
+                    run.append(line)
+                    run_entries.append(
+                        bool(line) and line[0] in "$[=" and is_entry_start(line)
+                    )
+                last_progress = progress
+                document_empty = document.isEmpty()
+            flush_run()
+        finally:
+            pass
+        if self._entry_blocks_stale:
+            self._rebuild_entry_blocks()
+        if self.search_edit.text().strip():
+            self._search_timer.start()
+        if self.follow_tail() and was_at_bottom:
+            self._follow_scroll_pending = True
+            self._scroll_timer.start()
+        else:
+            self._follow_scroll_pending = False
+            self._format_visible_blocks()
+
     def append_lines(self, lines: list[str]) -> None:
         if not lines:
             return
@@ -722,12 +868,26 @@ class RsyncOutputWindow(QDialog):
             lines = [f"--- skipped {skipped} line(s) ---"] + lines[-MAX_LIVE_BURST:]
         document = self.view.document()
         blocks_before = document.blockCount()
+        if len(self._formatted_blocks) != blocks_before:
+            if len(self._formatted_blocks) > blocks_before:
+                del self._formatted_blocks[blocks_before:]
+            else:
+                self._formatted_blocks.extend(
+                    [True] * (blocks_before - len(self._formatted_blocks))
+                )
         bar = self.view.verticalScrollBar()
         was_at_bottom = (
             bar is None
             or bar.maximum() == 0
             or bar.value() >= bar.maximum() - 1
         )
+        if (
+            self._retain_all
+            and self._mode == "tail"
+            and blocks_before + len(lines) > 2000
+        ):
+            self._append_lines_lazy(lines, blocks_before, was_at_bottom)
+            return
         self.view.setUpdatesEnabled(False)
         try:
             last_progress = (
@@ -828,8 +988,15 @@ class RsyncOutputWindow(QDialog):
             self.view.setUpdatesEnabled(True)
         if self._entry_blocks_stale:
             self._rebuild_entry_blocks()
+            self._reset_format_tracker(True)
         else:
             self._rebuild_entry_blocks_from(max(0, blocks_before - 1))
+            added = document.blockCount() - blocks_before
+            if added > 0:
+                if len(self._formatted_blocks) != blocks_before:
+                    self._reset_format_tracker(True)
+                else:
+                    self._formatted_blocks.extend([True] * added)
         if self.search_edit.text().strip():
             self._search_timer.start()
         if self.follow_tail() and was_at_bottom:
@@ -854,6 +1021,35 @@ class RsyncOutputWindow(QDialog):
         return self.follow_checkbox.isChecked()
 
     def _format_for_line(self, line: str) -> QTextCharFormat:
+        if (
+            line
+            and not line.startswith(
+                (
+                    "backed up ",
+                    "found tree basis:",
+                    "verified tree basis:",
+                    "[qt-rsync:",
+                    "[qpy-rsync:",
+                    "=====",
+                    "$ ",
+                )
+            )
+            and "to-chk=" not in line
+            and "ir-chk=" not in line
+            and "backup_dir is" not in line
+            and "--fuzzy-tree:" not in line.lower()
+        ):
+            space = line.find(" ")
+            if space > 0:
+                code = line[:space]
+                if code == "*deleting" or len(code) == 11:
+                    cached = self._format_cache.get(code)
+                    if cached is None:
+                        cached = log_line_format(
+                            line, self.view.palette(), self._action_colours
+                        )
+                        self._format_cache[code] = cached
+                    return cached
         return log_line_format(line, self.view.palette(), self._action_colours)
 
     # ------------------------------------------------------------------
@@ -889,6 +1085,7 @@ class RsyncOutputWindow(QDialog):
         bar = self.view.verticalScrollBar()
         if bar is not None:
             bar.setValue(block.firstLineNumber())
+        self._format_visible_blocks()
 
     def jump_to_first(self) -> None:
         self.jump_to_block(0)
@@ -900,6 +1097,7 @@ class RsyncOutputWindow(QDialog):
         bar = self.view.verticalScrollBar()
         if bar is not None:
             bar.setValue(bar.maximum())
+        self._format_visible_blocks()
 
     def jump_entry(self, direction: int) -> None:
         if self._entry_blocks_stale:
@@ -931,19 +1129,25 @@ class RsyncOutputWindow(QDialog):
         self._adjusting_follow_scroll = True
         bar.setValue(bar.maximum())
         self._adjusting_follow_scroll = False
+        self._format_visible_blocks()
 
     def _on_scroll_range_changed(self, _minimum: int, maximum: int) -> None:
         # Qt can raise the range after the follow timer ran (the horizontal
         # scrollbar appearing shortens the viewport); keep the newest line
         # fully visible while a follow scroll is pending.
+        if not self._adjusting_follow_scroll:
+            self._format_timer.start()
         if not self.follow_tail() or not self._follow_scroll_pending:
             return
         bar = self.view.verticalScrollBar()
         self._adjusting_follow_scroll = True
         bar.setValue(maximum)
         self._adjusting_follow_scroll = False
+        self._format_timer.start()
 
     def _on_scroll_value_changed(self, value: int) -> None:
+        if not self._adjusting_follow_scroll:
+            self._format_timer.start()
         if self._adjusting_follow_scroll or not self._follow_scroll_pending:
             return
         bar = self.view.verticalScrollBar()
@@ -952,6 +1156,7 @@ class RsyncOutputWindow(QDialog):
 
     def _clear(self) -> None:
         self.view.clear()
+        self._reset_format_tracker()
         self._entry_blocks.clear()
         if self.search_edit.text().strip():
             self._search_timer.start()

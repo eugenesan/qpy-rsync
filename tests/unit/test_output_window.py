@@ -393,3 +393,54 @@ def test_closing_embedded_only_copy_keeps_comparison_until_confirmed(
     viewer.close_button.click()
     app().processEvents()
     assert closed == [True]
+
+
+def test_large_retained_live_output_formats_visible_blocks_lazily() -> None:
+    app()
+    viewer = RsyncOutputWindow()
+    viewer.set_retain_all(True)
+    viewer.resize(900, 300)
+    viewer.begin_run("synchronization", "rsync src/ dst/")
+    viewer.show()
+    app().processEvents()
+    lines = [f">f+++++++++ file{i}.txt" for i in range(2500)]
+    lines.append("     1000 100%  1.00MB/s  0:00:00 (xfr#1, to-chk=0/1)")
+    viewer.append_lines(lines)
+    app().processEvents()
+    viewer._scroll_to_bottom_if_following()
+    viewer._format_visible_blocks()
+    assert "file0.txt" in viewer.text()
+    assert "file2499.txt" in viewer.text()
+    # The progress line starts with spaces (not an itemized code), so
+    # the block keeps the palette's default colour.
+    assert "to-chk=1/1" not in viewer.text()
+    assert "to-chk=0/1" in viewer.text()
+
+    def colour_of(marker: str) -> str:
+        block = viewer.view.document().begin()
+        while block.isValid():
+            if marker in block.text():
+                it = block.begin()
+                while not it.atEnd():
+                    fragment = it.fragment()
+                    if fragment.isValid() and fragment.text().strip():
+                        return (
+                            fragment.charFormat()
+                            .foreground()
+                            .color()
+                            .name()
+                            .lower()
+                        )
+                    it += 1
+            block = block.next()
+        return ""
+
+    assert colour_of("file2499.txt") == "#208020"
+    # Scrolling up formats the newly visible blocks on demand.
+    viewer.view.verticalScrollBar().setValue(0)
+    app().processEvents()
+    viewer._format_visible_blocks()
+    assert colour_of("file0.txt") == "#208020"
+    viewer.set_retain_all(False)
+    viewer.close()
+    app().processEvents()

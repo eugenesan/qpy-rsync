@@ -15,6 +15,11 @@
   `*deleting` line whose path contains "error"/"warning") so delete
   reporting no longer bleeds into the journal; summary lines still
   reach it.
+- Large retained live-output runs insert plain text in bulk and apply
+  line colours lazily to visible blocks in one edit block; a 207k-line
+  sync now takes ~1.8s instead of 10-23s and stays responsive. The
+  complete output and colours are preserved (visible blocks are coloured
+  on demand when scrolling).
 - Live-output insertion batches consecutive same-colour lines into one
   document edit, keeping the UI responsive during large retained syncs
   (both views; no change to retained lines or colours).
