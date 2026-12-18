@@ -2624,11 +2624,16 @@ class MainWindow(QMainWindow):
         self.comparison.search_edit.setPlaceholderText("Search the log...")
         return viewer
 
+    def _comparison_page(self):
+        """The stack page holding the active comparison panes."""
+        view = getattr(self, "_hybrid_view", None)
+        return view.widget if view is not None else self.comparison
+
     def _restore_comparison_from_log(self) -> None:
         if getattr(self, "comparison_stack", None) is None:
             return
         self._log_replaces_comparison = False
-        self.comparison_stack.setCurrentWidget(self.comparison)
+        self.comparison_stack.setCurrentWidget(self._comparison_page())
         self.comparison.search_edit.setPlaceholderText("Search the list...")
         self.comparison._run_search(jump=False)
 
@@ -6391,9 +6396,12 @@ class MainWindow(QMainWindow):
         self._route_controls_to_native(view)
         view.restore_view_state()
         self._update_view_indicator()
-        index = self.main_splitter.indexOf(self.comparison)
-        if index >= 0:
-            self.main_splitter.replaceWidget(index, view.widget)
+        # The comparison panes live in the comparison stack (C41 docked log
+        # viewer); swapping splitter children would leave the native widget
+        # unparented and the stack showing the hidden Python panes.
+        self.comparison_stack.addWidget(view.widget)
+        if not self._log_replaces_comparison:
+            self.comparison_stack.setCurrentWidget(view.widget)
         self.comparison.hide()
         # A live enable after a finished Compare must hand the current dataset
         # to native; otherwise the native panes are empty until the next run.
@@ -6442,10 +6450,10 @@ class MainWindow(QMainWindow):
         if index >= 0:
             self.log_splitter.replaceWidget(index, self._python_overview)
         self.overview = self._python_overview
-        index = self.main_splitter.indexOf(view.widget)
-        if index >= 0:
-            self.main_splitter.replaceWidget(index, self.comparison)
+        self.comparison_stack.removeWidget(view.widget)
         self.comparison.show()
+        if not self._log_replaces_comparison:
+            self.comparison_stack.setCurrentWidget(self.comparison)
         view.shutdown()
         self._hybrid_view = None
         self._update_view_indicator()

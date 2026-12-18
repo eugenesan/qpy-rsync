@@ -398,3 +398,35 @@ def test_native_overview_sync_mode_and_object_sizes() -> None:
     total = model.index(0, 0)
     # Sync: kept destination-only drops out.
     assert model.data(total.siblingAtColumn(3)) == "400 B"
+
+
+def test_hybrid_panes_live_in_the_comparison_stack(monkeypatch) -> None:
+    application = QApplication.instance() or QApplication([])
+    from qpy_rsync.gui.main_window import MainWindow
+    from qpy_rsync.storage.settings import app_settings
+
+    monkeypatch.setenv("QPY_HYBRID_VIEW", "1")
+    monkeypatch.delenv("QPY_PYTHON_VIEW", raising=False)
+    app_settings().clear()
+    app_settings().setValue("advanced/python_view", False)
+    app_settings().sync()
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    if window._hybrid_view is None:
+        window.close()
+        application.processEvents()
+        pytest.skip("native view not available")
+    # Regression: the native widget must be the stack's current page, not
+    # merely parented to the window (the stack showed empty panes).
+    assert window.comparison_stack.currentWidget() is window._hybrid_view.widget
+    assert window._hybrid_view.widget.isVisible()
+    window._disable_hybrid_view()
+    application.processEvents()
+    assert window.comparison_stack.currentWidget() is window.comparison
+    window._enable_hybrid_view()
+    application.processEvents()
+    assert window._hybrid_view is not None
+    assert window.comparison_stack.currentWidget() is window._hybrid_view.widget
+    window.close()
+    application.processEvents()
