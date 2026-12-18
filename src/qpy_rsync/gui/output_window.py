@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from qpy_rsync.backend.rsync_command import ITEM_SEPARATOR
-from qpy_rsync.backend.sync_progress import parse_sync_progress
+from qpy_rsync.backend.sync_progress import is_rsync_backup_line, parse_sync_progress
 from qpy_rsync.backend.tree_basis import parse_tree_basis_line
 from qpy_rsync.core.changes import ChangeAction
 from qpy_rsync.core.search_patterns import compile_glob, compile_regex
@@ -582,7 +582,7 @@ class RsyncOutputWindow(QDialog):
             + palette_base.green() * 587
             + palette_base.blue() * 114
         ) // 255 < 128
-        if line.startswith("backed up ") or "backup_dir is" in line:
+        if is_rsync_backup_line(line):
             fmt.setForeground(QColor("#F472B6" if dark else "#DB2777"))
             return fmt
         if (

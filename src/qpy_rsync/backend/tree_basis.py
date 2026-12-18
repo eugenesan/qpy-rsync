@@ -32,36 +32,25 @@ class TreeBasisSummary:
     deltas: int = 0
     verify: int = 0
     verify_paths: set[str] = field(default_factory=set)
-    samples: list[str] = field(default_factory=list)
 
     def reset(self) -> None:
         self.links = self.copies = self.deltas = self.verify = 0
         self.verify_paths.clear()
-        self.samples.clear()
 
     def record(self, basis: TreeBasis) -> None:
-        sample = f"{basis.old_path} => {basis.new_path} ({basis.kind})"
         if basis.kind == "verify":
             self.verify += 1
             self.verify_paths.add(basis.new_path)
-            if len(self.samples) < 3:
-                self.samples.append(sample)
             return
         if basis.new_path in self.verify_paths:
             self.verify_paths.remove(basis.new_path)
             self.verify -= 1
-            provisional = f"{basis.old_path} => {basis.new_path} (verify)"
-            self.samples = [
-                sample if entry == provisional else entry for entry in self.samples
-            ]
         if basis.kind == "link":
             self.links += 1
         elif basis.kind == "copy":
             self.copies += 1
         elif basis.kind == "delta":
             self.deltas += 1
-        if len(self.samples) < 3:
-            self.samples.append(sample)
 
     @property
     def total(self) -> int:
@@ -71,12 +60,10 @@ class TreeBasisSummary:
     def journal_lines(self) -> list[str]:
         if self.total == 0:
             return []
-        lines = [
+        return [
             f"Tree basis: {self.total} match(es) - link {self.links}, "
             f"copy {self.copies}, delta {self.deltas + self.verify}"
         ]
-        lines.extend(f"  {sample}" for sample in self.samples)
-        return lines
 
 
 def parse_tree_basis_line(raw: str) -> TreeBasis | None:

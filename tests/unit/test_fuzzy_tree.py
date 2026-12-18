@@ -83,8 +83,8 @@ def test_tree_basis_parser_and_verify_supersession() -> None:
     assert summary.total == 2
     assert summary.links == 1 and summary.copies == 1 and summary.verify == 0
     lines = summary.journal_lines()
-    assert lines[0] == "Tree basis: 2 match(es) - link 1, copy 1, delta 0"
-    assert "(link)" in lines[1]
+    assert lines == ["Tree basis: 2 match(es) - link 1, copy 1, delta 0"]
+    assert not hasattr(summary, "samples")
     assert parse_tree_basis_line("not a basis line") is None
     assert parse_tree_basis_line("found tree basis: a => b (mystery)") is None
 

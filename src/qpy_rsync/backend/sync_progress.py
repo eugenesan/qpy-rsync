@@ -43,10 +43,20 @@ _SUMMARY_PREFIXES = (
 )
 
 
+def is_rsync_backup_line(text: str) -> bool:
+    """Whether a line is a raw backup notice (``--info=backup1``).
+
+    Backup notices belong to the live/raw logs, never the journal summary,
+    even when a path happens to contain a severity word.
+    """
+    line = text.strip()
+    return line.startswith("backed up ") or "backup_dir is" in line
+
+
 def is_rsync_summary_line(text: str) -> bool:
     """Whether an rsync line is a summary worth keeping in the journal."""
     line = text.strip()
-    if not line:
+    if not line or is_rsync_backup_line(line):
         return False
     lowered = line.lower()
     if any(word in lowered for word in ("error", "failed", "warning")):
