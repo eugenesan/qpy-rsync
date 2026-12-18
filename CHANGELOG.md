@@ -11,6 +11,11 @@
 
 ### Backports from qt-rsync
 
+- Shortcuts remapped (Qt `83cd271`, C40): F2 Filters, F3 Profiles menu, F6
+  Layouts menu, F7 Logs menu; the old File Save/Load, Inventory and Filters
+  F-key bindings and F9 are gone. The Profiles, Logs and Layouts toolbar
+  menus are keyed (single keys shown as trailing hints; Esc closes), and
+  the Profiles menu gained Filters and New in place of Reset.
 - Overview gained a signed Delta column (net destination contribution per
   folder, shown in the Total row instead of its name), lazy per-directory
   sorting (only the top level and expanded folders sort on header clicks;

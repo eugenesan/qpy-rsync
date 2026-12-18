@@ -1545,7 +1545,7 @@ def test_profile_menu_offers_profiles_directory() -> None:
     window = MainWindow()
     window.profile_menu.aboutToShow.emit()
     labels = [action.text() for action in window.profile_menu.actions()]
-    assert "Open profiles directory" in labels
+    assert "Open profiles directory\tO" in labels
     window.close()
     application.processEvents()
 
@@ -2851,14 +2851,14 @@ def test_backup_and_log_menus_open_the_buttons_own_menu() -> None:
         "Backup settings...",
     ]
     assert [action.text() for action in window.log_menu.actions()] == [
-        "Open journal log",
-        "Open rsync log",
-        "View journal log",
-        "View rsync log",
+        "Open journal log\tO",
+        "Open rsync log\tR",
+        "View journal log\tJ",
+        "View rsync log\tV",
         "",
-        "Clear logs...",
+        "Clear logs...\tC",
         "",
-        "Logging settings...",
+        "Logging settings...\tS",
     ]
     window.close()
     application.processEvents()
@@ -2926,9 +2926,8 @@ def test_profile_menu_puts_edit_directly_under_save() -> None:
     window = MainWindow()
     window.profile_menu.aboutToShow.emit()
     labels = [action.text() for action in window.profile_menu.actions()]
-    assert labels[labels.index("Edit...")] == "Edit..."
-    assert labels.index("Edit...") == labels.index("Save") + 1
-    assert labels.index("Edit...") > labels.index("Load...")
+    assert labels.index("Edit...\tE") == labels.index("Save\tS") + 1
+    assert labels.index("Edit...\tE") > labels.index("Load...\tL")
     window.close()
     application.processEvents()
 
@@ -3439,8 +3438,90 @@ def test_toolbar_order_and_profile_backup_entries() -> None:
     window.profile_menu.aboutToShow.emit()
     labels = [action.text() for action in window.profile_menu.actions()]
     # Qt shows exactly one backup entry, depending on configuration.
-    assert "Open profiles directory" in labels
-    assert ("Open backup location" in labels) != ("Configure backup dir" in labels)
+    assert any(label.startswith("Open profiles directory") for label in labels)
+    has_open = any(label.startswith("Open backup location") for label in labels)
+    has_backups = any(label.startswith("Backups...") for label in labels)
+    assert has_open != has_backups
+    window.close()
+    application.processEvents()
+
+
+def test_shortcut_remap_and_keyed_menus() -> None:
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent, QShortcut
+
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+
+    shortcut_keys = {
+        shortcut.key().toString() for shortcut in window.findChildren(QShortcut)
+    }
+    for key in ("F2", "F3", "F6", "F7"):
+        assert key in shortcut_keys
+    assert "F9" not in shortcut_keys
+
+    def menu_shortcuts(title: str) -> dict[str, str]:
+        for menu_action in window.menuBar().actions():
+            menu = menu_action.menu()
+            if menu is not None and menu.title() == title:
+                return {
+                    action.text(): action.shortcut().toString()
+                    for action in menu.actions()
+                    if not action.isSeparator()
+                }
+        raise AssertionError(f"menu {title} not found")
+
+    file_entries = menu_shortcuts("&File")
+    assert file_entries["Load Profile..."] == ""
+    assert file_entries["Save Profile"] == ""
+    decision_entries = menu_shortcuts("&Decisions")
+    assert decision_entries["Inventory"] == ""
+    assert decision_entries["Filters"] == ""
+
+    assert "Shortcut: F2" in window.filters_button.toolTip()
+    assert "Shortcut: F3" in window.profile_button.toolTip()
+    assert "Shortcut: F6" in window.layout_button.toolTip()
+    assert "Shortcut: F7" in window.log_file_open.toolTip()
+    assert "F6" not in window.show_unchanged.toolTip()
+
+    window.profile_menu.aboutToShow.emit()
+    profile_labels = [a.text() for a in window.profile_menu.actions()]
+    for expected in (
+        "Load...\tL",
+        "Save\tS",
+        "Edit...\tE",
+        "Filters...\tF",
+        "Save As...\tA",
+        "Open profiles directory\tO",
+        "New\tN",
+    ):
+        assert expected in profile_labels
+
+    log_labels = [a.text() for a in window.log_menu.actions()]
+    for expected in (
+        "Open journal log\tO",
+        "View journal log\tJ",
+        "View rsync log\tV",
+        "Clear logs...\tC",
+        "Logging settings...\tS",
+    ):
+        assert expected in log_labels
+
+    layout_labels = [a.text() for a in window.layout_menu.actions()]
+    assert layout_labels == [
+        "Normal\tN",
+        "Compare only\tC",
+        "Compare with overview\tO",
+    ]
+    window._set_layout_mode("focus")
+    window.layout_menu.keyPressEvent(
+        QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_N, Qt.KeyboardModifier.NoModifier)
+    )
+    application.processEvents()
+    assert window._layout_mode == "normal"
     window.close()
     application.processEvents()
 

@@ -202,3 +202,29 @@ def test_overview_header_menu_hides_and_refits_columns() -> None:
     assert header.sectionSize(OverviewModel.DELTA) == 96 or header.sectionSize(OverviewModel.DELTA) > 0
     pane.close()
     application.processEvents()
+
+
+def test_overview_folder_menu_keys_trigger_actions() -> None:
+    from PySide6.QtCore import QEvent, Qt as _Qt
+    from PySide6.QtGui import QKeyEvent
+
+    from qpy_rsync.gui.overview import build_overview_folder_menu
+
+    application = app()
+    calls: list[str] = []
+    menu = build_overview_folder_menu(
+        None,
+        "docs",
+        on_collapse_all=lambda: calls.append("collapse"),
+        on_expand_all=lambda: calls.append("expand"),
+    )
+    menu.keyPressEvent(
+        QKeyEvent(QEvent.Type.KeyPress, _Qt.Key.Key_C, _Qt.KeyboardModifier.NoModifier)
+    )
+    application.processEvents()
+    assert calls == ["collapse"]
+    menu.keyPressEvent(
+        QKeyEvent(QEvent.Type.KeyPress, _Qt.Key.Key_E, _Qt.KeyboardModifier.NoModifier)
+    )
+    application.processEvents()
+    assert calls == ["collapse", "expand"]

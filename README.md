@@ -130,7 +130,7 @@ execution is blocked and the difference is reported. Verification is optional
 and its toolbar button is hidden until **Settings → Advanced → Show the Verify
 Decisions check** is enabled.
 
-**Synchronize** (F9) opens the confirmation dialog with the endpoints, the
+**Synchronize** (F8) opens the confirmation dialog with the endpoints, the
 counts, the destructive operations and the backup configuration. Only after
 you confirm, a write-capable `rsync` runs with the verified plan. The
 comparison is then marked stale; it is up to you to press Compare when you
@@ -154,14 +154,14 @@ only and Compare with overview.
 
 ### Filters, backups and profiles
 
-- **Filters** (F7) maintains the ordered include and exclude rules. The first
+- **Filters** (F2) maintains the ordered include and exclude rules. The first
   matching rsync rule wins, and the rules apply to the comparison and to the
   execution.
 - The **backup directory** turns on rsync's `--backup` for everything that is
   changed or removed on the destination. When the backup folder lies inside
   the compared tree, it is protected automatically.
-- **Save Profile** (F2) and **Load Profile** (F3) store the endpoints, the
-  method, the rules and the backup settings.
+- **Save Profile** and **Load Profile** (Profiles menu, F3) store the
+  endpoints, the method, the rules and the backup settings.
 
 ### External tools
 
@@ -196,10 +196,11 @@ tool that the system offers, with the preference of Git.
 | Key | Action |
 |---|---|
 | F1 | the how-to |
-| F2 / F3 | save and load a profile |
+| F2 | filters |
+| F3 | the profiles menu |
 | F4 | edit the profile |
-| F5 / F6 / F7 | compare, inventory, filters |
-| F8 / F9 | verify the decisions, synchronize |
+| F5 / F6 / F7 | compare, layouts menu, logs menu |
+| F8 | synchronize (verify decisions there) |
 | F10 / F11 | cancel a running operation, pause it |
 | F12 | cycle the synchronization method |
 | Ctrl+F | focus the filter field |

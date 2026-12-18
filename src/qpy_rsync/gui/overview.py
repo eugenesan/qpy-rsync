@@ -926,10 +926,14 @@ class _OverviewContextMenu(QMenu):
             self.close()
             event.accept()
             return
-        action = self._key_actions.get(event.key().name.upper() if hasattr(event.key(), "name") else "")
-        # Qt.Key is an enum in PySide6; compare its plain name instead.
-        name = getattr(event.key(), "name", str(event.key()))
-        action = self._key_actions.get(str(name).upper())
+        try:
+            name = Qt.Key(event.key()).name
+        except (TypeError, ValueError):
+            name = str(event.key())
+        normalized = name.upper()
+        if normalized.startswith("KEY_"):
+            normalized = normalized[4:]
+        action = self._key_actions.get(normalized)
         if action is not None and action.isEnabled():
             if action.menu() is not None:
                 self.setActiveAction(action)

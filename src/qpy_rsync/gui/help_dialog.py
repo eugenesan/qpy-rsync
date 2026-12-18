@@ -73,7 +73,7 @@ result.
    stays disabled until it succeeds. Use Pause (F11) to suspend a running
    dry run or transfer and Resume to continue it.
 
-6. Synchronize (F9)
+6. Synchronize (F8)
    Opens the confirmation dialog with the counts, the total size, the backup
    settings and the destructive warning. Synchronize Now writes the verified
    plan. rsync runs with the same filters that were verified, and the
@@ -85,13 +85,15 @@ result.
    journal stays readable. The State field next to the journal shows the
    current state.
 
-8. Inventory (F6)
+8. Inventory
    The Show unchanged button (or the Inventory toggle next to Compare) lists
    both trees and adds the unchanged items. The listing is cached per
    comparison, so the button never runs it twice.
 
-9. Profiles (F2/F3)
-   Save and load the whole setup in $XDG_CONFIG_HOME/qpy-rsync/profiles.
+9. Profiles (F3)
+   The Profiles menu (F3) loads, saves and edits the whole setup in
+   $XDG_CONFIG_HOME/qpy-rsync/profiles; its entries also answer to the
+   single keys shown in the menu.
 
 10. Tools
     The Tools page of the settings lists the tools that the context menu of a
@@ -110,12 +112,13 @@ result.
     empty field keeps the tool that the system offers.
 
 11. Profiles
-    The toolbar's Manage profiles button opens a menu with Load, Save, the
-    recent profiles, Save As, Edit and Reset. Profile (F4 in the Edit menu)
-    opens the editor with the Transfer, Preservation, Backup and Filter
-    settings of the current profile. F2 saves the current profile and F3
-    loads one. Filters belong to the profile; they are no longer kept in the
-    application settings.
+    The toolbar's Manage profiles button opens a menu with Load, Save,
+    Edit, Filters, the recent profiles, Save As, Open profiles directory,
+    Backups and New; F3 opens that menu, and each entry also answers to
+    its single key (L/S/E/F, 1-9 for recents, A/O/B/N). Profile (F4 in the
+    Edit menu) opens the editor with the Transfer, Preservation, Backup
+    and Filter settings of the current profile. Filters belong to the
+    profile; they are no longer kept in the application settings.
 
 12. Keyboard shortcuts
     Ctrl+[ / Ctrl+] focus the Source / Destination location field
@@ -125,8 +128,13 @@ result.
     Alt+Enter / Ctrl+T  open the context menu of the current row
     Alt+1..8       click the numbered checkbox in the decisions bar
     Ctrl+1..8      Ctrl-click (invert) the numbered checkbox
-    F2 / F3        save / load a profile
+    F2             filters
+    F3             the profiles menu
     F4             edit the profile
+    F5             compare
+    F6             the layouts menu
+    F7             the logs menu
+    F8             synchronize (verify there)
     F12            cycle the synchronization method
     Ctrl+B / Ctrl+L  open the Backup directory / the log file location
     In the context menu of an item, press 1 for the diff tool or 2..9 for the

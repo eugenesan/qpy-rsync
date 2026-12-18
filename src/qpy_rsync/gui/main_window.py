@@ -189,6 +189,64 @@ class _MenuToolButton(QToolButton):
         painter.end()
 
 
+class _KeyedMenu(QMenu):
+    """A menu whose actions also answer to single-key presses (Qt C40).
+
+    Bound actions show the key as a trailing tabbed hint in their text.
+    Esc closes the menu; a submenu action opens its submenu instead of
+    triggering.
+    """
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._key_actions: dict[str, object] = {}
+
+    @staticmethod
+    def _normalize(key: str) -> str:
+        name = str(key).upper()
+        return name[4:] if name.startswith("KEY_") else name
+
+    def bind_key(self, key: str, action) -> None:
+        self._key_actions[self._normalize(key)] = action
+
+    def clear_keys(self) -> None:
+        self._key_actions.clear()
+
+    def add_keyed_action(self, text: str, key: str):
+        action = self.addAction(f"{text}\t{self._normalize(key)}")
+        self.bind_key(key, action)
+        return action
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+            event.accept()
+            return
+        try:
+            name = Qt.Key(event.key()).name
+        except (TypeError, ValueError):
+            name = str(event.key())
+        action = self._key_actions.get(self._normalize(name))
+        if action is not None and action.isEnabled():
+            if action.menu() is not None:
+                self.setActiveAction(action)
+                from PySide6.QtGui import QKeyEvent
+
+                self.keyPressEvent(
+                    QKeyEvent(
+                        event.type(),
+                        Qt.Key.Key_Right,
+                        Qt.KeyboardModifier.NoModifier,
+                    )
+                )
+            else:
+                action.trigger()
+                self.close()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class _IndicatorToolButton(QToolButton):
     """A checkable toggle drawn plain: the icon carries the state."""
 
@@ -780,7 +838,7 @@ class MainWindow(QMainWindow):
             "Save or Save As... to keep them."
         )
         self.filters_button.setAccessibleName("Filters")
-        self.profile_menu = QMenu(self)
+        self.profile_menu = _KeyedMenu(self)
         self.profile_menu.aboutToShow.connect(self._update_profile_menu)
         self.profile_button = _MenuToolButton()
         self.profile_button.setIcon(profile_icon())
@@ -801,18 +859,18 @@ class MainWindow(QMainWindow):
             "Edit the current profile\n\nShortcut: F4"
         )
         self.profile_edit_button.clicked.connect(self._edit_profile)
-        self.layout_menu = QMenu(self)
+        self.layout_menu = _KeyedMenu(self)
         self.layout_menu.aboutToShow.connect(self._refresh_layout_button)
         self.layout_actions: dict[str, object] = {}
-        from PySide6.QtGui import QAction
 
-        for mode, label in LAYOUT_MODES:
-            action = QAction(label, self)
+        for (mode, label), key in zip(
+            LAYOUT_MODES, ("N", "C", "O"), strict=True
+        ):
+            action = self.layout_menu.add_keyed_action(label, key)
             action.setCheckable(True)
             action.triggered.connect(
                 lambda _checked=False, m=mode: self._set_layout_mode(m)
             )
-            self.layout_menu.addAction(action)
             self.layout_actions[mode] = action
         self.layout_button = QToolButton()
         self.layout_button.setIcon(layout_mode_icon())
@@ -1143,13 +1201,14 @@ class MainWindow(QMainWindow):
             (self.synchronize_button, "F8"),
             (self.cancel_button, "F10"),
             (self.pause_button, "F11"),
-            (self.filters_button, "F7"),
+            (self.filters_button, "F2"),
         ):
             button.setToolTip(with_shortcut(button.toolTip(), shortcut))
         self.profile_button.setToolTip(
-            f"Manage profiles (F2/F3, edit F4)\n{_RIGHT_CLICK_HINT}"
+            with_shortcut(
+                f"Manage profiles\n{_RIGHT_CLICK_HINT}", "F3"
+            )
         )
-        self.show_unchanged.setToolTip(with_shortcut(self.show_unchanged.toolTip(), "F6"))
         self.destination_edit.returnPressed.connect(self._compare_if_ready)
         self.source_edit.editingFinished.connect(self._update_command_preview)
         self.destination_edit.editingFinished.connect(self._update_command_preview)
@@ -1258,11 +1317,9 @@ class MainWindow(QMainWindow):
         menu_bar = self.menuBar()
 
         file_menu = menu_bar.addMenu("&File")
+        self._add_action(file_menu, "Load Profile...", "", self._load_profile)
         self._add_action(
-            file_menu, "Load Profile...", "F3", self._load_profile
-        )
-        self._add_action(
-            file_menu, "Save Profile", "F2", self._save_current_profile
+            file_menu, "Save Profile", "", self._save_current_profile
         )
         self._add_action(
             file_menu, "Save Profile As...", "", self._save_profile
@@ -1320,8 +1377,8 @@ class MainWindow(QMainWindow):
         )
         actions_menu.addSeparator()
         self._add_action(actions_menu, "Compare", "F5", self._compare)
-        self._add_action(actions_menu, "Inventory", "F6", self._toggle_inventory)
-        self._add_action(actions_menu, "Filters", "F7", self._edit_filters)
+        self._add_action(actions_menu, "Inventory", "", self._toggle_inventory)
+        self._add_action(actions_menu, "Filters", "", self._edit_filters)
         self.verify_action = self._add_action(
             actions_menu, "Verify Decisions", "", self._validate_selected_plan
         )
@@ -1447,7 +1504,9 @@ class MainWindow(QMainWindow):
         if log_button is not None:
             log_button.setEnabled(True)
             action = "Open the journal" if self._log_configured() else "Enable logging"
-            log_button.setToolTip(f"{action}\n{_RIGHT_CLICK_HINT}\nShortcut: Ctrl+L")
+            log_button.setToolTip(
+                with_shortcut(f"Logs\n{action}\n{_RIGHT_CLICK_HINT}", "F7")
+            )
             log_button.setAccessibleName("Open the log file")
 
     # Older callers used this name; keep it as an alias.
@@ -2324,23 +2383,27 @@ class MainWindow(QMainWindow):
         other button close this menu and open the right one, instead of
         accidentally triggering an action in the menu that is already open.
         """
-        from PySide6.QtGui import QAction
+        menu = _KeyedMenu(button) if section == "logging" else QMenu(button)
 
-        menu = QMenu(button)
+        def add_action(text: str, key: str | None = None):
+            if key is not None and section == "logging":
+                return menu.add_keyed_action(text, key)
+            return menu.addAction(text)
+
         if section == "logging":
             open_label = "Open journal log"
             first_slot = self._open_log_file
         else:
             open_label = "Open the backup directory"
             first_slot = self._open_backup_directory
-        open_action = menu.addAction(open_label)
+        open_action = add_action(open_label, "O")
         open_action.triggered.connect(first_slot)
         open_rsync_action = None
         clear_action = None
         view_journal_action = None
         view_rsync_action = None
         if section == "logging":
-            open_rsync_action = menu.addAction("Open rsync log")
+            open_rsync_action = add_action("Open rsync log", "R")
             open_rsync_action.setToolTip(
                 "Open <profile>-rsync.log with the default text viewer. "
                 "Requires Enable logging and Log raw rsync output in "
@@ -2352,12 +2415,12 @@ class MainWindow(QMainWindow):
                     bool(self._log_file_enabled and self._rsync_output_logging)
                 )
             )
-            view_journal_action = menu.addAction("View journal log")
+            view_journal_action = add_action("View journal log", "J")
             view_journal_action.setToolTip(
                 "Open the session journal in the built-in log viewer."
             )
             view_journal_action.triggered.connect(self._view_journal_log)
-            view_rsync_action = menu.addAction("View rsync log")
+            view_rsync_action = add_action("View rsync log", "V")
             view_rsync_action.setToolTip(
                 "Open the raw rsync log in the built-in log viewer."
             )
@@ -2373,7 +2436,7 @@ class MainWindow(QMainWindow):
                 )
             )
             menu.addSeparator()
-            clear_action = menu.addAction("Clear logs...")
+            clear_action = add_action("Clear logs...", "C")
             clear_action.setToolTip(
                 "Clear the journal, the raw rsync log, or both. The dialog "
                 "shows both sizes; clearing stays available after logging "
@@ -2381,8 +2444,9 @@ class MainWindow(QMainWindow):
             )
             clear_action.triggered.connect(self._confirm_and_clear_log)
             menu.addSeparator()
-        configure_action = menu.addAction(
-            "Logging settings..." if section == "logging" else "Backup settings..."
+        configure_action = add_action(
+            "Logging settings..." if section == "logging" else "Backup settings...",
+            "S",
         )
         configure_action.triggered.connect(
             lambda _checked=False, s=section: (
@@ -2929,8 +2993,9 @@ class MainWindow(QMainWindow):
         name = self._profile_path.name if self._profile_path else "no profile"
         state = " (changed)" if modified else ""
         self.profile_button.setToolTip(
-            f"Manage profiles — {name}{state} (F2 save, F3 load, F4 edit)\n"
-            f"{_RIGHT_CLICK_HINT}"
+            with_shortcut(
+                f"Manage profiles — {name}{state}\n{_RIGHT_CLICK_HINT}", "F3"
+            )
         )
         self._refresh_journal_header(modified)
 
@@ -3266,19 +3331,26 @@ class MainWindow(QMainWindow):
     def _update_profile_menu(self) -> None:
         menu = self.profile_menu
         menu.clear()
-        from PySide6.QtGui import QAction
+        if isinstance(menu, _KeyedMenu):
+            menu.clear_keys()
 
-        load = menu.addAction("Load...")
-        load.triggered.connect(self._load_profile)
-        save = menu.addAction("Save")
-        save.triggered.connect(self._save_current_profile)
-        edit = menu.addAction("Edit...")
-        edit.triggered.connect(self._edit_profile)
+        def add_keyed(text: str, key: str):
+            if isinstance(menu, _KeyedMenu):
+                return menu.add_keyed_action(text, key)
+            return menu.addAction(text)
+
+        add_keyed("Load...", "L").triggered.connect(self._load_profile)
+        add_keyed("Save", "S").triggered.connect(self._save_current_profile)
+        add_keyed("Edit...", "E").triggered.connect(self._edit_profile)
+        add_keyed("Filters...", "F").triggered.connect(self._edit_filters)
         menu.addSeparator()
         recent = self._recent_profile_paths()
         if recent:
-            for path in recent:
-                action = menu.addAction(path.name)
+            for index, path in enumerate(recent):
+                if index < 9 and isinstance(menu, _KeyedMenu):
+                    action = menu.add_keyed_action(path.name, str(index + 1))
+                else:
+                    action = menu.addAction(path.name)
                 action.setToolTip(str(path))
                 action.setCheckable(True)
                 action.setChecked(path == self._profile_path)
@@ -3289,20 +3361,19 @@ class MainWindow(QMainWindow):
             note = menu.addAction("No recent profiles")
             note.setEnabled(False)
         menu.addSeparator()
-        save_as = menu.addAction("Save As...")
-        save_as.triggered.connect(self._save_profile)
-        open_dir = menu.addAction("Open profiles directory")
-        open_dir.triggered.connect(self._open_profiles_directory)
+        add_keyed("Save As...", "A").triggered.connect(self._save_profile)
+        add_keyed("Open profiles directory", "O").triggered.connect(
+            self._open_profiles_directory
+        )
         if self._backup_configured():
-            backup_action = menu.addAction("Open backup location")
-            backup_action.triggered.connect(self._open_backup_directory)
+            add_keyed("Open backup location", "B").triggered.connect(
+                self._open_backup_directory
+            )
         else:
-            backup_action = menu.addAction("Configure backup dir")
-            backup_action.triggered.connect(
+            add_keyed("Backups...", "B").triggered.connect(
                 lambda _checked=False: self._edit_profile("backup")
             )
-        reset = menu.addAction("Reset")
-        reset.triggered.connect(self._unload_profile)
+        add_keyed("New", "N").triggered.connect(self._unload_profile)
 
     def _confirm_discard_profile(
         self, action: str = "loading another profile"
@@ -3583,7 +3654,7 @@ class MainWindow(QMainWindow):
                 "\n\nSTALE: the comparison is out of date because filter rules changed. "
                 "Compare again to refresh results."
             )
-        self.filters_button.setToolTip(with_shortcut(tooltip, "F7"))
+        self.filters_button.setToolTip(with_shortcut(tooltip, "F2"))
 
     def _backup_changed(self) -> None:
         updated = BackupOptions(
@@ -5686,6 +5757,10 @@ class MainWindow(QMainWindow):
                 f"Ctrl+{number}",
                 lambda n=number: self.action_filters.toggle_shortcut(n, inverted=True),
             )
+        self._add_shortcut("F2", self._edit_filters)
+        self._add_shortcut("F3", self.profile_button.showMenu)
+        self._add_shortcut("F6", self.layout_button.showMenu)
+        self._add_shortcut("F7", self.log_file_open.showMenu)
         for key, button in (
             ("Ctrl+B", self.backup_open),
             ("Ctrl+L", self.log_file_open),
@@ -7389,6 +7464,7 @@ class MainWindow(QMainWindow):
         self.layout_button.setToolTip(
             f"View: {mode}\n"
             f"Compare layout: {label} — click to change\n"
+            "Shortcut: F6\n"
             "Ctrl+Tab / Ctrl+Shift+Tab cycles the modes"
         )
 
