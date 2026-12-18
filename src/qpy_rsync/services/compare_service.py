@@ -11,7 +11,9 @@ from qpy_rsync.backend.process_runner import (
     ProcessState,
     QtProcessRunner,
 )
+from qpy_rsync.backend.rsync_capabilities import is_fuzzy_tree_unknown_option
 from qpy_rsync.backend.rsync_command import build_compare_spec
+from qpy_rsync.core.enums import EndpointKind
 from qpy_rsync.backend.rsync_parser import (
     ParseResult,
     RsyncParseError,
@@ -54,13 +56,29 @@ class CompareService:
         self.on_transient: Callable[[str], None] = lambda _text: None
         # The number of items the comparison has found so far.
         self.on_items: Callable[[int], None] = lambda _count: None
+        # Set when a remote receiver rejects --fuzzy-tree and the compare is
+        # repeated without it, so the window can omit it for this session.
+        self.on_fuzzy_unavailable: Callable[[], None] = lambda: None
+        self._fuzzy_tree_requested = False
+        self._fuzzy_tree_retried = False
+        self._compare_profile: SyncProfile | None = None
         # Indirection is intentional: GUI callbacks are assigned after this service is constructed.
         self._runner.on_stdout = self._stdout_chunk
         self._runner.on_stderr = lambda text: self.on_log(text)
         self._runner.on_finished = self._finish
         self._runner.on_error = lambda message: self.on_error(message)
 
-    def compare(self, profile: SyncProfile) -> None:
+    def compare(self, profile: SyncProfile, *, fuzzy_tree: bool = False) -> None:
+        self._compare_profile = profile
+        self._fuzzy_tree_requested = bool(fuzzy_tree)
+        self._fuzzy_tree_retried = False
+        self._begin_compare(profile)
+        self.on_started()
+        self._runner.start(
+            build_compare_spec(profile, fuzzy_tree=fuzzy_tree)
+        )
+
+    def _begin_compare(self, profile: SyncProfile) -> None:
         self._delete_enabled = profile.transfer.mirror_enabled
         self._cancelled = False
         self._buffer = ""
@@ -74,8 +92,6 @@ class CompareService:
         self._first_stdout_at = None
         self._first_record_at = None
         self._line_count = 0
-        self.on_started()
-        self._runner.start(build_compare_spec(profile))
 
     def cancel(self) -> None:
         self._cancelled = True
@@ -199,6 +215,28 @@ class CompareService:
         if process.crashed:
             self.on_error("rsync terminated unexpectedly before comparison completed.")
             return
+        if (
+            process.exit_code != 0
+            and self._fuzzy_tree_requested
+            and not self._fuzzy_tree_retried
+            and self._compare_profile is not None
+            and is_fuzzy_tree_unknown_option(process.exit_code, process.stderr)
+        ):
+            # The remote receiver rejected the forwarded option during the
+            # dry run. Retry once without it and let the window remember
+            # the peer for this session.
+            self._fuzzy_tree_retried = True
+            self._fuzzy_tree_requested = False
+            self.on_fuzzy_unavailable()
+            self.on_diagnostic(
+                "Remote rsync does not support tree-basis detection; "
+                "repeating the comparison without it."
+            )
+            self._begin_compare(self._compare_profile)
+            self._runner.start(
+                build_compare_spec(self._compare_profile, fuzzy_tree=False)
+            )
+            return
         if process.exit_code != 0:
             self.on_error(
                 f"rsync exited with status {process.exit_code}: "
@@ -228,4 +266,15 @@ class CompareService:
             self._diagnostics = list(parsed.diagnostics)
         parsed = ParseResult(list(self._changes), list(self._diagnostics))
         debug("compare.parsed", changes=len(parsed.changes), diagnostics=len(parsed.diagnostics))
+        if (
+            self._fuzzy_tree_requested
+            and not self._fuzzy_tree_retried
+            and self._compare_profile is not None
+            and EndpointKind.SSH
+            in {
+                self._compare_profile.source.kind,
+                self._compare_profile.destination.kind,
+            }
+        ):
+            self.on_diagnostic("Remote rsync --fuzzy-tree: supported")
         self.on_finished(CompareResult(parsed, process.stderr, process.exit_code))

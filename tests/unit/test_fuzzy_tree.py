@@ -36,6 +36,7 @@ def _fake_rsync(tmp_path: Path) -> Path:
     script.write_text(
         "#!/bin/sh\n"
         "case \"$1\" in\n"
+        "  --fuzzy-tree) echo 'Usage: rsync [OPTION]... SRC DEST' ;;\n"
         "  --help) echo 'rsync options: --fuzzy-tree' ;;\n"
         "  --version) echo 'rsync  version 3.5.2  protocol version 33' ;;\n"
         "esac\n",
@@ -102,6 +103,12 @@ def test_fuzzy_tree_flag_is_sync_only_and_capability_gated() -> None:
     item.transfer.fuzzy = True
     compare = build_compare_spec(item)
     assert "--fuzzy-tree" not in compare.arguments
+    assert "--fuzzy" not in compare.arguments
+
+    compared = build_compare_spec(item, fuzzy_tree=True)
+    assert "--fuzzy-tree" in compared.arguments
+    assert "--info=copy1" in compared.arguments
+    assert "--fuzzy" not in compared.arguments
 
     disabled = build_sync_spec(item, fuzzy_tree=False)
     assert "--fuzzy-tree" not in disabled.arguments
@@ -250,7 +257,7 @@ def test_remote_unknown_option_retries_once_without_fuzzy_tree(
     assert calls and calls[0]["fuzzy_tree"] is False
     assert calls[0]["dry_run"] is True
     assert window._fuzzy_tree_unavailable is True
-    assert "repeating without it" in window.log.toPlainText()
+    assert "repeating the dry run without it" in window.log.toPlainText()
 
     window._baseline_profile = window._profile()
     window.close()
@@ -265,3 +272,36 @@ def test_fuzzy_tree_round_trips_through_profile_json(tmp_path: Path) -> None:
     loaded = load_profile(path)
     assert loaded.transfer.fuzzy is True
     assert loaded.transfer.fuzzy_tree is True
+
+
+def test_capability_probe_rejects_unknown_option_and_version_uses_resolved(
+    tmp_path: Path,
+) -> None:
+    script = tmp_path / "old-rsync"
+    script.write_text(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = '--fuzzy-tree' ]; then\n"
+        "  echo 'rsync: --fuzzy-tree: unknown option' >&2; exit 1; fi\n"
+        "case \"$1\" in\n"
+        "  --help) echo 'rsync options' ;;\n"
+        "  --version) echo 'rsync  version 3.5.2' ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    rsync_capabilities.clear_cache()
+    assert rsync_capabilities.supports_fuzzy_tree(str(script)) is False
+    assert rsync_capabilities.version_line(str(script)).startswith("rsync")
+
+
+def test_capability_probe_falls_back_to_help_text(tmp_path: Path) -> None:
+    script = tmp_path / "wrapper-rsync"
+    script.write_text(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = '--fuzzy-tree' ]; then exit 1; fi\n"
+        "if [ \"$1\" = '--help' ]; then echo 'Usage: rsync'; echo '--fuzzy-tree'; fi\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    rsync_capabilities.clear_cache()
+    assert rsync_capabilities.supports_fuzzy_tree(str(script)) is True

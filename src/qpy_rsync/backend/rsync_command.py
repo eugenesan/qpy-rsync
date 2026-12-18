@@ -113,8 +113,8 @@ def _common_arguments(
         args.append("--sparse")
     if transfer.ignore_times:
         args.append("--ignore-times")
-    if transfer.fuzzy:
-        args.append("--fuzzy")
+    # --fuzzy itself is sync-only (added by _sync_arguments); --fuzzy-tree
+    # is added here so both compare (validation) and sync can send it.
     if fuzzy_tree and transfer.fuzzy_tree and not transfer.whole_file:
         args.extend(("--fuzzy-tree", "--info=copy1"))
 
@@ -172,7 +172,10 @@ def _process_spec(profile: SyncProfile, arguments: list[str]) -> ProcessSpec:
         return ProcessSpec("setsid", ("--wait", program, *arguments), environment)
     return ProcessSpec(program, tuple(arguments), environment)
 
-def build_compare_spec(profile: SyncProfile, *, filter_file: Path | None = None) -> ProcessSpec:
+def build_compare_spec(
+    profile: SyncProfile, *, filter_file: Path | None = None,
+    fuzzy_tree: bool = False,
+) -> ProcessSpec:
     # Progress is reported on stdout with a carriage return. The compare
     # service splits on both newlines and carriage returns, so a progress
     # line can no longer be glued to the following record.
@@ -185,7 +188,11 @@ def build_compare_spec(profile: SyncProfile, *, filter_file: Path | None = None)
     remote_shell = _remote_shell_argument(profile)
     if remote_shell is not None:
         args.extend(("-e", remote_shell))
-    args.extend(_common_arguments(profile, filter_file=filter_file))
+    args.extend(
+        _common_arguments(
+            profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree
+        )
+    )
     # A one-way preview must inventory destination-only objects even when the
     # execution profile is configured to keep them. Dry-run makes this safe.
     # The parser labels them DESTINATION_ONLY unless deletion is enabled.
@@ -245,6 +252,8 @@ def _sync_arguments(
     remote_shell = _remote_shell_argument(profile)
     if remote_shell is not None:
         args.extend(("-e", remote_shell))
+    if profile.transfer.fuzzy:
+        args.append("--fuzzy")
     args.extend(
         _common_arguments(
             profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree

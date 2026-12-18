@@ -90,6 +90,7 @@ from qpy_rsync.backend.inventory import (
 )
 from qpy_rsync.backend.process_runner import ProcessState
 from qpy_rsync.backend.rsync_capabilities import (
+    clear_cache as clear_rsync_capability_cache,
     is_fuzzy_tree_unknown_option,
     resolved_program,
     supports_fuzzy_tree,
@@ -354,6 +355,9 @@ class MainWindow(QMainWindow):
         self._service.on_progress = self._comparison_progress
         self._service.on_transient = self._append_transient_log
         self._service.on_items = self._comparison_items
+        self._service.on_fuzzy_unavailable = (
+            lambda: setattr(self, "_fuzzy_tree_unavailable", True)
+        )
         self._active_profile: SyncProfile | None = None
         self._profile_path: Path | None = None
         self._profile_lock: FileLock | None = None
@@ -1157,7 +1161,8 @@ class MainWindow(QMainWindow):
         if options.rsync_program is not None:
             try:
                 set_rsync_program(options.rsync_program)
-                self._fuzzy_tree_unavailable = False
+                clear_rsync_capability_cache()
+                self._reset_fuzzy_tree_cache()
             except ValueError as exc:
                 self._set_status(str(exc), "error")
         if options.logging_enabled is not None:
@@ -1198,9 +1203,15 @@ class MainWindow(QMainWindow):
         if version:
             self._append_log(f"rsync version: {version}")
         self._append_log(
-            "rsync --fuzzy-tree: "
+            "Local rsync --fuzzy-tree: "
             + ("supported" if supports_fuzzy_tree(program) else "not supported")
         )
+
+    def _reset_fuzzy_tree_cache(self) -> None:
+        """Forget the cached remote fuzzy-tree answer for this session."""
+        self._fuzzy_tree_unavailable = False
+        self._fuzzy_tree_requested = False
+        self._fuzzy_tree_retried = False
 
     def _fuzzy_tree_enabled(self, profile: object | None = None) -> bool:
         candidate = profile if profile is not None else self._active_profile
@@ -1776,6 +1787,8 @@ class MainWindow(QMainWindow):
             self.backup_browse.setEnabled(False)
 
     def _endpoint_text_changed(self) -> None:
+        if not getattr(self, "_suppress_location_stale", False):
+            self._reset_fuzzy_tree_cache()
         self._update_backup_browse_state()
         self._update_open_button_states()
         self._refresh_profile_marker()
@@ -1882,6 +1895,7 @@ class MainWindow(QMainWindow):
         self.destination_edit.setText(source)
         self.source_edit.blockSignals(False)
         self.destination_edit.blockSignals(False)
+        self._reset_fuzzy_tree_cache()
         self._save_recent_profile()
         self._update_backup_browse_state()
         self._update_backup_status()
@@ -2254,6 +2268,12 @@ class MainWindow(QMainWindow):
         if not dialog.exec():
             return
         updated = dialog.profile()
+        previous = self._profile()
+        if (
+            previous.transfer.fuzzy_tree != updated.transfer.fuzzy_tree
+            or previous.transfer.whole_file != updated.transfer.whole_file
+        ):
+            self._reset_fuzzy_tree_cache()
         self._profile_transfer = deepcopy(updated.transfer)
         self._profile_preservation = deepcopy(updated.preservation)
         self._profile_conflict = updated.conflict_policy
@@ -2589,7 +2609,8 @@ class MainWindow(QMainWindow):
             self._apply_size_format_to_views()
             try:
                 set_rsync_program(dialog.rsync_program())
-                self._fuzzy_tree_unavailable = False
+                clear_rsync_capability_cache()
+                self._reset_fuzzy_tree_cache()
                 settings.setValue("advanced/rsync_program", current_rsync_program())
             except ValueError as exc:
                 self._set_status(str(exc), "error")
@@ -3470,6 +3491,7 @@ class MainWindow(QMainWindow):
         self._append_log(f"Profile loaded: {path}")
 
     def _apply_profile(self, profile: SyncProfile) -> None:
+        self._reset_fuzzy_tree_cache()
         # Loading a profile changes several widgets at once. Letting each
         # `textChanged`/`toggled` signal run does redundant settings.sync()
         # writes and plan invalidation; apply once at the end instead.
@@ -3580,7 +3602,10 @@ class MainWindow(QMainWindow):
             self._clear_command_preview()
             return
         try:
-            self._compare_spec = build_compare_spec(self._profile())
+            current = self._profile()
+            self._compare_spec = build_compare_spec(
+                current, fuzzy_tree=self._fuzzy_tree_enabled(current)
+            )
         except ValueError:
             self._compare_spec = None
         # Any real change to the locations replaces a stale preview.
@@ -3631,11 +3656,16 @@ class MainWindow(QMainWindow):
         if spec is None:
             # The Verify command can be requested before verification starts.
             try:
+                preview_profile = self._profile()
                 spec = build_compare_spec(
-                    self._profile(),
+                    preview_profile,
                     filter_file=(
                         Path("<temporary decision filter>")
                         if self._preview_verify else None
+                    ),
+                    fuzzy_tree=(
+                        not self._preview_verify
+                        and self._fuzzy_tree_enabled(preview_profile)
                     ),
                 )
             except (ValueError, OSError):
@@ -4755,11 +4785,23 @@ class MainWindow(QMainWindow):
         self._fuzzy_tree_retried = True
         self._fuzzy_tree_unavailable = True
         self._fuzzy_tree_requested = False
-        self._append_log(
-            "Remote rsync does not support tree-basis detection; "
-            "repeating without it."
-        )
-        self._set_progress_status("Remote rsync has no --fuzzy-tree; repeating without it.")
+        if self._sync_retry_dry_run:
+            self._append_log(
+                "Remote rsync does not support tree-basis detection; "
+                "repeating the dry run without it."
+            )
+            self._set_progress_status(
+                "Remote rsync has no --fuzzy-tree; repeating the dry run "
+                "without it."
+            )
+        else:
+            self._append_log(
+                "Remote rsync does not support tree-basis detection; "
+                "repeating without it."
+            )
+            self._set_progress_status(
+                "Remote rsync has no --fuzzy-tree; repeating without it."
+            )
         try:
             self._sync_service.synchronize(
                 self._active_profile,
@@ -4843,6 +4885,21 @@ class MainWindow(QMainWindow):
             return
         self._log_rsync_elapsed("synchronization")
         self._journal_tree_basis_summary()
+        if (
+            result.exit_code == 0
+            and getattr(self, "_fuzzy_tree_requested", False)
+            and not getattr(self, "_fuzzy_tree_retried", False)
+            and self._active_profile is not None
+            and EndpointKind.SSH
+            in {self._active_profile.source.kind, self._active_profile.destination.kind}
+        ):
+            self._append_log("Remote rsync --fuzzy-tree: supported")
+        omitted_fuzzy_tree = bool(
+            getattr(self, "_fuzzy_tree_retried", False)
+            and getattr(self, "_fuzzy_tree_unavailable", False)
+            and self._active_profile is not None
+            and getattr(self._active_profile.transfer, "fuzzy_tree", False)
+        )
         self._fuzzy_tree_requested = False
         self._sync_retry_filter_path = None
         self._sync_retry_plan = None
@@ -4878,9 +4935,15 @@ class MainWindow(QMainWindow):
             self._append_log("STATE recompare-after-sync")
             QTimer.singleShot(0, self._compare)
         else:
+            suffix = (
+                " Remote rsync lacks --fuzzy-tree; synchronization will "
+                "omit it."
+                if omitted_fuzzy_tree and getattr(self, "_sync_dry_run", False)
+                else ""
+            )
             self._set_status(
                 f"Synchronization completed with rsync status {result.exit_code}. "
-                "Click Compare to refresh the comparison.",
+                "Click Compare to refresh the comparison." + suffix,
                 "success" if result.exit_code == 0 else "warning",
             )
 
@@ -4959,7 +5022,10 @@ class MainWindow(QMainWindow):
                 return
         try:
             profile = self._profile()
-            spec = build_compare_spec(profile)
+            use_fuzzy_tree = self._fuzzy_tree_enabled(profile)
+            self._fuzzy_tree_requested = use_fuzzy_tree
+            self._fuzzy_tree_retried = False
+            spec = build_compare_spec(profile, fuzzy_tree=use_fuzzy_tree)
         except ValueError as exc:
             QMessageBox.warning(self, "Invalid location", str(exc))
             return
@@ -4983,7 +5049,7 @@ class MainWindow(QMainWindow):
         self._set_location_baseline()
         self._prepare_decision_preservation(profile)
         self._append_log("$ " + shlex.join(spec.argv()))
-        self._service.compare(profile)
+        self._service.compare(profile, fuzzy_tree=use_fuzzy_tree)
 
     def _comparison_sorted(self, column: int, order: object) -> None:
         """Report the new order of the comparison."""

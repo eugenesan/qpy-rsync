@@ -130,3 +130,59 @@ def test_first_output_diagnostics_are_reported_once() -> None:
         diagnostics.set_timing_sink(None)
     assert sum("first stdout read" in line for line in lines) == 1
     assert sum("first itemized record" in line for line in lines) == 1
+
+
+def test_compare_retries_without_fuzzy_tree_when_remote_rejects_it() -> None:
+    from qpy_rsync.core.enums import EndpointKind
+    from qpy_rsync.core.models import Endpoint, SyncProfile
+
+    app()
+    service = CompareService()
+    diagnostics: list[str] = []
+    unavailable: list[bool] = []
+    service.on_diagnostic = diagnostics.append
+    service.on_fuzzy_unavailable = lambda: unavailable.append(True)
+    service.on_log = lambda _t: None
+    service.on_items = lambda _c: None
+    started_specs: list[object] = []
+    service._runner.start = lambda spec: started_specs.append(spec)  # type: ignore[method-assign]
+    profile = SyncProfile(
+        "remote",
+        Endpoint(EndpointKind.LOCAL, "/src/"),
+        Endpoint(EndpointKind.SSH, "/dst/", host="nas"),
+    )
+    profile.transfer.fuzzy_tree = True
+    service.compare(profile, fuzzy_tree=True)
+    assert "--fuzzy-tree" in started_specs[0].arguments  # type: ignore[attr-defined]
+    service._finish(
+        ProcessResult(12, "", "rsync: on remote machine: --fuzzy-tree: unknown option")
+    )
+    assert unavailable == [True]
+    assert any("repeating the comparison without it" in line for line in diagnostics)
+    assert len(started_specs) == 2
+    assert "--fuzzy-tree" not in started_specs[1].arguments  # type: ignore[attr-defined]
+
+
+def test_compare_journals_remote_support_on_success() -> None:
+    from qpy_rsync.core.enums import EndpointKind
+    from qpy_rsync.core.models import Endpoint, SyncProfile
+
+    app()
+    service = CompareService()
+    diagnostics: list[str] = []
+    finished: list[object] = []
+    service.on_diagnostic = diagnostics.append
+    service.on_finished = finished.append
+    service.on_log = lambda _t: None
+    service.on_items = lambda _c: None
+    service._runner.start = lambda spec: None  # type: ignore[method-assign]
+    profile = SyncProfile(
+        "remote",
+        Endpoint(EndpointKind.SSH, "/src/", host="nas"),
+        Endpoint(EndpointKind.LOCAL, "/dst/"),
+    )
+    profile.transfer.fuzzy_tree = True
+    service.compare(profile, fuzzy_tree=True)
+    service._finish(ProcessResult(0, "", ""))
+    assert "Remote rsync --fuzzy-tree: supported" in diagnostics
+    assert finished

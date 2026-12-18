@@ -11,6 +11,9 @@
 
 ### Backports from qt-rsync
 
+- `--fuzzy-tree` is validated during Compare as well as sync (direct local
+  probe with help-text fallback, one remote retry without the flag, cached
+  result reset on location/profile/program changes); `--fuzzy` is sync-only.
 - Live-output tail mode keeps header entry navigation, and follow scrolling
   tracks scrollbar range changes so the newest line stays unclipped.
 - Journal summaries ignore rsync backup notices, and the tree-basis journal
