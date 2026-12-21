@@ -118,6 +118,10 @@ def test_the_tools_page_carries_the_tools_and_the_diff_command() -> None:
     assert [tool.name for tool in tools] == ["Kate"]
     assert tools[0].command == "kate %d/%f"
     assert dialog.diff_command() == "meld %a %A"
+    diff = dialog.diff_tool()
+    assert diff.name == "Diff Tool"
+    assert diff.command == "meld %a %A"
+    assert diff.is_diff is True
     # The Tools tab can be opened on its own.
     dialog.show_section("tools")
     assert dialog.tabs.currentIndex() == SECTIONS.index("tools")
@@ -195,6 +199,38 @@ def test_defaults_button_resets_only_the_current_tab(monkeypatch) -> None:
     dialog._reset_defaults()
     assert dialog.rsync_program_edit.text() == "rsync"
     assert dialog.size_warning_spin.value() == 1024
+    dialog.close()
+
+
+def test_defaults_button_resets_the_tools_tab(monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    from qpy_rsync.services.external_tools import ExternalTool
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.Yes),
+    )
+    dialog, _holder, _log, _backup = _dialog(
+        tools=[ExternalTool(name="Kate", command="kate %d/%f")],
+        diff_tool=ExternalTool(
+            name="ComparePro",
+            command="comparepro %a %A",
+            enabled=False,
+            directories=True,
+            is_diff=True,
+        ),
+    )
+    dialog.tabs.setCurrentIndex(2)  # Tools
+    dialog._reset_defaults()
+    assert dialog.external_tools() == []
+    diff = dialog.diff_tool()
+    assert diff.name == "Diff Tool"
+    assert diff.command == ""
+    assert diff.enabled is True
+    assert diff.directories is False
+    assert diff.is_diff is True
     dialog.close()
 
 

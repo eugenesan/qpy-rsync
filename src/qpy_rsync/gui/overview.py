@@ -958,6 +958,7 @@ def build_overview_folder_menu(
     destination_local: bool = True,
     external_tools=(),
     diff_name: str = "Diff Tool",
+    diff_enabled: bool = True,
     can_undo: bool = False,
     explicit_decision=None,
     decidable: bool = True,
@@ -1025,8 +1026,10 @@ def build_overview_folder_menu(
     directory_tools = [
         tool for tool in enabled if getattr(tool, "directories", False)
     ]
-    menu.addSeparator()
-    add_keyed(f"Open with {diff_name}", "1", on_diff)
+    if diff_enabled or directory_tools:
+        menu.addSeparator()
+    if diff_enabled:
+        add_keyed(f"Open with {diff_name}", "1", on_diff)
     if directory_tools:
         source_menu = menu.addMenu("Open Source with ...")
         menu.bind_key("2", source_menu.menuAction())
@@ -1115,6 +1118,7 @@ class OverviewPane(QWidget):
         # Lookups supplied by the main window for the folder menu (C39).
         self.pane_local_lookup = None
         self.external_tools_lookup = None
+        self.diff_tool_lookup = None
         self.can_undo_lookup = None
         self.explicit_decision_lookup = None
         self.decidable_lookup = None
@@ -1334,12 +1338,21 @@ class OverviewPane(QWidget):
             explicit = explicit_lookup(path) if explicit_lookup else None
         except Exception:  # noqa: BLE001
             explicit = None
+        diff_lookup = getattr(self, "diff_tool_lookup", None)
+        try:
+            diff_tool = diff_lookup() if diff_lookup else None
+        except Exception:  # noqa: BLE001 - a broken lookup must not break the menu
+            diff_tool = None
         menu = build_overview_folder_menu(
             self.tree,
             path,
             source_local=located(0),
             destination_local=located(2),
             external_tools=tools,
+            diff_name=(getattr(diff_tool, "name", "") or "Diff Tool")
+            if diff_tool is not None
+            else "Diff Tool",
+            diff_enabled=bool(getattr(diff_tool, "enabled", True)),
             can_undo=bool(can_undo_lookup() if can_undo_lookup else False),
             explicit_decision=explicit,
             decidable=bool(decidable_lookup(path))

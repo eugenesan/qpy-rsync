@@ -570,6 +570,7 @@ class FlatComparisonView(QWidget):
         self._update_freeze = 0
         # The tools the context menu offers on an item.
         self._external_tools: list[ExternalTool] = []
+        self._diff_tool = ExternalTool(name="Diff Tool", command="", is_diff=True)
 
         self.source = self._tree("Source")
         self.action = self._tree("Action")
@@ -1506,7 +1507,16 @@ class FlatComparisonView(QWidget):
 
     def set_external_tools(self, tools: list[ExternalTool]) -> None:
         """The tools the context menu offers on an item."""
-        self._external_tools = list(tools)
+        self._external_tools = []
+        for tool in tools:
+            if tool.is_diff:
+                self._diff_tool = tool
+            else:
+                self._external_tools.append(tool)
+
+    def set_diff_tool(self, tool: ExternalTool) -> None:
+        """The fixed diff tool the context menu offers first."""
+        self._diff_tool = tool
 
     def set_action_filter(
         self,
@@ -2068,8 +2078,14 @@ class FlatComparisonView(QWidget):
                 if tool.enabled and (not is_directory or tool.directories)
             ]
             entries: list[tuple[str, object]] = []
-            if not is_unchanged and change is not None:
-                entries.append(("diff", "Diff Tool"))
+            diff_tool = self._diff_tool
+            if (
+                not is_unchanged
+                and change is not None
+                and diff_tool.enabled
+                and (not is_directory or diff_tool.directories)
+            ):
+                entries.append(("diff", diff_tool.name or "Diff Tool"))
             entries.extend(("tool", tool) for tool in enabled)
             if entries:
                 menu.addSeparator()

@@ -1,7 +1,9 @@
 """The settings page for the external tools.
 
-The page lists the tools the user can run on an item of the comparison and
-holds the command of the diff tool.
+The page lists the tools the user can run on an item of the comparison.
+Row zero is always the fixed diff tool (Qt parity): it has the same
+editable columns and flags as an external tool, cannot be removed, and
+an empty command uses the automatically detected diff tool.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -34,28 +37,51 @@ from qpy_rsync.services.external_tools import (
 from .dialog_state import apply_saved_dialog_size
 from .window_hints import apply_close_only_hints
 
-COLUMNS = ("Name", "Command", "Options", "Enabled", "Journal", "Terminal", "Dirs")
+COLUMNS = ("Name", "Command", "Options", "Enabled", "Directories", "Journal", "Terminal")
+
+_DEFAULT_DIFF = ExternalTool(name="Diff Tool", command="", is_diff=True)
+
+
+def _as_diff_tool(tool: ExternalTool) -> ExternalTool:
+    """The diff tool with the fixed-row invariants applied."""
+    return ExternalTool(
+        name=tool.name.strip() or "Diff Tool",
+        command=tool.command.strip(),
+        options=tool.options,
+        enabled=tool.enabled,
+        journal=tool.journal and not tool.terminal,
+        terminal=tool.terminal,
+        directories=tool.directories,
+        is_diff=True,
+    )
 
 
 class ExternalToolDialog(QDialog):
-    """Edit one external tool."""
+    """Edit one external tool (or the diff tool, with ``is_diff``)."""
 
     def __init__(
         self,
         parent: QWidget | None = None,
         tool: ExternalTool | None = None,
+        *,
+        is_diff: bool = False,
     ) -> None:
         super().__init__(parent)
         apply_close_only_hints(self)
-        self.setWindowTitle("External tool")
+        self._is_diff = is_diff or bool(tool is not None and tool.is_diff)
+        self.setWindowTitle("Diff tool" if self._is_diff else "External tool")
         self.resize(560, 460)
         apply_saved_dialog_size(self, "external-tool", (560, 460))
 
         layout = QVBoxLayout(self)
         self.name_edit = QLineEdit(self)
-        self.name_edit.setPlaceholderText("Kate")
+        self.name_edit.setPlaceholderText("Diff Tool" if self._is_diff else "Kate")
         self.command_edit = QLineEdit(self)
-        self.command_edit.setPlaceholderText("kate %d/%f")
+        self.command_edit.setPlaceholderText(
+            "empty detects the diff tool automatically"
+            if self._is_diff
+            else "kate %d/%f"
+        )
         self.options_edit = QLineEdit(self)
         self.options_edit.setPlaceholderText("options for the tool")
 
@@ -73,12 +99,28 @@ class ExternalToolDialog(QDialog):
         self.enabled_box = QCheckBox("Offer the tool in the context menu", self)
         self.enabled_box.setChecked(True)
         layout.addWidget(self.enabled_box)
-        self.journal_box = QCheckBox("Send the tool's output to the journal", self)
-        self.terminal_box = QCheckBox("Run the tool in a terminal window", self)
-        self.directories_box = QCheckBox("Allowed on directories", self)
-        layout.addWidget(self.journal_box)
-        layout.addWidget(self.terminal_box)
+        self.directories_box = QCheckBox("Allow the tool on directories", self)
+        self.directories_box.setToolTip(
+            "Off by default: the tool is only offered for files. "
+            "Turn on for tools such as a terminal or file manager "
+            "that also accept a directory."
+        )
         layout.addWidget(self.directories_box)
+        self.journal_box = QCheckBox("Send the tool's output to the Journal", self)
+        self.journal_box.setToolTip(
+            "Run the command in the background and append its "
+            "stdout and stderr to the session journal (and log). "
+            "Use this for non-interactive CLI tools."
+        )
+        layout.addWidget(self.journal_box)
+        self.terminal_box = QCheckBox("Run the tool in a terminal window", self)
+        self.terminal_box.setToolTip(
+            "Launch the command in the system terminal emulator "
+            "instead of detaching it without a console. Journal "
+            "output is not captured in this mode; the command line "
+            "is still journaled."
+        )
+        layout.addWidget(self.terminal_box)
 
         self.warning = QLabel(self)
         self.warning.setWordWrap(True)
@@ -108,15 +150,19 @@ class ExternalToolDialog(QDialog):
             self.command_edit.setText(tool.command)
             self.options_edit.setText(tool.options)
             self.enabled_box.setChecked(tool.enabled)
+            self.directories_box.setChecked(tool.directories)
             self.journal_box.setChecked(tool.journal)
             self.terminal_box.setChecked(tool.terminal)
-            directories_box = getattr(self, "directories_box", None)
-            if directories_box is not None:
-                directories_box.setChecked(tool.directories)
-        self.terminal_box.toggled.connect(
-            lambda checked: self.journal_box.setDisabled(checked)
-        )
+            if tool.terminal:
+                self.journal_box.setEnabled(False)
+                self.journal_box.setChecked(False)
+        self.terminal_box.toggled.connect(self._terminal_toggled)
         self.command_edit.textChanged.connect(self._check_command)
+
+    def _terminal_toggled(self, checked: bool) -> None:
+        self.journal_box.setEnabled(not checked)
+        if checked:
+            self.journal_box.setChecked(False)
 
     def _check_command(self) -> None:
         """Warn about a placeholder that the tool does not know."""
@@ -134,9 +180,12 @@ class ExternalToolDialog(QDialog):
         """The tool the dialog describes."""
         name = self.name_edit.text().strip()
         command = self.command_edit.text().strip()
-        if not name or not command:
-            raise ExternalToolError("A tool needs a name and a command.")
-        directories_box = getattr(self, "directories_box", None)
+        if not name or (not command and not self._is_diff):
+            raise ExternalToolError(
+                "The diff tool needs a name."
+                if self._is_diff
+                else "A tool needs a name and a command."
+            )
         return ExternalTool(
             name=name,
             command=command,
@@ -144,26 +193,32 @@ class ExternalToolDialog(QDialog):
             enabled=self.enabled_box.isChecked(),
             journal=self.journal_box.isChecked() and not self.terminal_box.isChecked(),
             terminal=self.terminal_box.isChecked(),
-            directories=bool(
-                directories_box is not None and directories_box.isChecked()
-            ),
+            directories=self.directories_box.isChecked(),
+            is_diff=self._is_diff,
         )
 
 
 class ToolsPanel(QWidget):
-    """The list of the external tools and the diff tool command."""
+    """The Tools settings page: the diff tool first, then external tools."""
 
     def __init__(
         self,
         parent: QWidget | None = None,
         tools: list[ExternalTool] | None = None,
         diff_command: str = "",
+        *,
+        diff_tool: ExternalTool | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("tools-panel")
         layout = QVBoxLayout(self)
 
-        caption = QLabel("Tools that the context menu offers on an item:", self)
+        caption = QLabel(
+            "Tools that the context menu offers on an item. The first row is "
+            "the diff tool: it cannot be removed, and an empty command uses "
+            "the automatically detected diff tool.",
+            self,
+        )
         caption.setWordWrap(True)
         layout.addWidget(caption)
 
@@ -176,11 +231,8 @@ class ToolsPanel(QWidget):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(6, QHeaderView.ResizeMode.ResizeToContents)
+        for column in range(2, len(COLUMNS)):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.table, 1)
 
         buttons = QHBoxLayout()
@@ -192,125 +244,164 @@ class ToolsPanel(QWidget):
         buttons.addStretch(1)
         layout.addLayout(buttons)
 
-        diff_caption = QLabel("Diff tool command (empty uses the found tool):", self)
-        diff_caption.setWordWrap(True)
-        layout.addWidget(diff_caption)
-        self.diff_edit = QLineEdit(self)
-        self.diff_edit.setPlaceholderText("meld %a %A")
-        self.diff_edit.setText(diff_command)
-        layout.addWidget(self.diff_edit)
-
         self.add_button.clicked.connect(self._add_tool)
         self.edit_button.clicked.connect(self._edit_tool)
         self.remove_button.clicked.connect(self._remove_tools)
+        self.table.cellDoubleClicked.connect(lambda _row, _col: self._edit_tool())
 
-        self.set_tools(tools or [])
-
-    def tools(self) -> list[ExternalTool]:
-        """The tools the table describes."""
-        tools: list[ExternalTool] = []
-        for row in range(self.table.rowCount()):
-            name = self.table.item(row, 0)
-            command = self.table.item(row, 1)
-            if name is None or command is None:
-                continue
-            options = self.table.item(row, 2)
-            enabled = self.table.item(row, 3)
-            tools.append(
-                ExternalTool(
-                    name=name.text().strip(),
-                    command=command.text().strip(),
-                    options=options.text().strip() if options else "",
-                    enabled=bool(enabled and enabled.checkState().value)
-                    if enabled
-                    else True,
-                    journal=self._checked(row, 4),
-                    terminal=self._checked(row, 5),
-                    directories=self._checked(row, 6),
-                )
+        if diff_tool is not None:
+            initial_diff = _as_diff_tool(diff_tool)
+        elif diff_command:
+            initial_diff = _as_diff_tool(
+                ExternalTool(name="Diff Tool", command=diff_command)
             )
-        return tools
+        else:
+            initial_diff = _DEFAULT_DIFF
+        self.set_tools(tools or [], initial_diff)
+
+    # -- table <-> tools ---------------------------------------------------
+
+    def _append_row(self, tool: ExternalTool) -> None:
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        self.table.setItem(row, 0, QTableWidgetItem(tool.name))
+        self.table.setItem(row, 1, QTableWidgetItem(tool.command))
+        self.table.setItem(row, 2, QTableWidgetItem(tool.options))
+        for column, checked in (
+            (3, tool.enabled),
+            (4, tool.directories),
+            (5, tool.journal),
+            (6, tool.terminal),
+        ):
+            item = QTableWidgetItem("")
+            item.setFlags(
+                Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+                | Qt.ItemFlag.ItemIsUserCheckable
+            )
+            item.setCheckState(
+                Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+            )
+            self.table.setItem(row, column, item)
+
+    def _read_row(self, row: int) -> ExternalTool:
+        def text(column: int) -> str:
+            item = self.table.item(row, column)
+            return item.text().strip() if item is not None else ""
+
+        return ExternalTool(
+            name=text(0),
+            command=text(1),
+            options=text(2),
+            enabled=self._checked(row, 3),
+            directories=self._checked(row, 4),
+            journal=self._checked(row, 5),
+            terminal=self._checked(row, 6),
+            is_diff=row == 0,
+        )
 
     def _checked(self, row: int, column: int) -> bool:
         item = self.table.item(row, column)
         return bool(item and item.checkState() == Qt.CheckState.Checked)
 
-    def set_tools(self, tools: list[ExternalTool]) -> None:
-        """Show the given tools in the table."""
-        self.table.setRowCount(0)
-        for tool in tools:
-            row = self.table.rowCount()
-            self.table.insertRow(row)
-            self.table.setItem(row, 0, QTableWidgetItem(tool.name))
-            self.table.setItem(row, 1, QTableWidgetItem(tool.command))
-            self.table.setItem(row, 2, QTableWidgetItem(tool.options))
-            enabled = QTableWidgetItem("")
-            enabled.setFlags(
-                Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-                | Qt.ItemFlag.ItemIsUserCheckable
-            )
-            enabled.setCheckState(
-                Qt.CheckState.Checked if tool.enabled else Qt.CheckState.Unchecked
-            )
-            self.table.setItem(row, 3, enabled)
-            for column, checked in (
-                (4, tool.journal and not tool.terminal),
-                (5, tool.terminal),
-                (6, tool.directories),
-            ):
-                item = QTableWidgetItem("")
-                item.setFlags(
-                    Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-                    | Qt.ItemFlag.ItemIsUserCheckable
-                )
-                item.setCheckState(
-                    Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
-                )
-                self.table.setItem(row, column, item)
+    def tools(self) -> list[ExternalTool]:
+        """The external tools the table describes (without the diff row)."""
+        return [
+            self._read_row(row)
+            for row in range(1, self.table.rowCount())
+        ]
 
+    def diff_tool(self) -> ExternalTool:
+        """The fixed diff tool (row zero of the table)."""
+        if self.table.rowCount() == 0:
+            return _DEFAULT_DIFF
+        return _as_diff_tool(self._read_row(0))
+
+    def set_diff_tool(self, tool: ExternalTool) -> None:
+        """Replace the diff row, keeping the external tools."""
+        self.set_tools(self.tools(), _as_diff_tool(tool))
+
+    def set_tools(
+        self, tools: list[ExternalTool], diff_tool: ExternalTool | None = None
+    ) -> None:
+        """Show the given tools under a fixed diff row (row zero)."""
+        diff = self.diff_tool() if diff_tool is None else _as_diff_tool(diff_tool)
+        self.table.setRowCount(0)
+        self._append_row(diff)
+        for tool in tools:
+            if not tool.is_diff:
+                self._append_row(tool)
+        self.table.setCurrentCell(0, 0)
+
+    # Compatibility with the former separate diff-command field.
     def diff_command(self) -> str:
         """The diff tool command the user wrote."""
-        return self.diff_edit.text().strip()
+        return self.diff_tool().command
 
     def set_diff_command(self, command: str) -> None:
-        self.diff_edit.setText(command)
+        tool = self.diff_tool()
+        self.set_diff_tool(
+            ExternalTool(
+                name=tool.name,
+                command=command,
+                options=tool.options,
+                enabled=tool.enabled,
+                journal=tool.journal,
+                terminal=tool.terminal,
+                directories=tool.directories,
+                is_diff=True,
+            )
+        )
+
+    # -- editing ------------------------------------------------------------
 
     def _selected_row(self) -> int:
         rows = self.table.selectionModel().selectedRows()
-        if not rows:
-            return -1
-        return rows[0].row()
+        if rows:
+            return rows[0].row()
+        return self.table.currentRow()
+
+    def _dialog_tool(self, dialog: ExternalToolDialog, is_diff: bool) -> ExternalTool | None:
+        """The dialog's tool, warned about like Qt's ``validTool``."""
+        try:
+            return dialog.tool()
+        except ExternalToolError as exc:
+            QMessageBox.warning(
+                self, "Diff tool" if is_diff else "External tool", str(exc)
+            )
+            return None
 
     def _add_tool(self) -> None:
         dialog = ExternalToolDialog(self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        try:
-            tool = dialog.tool()
-        except ExternalToolError:
+        tool = self._dialog_tool(dialog, is_diff=False)
+        if tool is None:
             return
         self.set_tools([*self.tools(), tool])
 
     def _edit_tool(self) -> None:
         row = self._selected_row()
-        if row < 0:
+        if row < 0 or row >= self.table.rowCount():
             return
-        tools = self.tools()
-        if row >= len(tools):
-            return
-        dialog = ExternalToolDialog(self, tools[row])
+        dialog = ExternalToolDialog(self, self._read_row(row))
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        try:
-            tool = dialog.tool()
-        except ExternalToolError:
+        tool = self._dialog_tool(dialog, is_diff=row == 0)
+        if tool is None:
             return
-        tools[row] = tool
-        self.set_tools(tools)
+        if row == 0:
+            self.set_tools(self.tools(), tool)
+        else:
+            tools = self.tools()
+            tools[row - 1] = tool
+            self.set_tools(tools)
 
     def _remove_tools(self) -> None:
         rows = sorted(
-            {index.row() for index in self.table.selectionModel().selectedRows()},
+            {
+                index.row() - 1
+                for index in self.table.selectionModel().selectedRows()
+            },
             reverse=True,
         )
         tools = self.tools()

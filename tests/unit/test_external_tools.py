@@ -14,8 +14,10 @@ from qpy_rsync.services.external_tools import (
     build_tool_command,
     item_context,
     load_diff_command,
+    load_diff_tool,
     load_tools,
     save_diff_command,
+    save_diff_tool,
     save_tools,
     unknown_placeholders,
 )
@@ -241,3 +243,51 @@ def test_terminal_invocation_uses_the_first_available_emulator(monkeypatch) -> N
         "x-terminal-emulator", "konsole", "xfce4-terminal",
         "gnome-terminal", "xterm",
     ]
+
+
+def test_the_diff_tool_is_stored_as_a_full_tool_entry(tmp_path, monkeypatch) -> None:
+    from PySide6.QtCore import QSettings
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    store = QSettings(str(tmp_path / "tools.ini"), QSettings.Format.IniFormat)
+    diff = ExternalTool(
+        name="ComparePro",
+        command="comparepro %a %A",
+        options="--wait",
+        enabled=False,
+        journal=True,
+        directories=True,
+        is_diff=True,
+    )
+    save_diff_tool(diff, store)
+    assert load_diff_tool(store) == diff
+    assert load_diff_command(store) == "comparepro %a %A"
+    assert store.value("tools/diff/name") == "ComparePro"
+    assert store.value("tools/diff/command") == "comparepro %a %A"
+    assert store.value("tools/diff/options") == "--wait"
+    assert store.value("tools/diff/enabled") is False
+    assert store.value("tools/diff/journal") is True
+    assert store.value("tools/diff/directories") is True
+    # The legacy key stays in step for older readers.
+    assert store.value("tools/diff-command") == "comparepro %a %A"
+
+
+def test_the_diff_tool_falls_back_to_the_legacy_command_key(
+    tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtCore import QSettings
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    store = QSettings(str(tmp_path / "tools.ini"), QSettings.Format.IniFormat)
+    store.setValue("tools/diff-command", "meld %a %A")
+    store.sync()
+    tool = load_diff_tool(store)
+    assert tool.name == "Diff Tool"
+    assert tool.command == "meld %a %A"
+    assert tool.enabled is True
+    assert tool.is_diff is True
+    # Saving only the command keeps the other fields.
+    save_diff_command("kdiff3 %a %A", store)
+    tool = load_diff_tool(store)
+    assert tool.command == "kdiff3 %a %A"
+    assert tool.name == "Diff Tool"

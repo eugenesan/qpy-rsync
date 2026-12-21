@@ -334,9 +334,9 @@ from qpy_rsync.services.external_tools import (
     ToolContext,
     build_tool_command,
     item_context,
-    load_diff_command,
+    load_diff_tool,
     load_tools,
-    save_diff_command,
+    save_diff_tool,
     save_tools,
 )
 from qpy_rsync.services.inventory_service import InventoryService
@@ -489,9 +489,9 @@ class MainWindow(QMainWindow):
         self._inventory_cache: list[object] | None = None
         self._dialog_filter_context: object | None = None
         self._sync_dialog = None
-        # The tools the user may run on an item, and the diff tool command.
+        # The tools the user may run on an item, and the fixed diff tool.
         self._external_tools: list[ExternalTool] = load_tools()
-        self._diff_command: str = load_diff_command()
+        self._diff_tool: ExternalTool = load_diff_tool()
         # The colours that mark the actions of the comparison.
         self._action_colours = load_colours()
         set_current_colours(self._action_colours)
@@ -770,6 +770,7 @@ class MainWindow(QMainWindow):
         self.comparison.reset_exclusions_requested.connect(self._reset_exclusions)
         self.comparison.tool_requested.connect(self._run_external_tool)
         self.comparison.set_external_tools(self._external_tools)
+        self.comparison.set_diff_tool(self._diff_tool)
         self.comparison.sort_changed.connect(self._comparison_sorted)
 
         if hasattr(self.comparison, "filter_requested"):
@@ -1168,6 +1169,7 @@ class MainWindow(QMainWindow):
         self.overview.reset_decision_requested.connect(self._overview_reset_decision)
         self.overview.pane_local_lookup = self._overview_pane_local
         self.overview.external_tools_lookup = lambda: self._external_tools
+        self.overview.diff_tool_lookup = lambda: self._diff_tool
         self.overview.can_undo_lookup = (
             lambda: self.comparison.model.decision_history.can_undo
         )
@@ -2871,7 +2873,7 @@ class MainWindow(QMainWindow):
             search_regex=self._search_regex,
             section=str(section),
             tools=self._external_tools,
-            diff_command=self._diff_command,
+            diff_tool=self._diff_tool,
             colours=self._action_colours,
             verification_enabled=self._verification_enabled,
             verification_rsync=self._verification_rsync,
@@ -2981,10 +2983,11 @@ class MainWindow(QMainWindow):
             self._update_conflict_ui()
             self._set_legacy_python_views(dialog.python_view())
             self._external_tools = dialog.external_tools()
-            self._diff_command = dialog.diff_command()
+            self._diff_tool = dialog.diff_tool()
             save_tools(self._external_tools)
-            save_diff_command(self._diff_command)
+            save_diff_tool(self._diff_tool)
             self.comparison.set_external_tools(self._external_tools)
+            self.comparison.set_diff_tool(self._diff_tool)
             self._apply_action_colours(dialog.action_colours())
         # The panels return to their holder in any case.
         self._update_external_open_states()
@@ -5472,7 +5475,9 @@ class MainWindow(QMainWindow):
         self._set_progress_status("Preparing the diff tool...")
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         QApplication.processEvents()
-        configured = self._diff_command.strip()
+        diff_tool = self._diff_tool
+        diff_name = diff_tool.name or "Diff Tool"
+        configured = diff_tool.command.strip()
         if configured:
             try:
                 shlex.split(configured)
@@ -5490,7 +5495,7 @@ class MainWindow(QMainWindow):
                 self._active_profile,  # type: ignore[arg-type]
                 change,
                 tool=(
-                    DiffTool(name="diff", executable=shlex.split(configured)[0])
+                    DiffTool(name=diff_name, executable=shlex.split(configured)[0])
                     if configured
                     else None
                 ),
@@ -5520,11 +5525,18 @@ class MainWindow(QMainWindow):
                 other_name=request.destination.name,
                 picked_endpoint=self._active_profile.source,  # type: ignore[attr-defined]
                 other_endpoint=self._active_profile.destination,  # type: ignore[attr-defined]
-                tool_name="diff",
+                tool_name=diff_name,
+                options=diff_tool.options,
             )
             try:
                 argv = build_tool_command(
-                    ExternalTool(name="diff", command=configured), context
+                    ExternalTool(
+                        name=diff_name,
+                        command=configured,
+                        options=diff_tool.options,
+                        is_diff=True,
+                    ),
+                    context,
                 )
             except ExternalToolError as exc:
                 self._set_state("Diff tool unavailable", "error")
@@ -5536,17 +5548,75 @@ class MainWindow(QMainWindow):
         else:
             executable = request.tool.executable
             arguments = [str(request.source), str(request.destination)]
-        started, _pid = QProcess.startDetached(executable, arguments)
-        if not started:
-            self._set_state("Diff tool could not start", "error")
-            self._set_status(f"Could not start {executable}.", "error")
-            QMessageBox.warning(self, "Could not start diff tool", executable)
+        argv = [executable, *arguments]
+        if not self._launch_tool(diff_tool, argv, str(request.source.parent)):
+            QMessageBox.information(
+                self,
+                "Diff tool unavailable",
+                f"Could not start {executable}.",
+            )
             return
-        self._append_log("$ " + shlex.join([executable, *arguments]))
         self._set_state(
             f"Opened {path} in {request.tool.name}.",  # type: ignore[attr-defined]
             "success",
         )
+
+    def _launch_tool(
+        self, tool: ExternalTool, argv: list[str], working_directory: str
+    ) -> bool:
+        """Run a tool honoring its journal/terminal flags (Qt ``launchTool``)."""
+        self._append_log("$ " + shlex.join(argv))
+        if tool.terminal:
+            terminal = build_terminal_invocation(argv)
+            if terminal is None:
+                self._set_status(
+                    "No terminal emulator found. Install x-terminal-emulator, "
+                    "konsole, xfce4-terminal, gnome-terminal or xterm.",
+                    "error",
+                )
+                return False
+            try:
+                subprocess.Popen(
+                    terminal, cwd=working_directory or None, start_new_session=True
+                )
+            except OSError as exc:
+                self._set_status(f"Could not start terminal: {exc}", "error")
+                return False
+            self._set_state(f"Started {tool.name} in a terminal.", "success")
+            return True
+        if tool.journal:
+            try:
+                result = subprocess.run(
+                    argv,
+                    cwd=working_directory or None,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            except OSError as exc:
+                self._set_status(f"Could not start {tool.name}: {exc}", "error")
+                self._set_state(f"{tool.name} could not start", "error")
+                return False
+            for line in (result.stdout + result.stderr).splitlines():
+                if line.strip():
+                    self._append_log(f"{tool.name}: {line.strip()}")
+            self._append_log(
+                f"{tool.name} finished (normal, exit {result.returncode})"
+            )
+            self._set_state(f"{tool.name} finished.", "success")
+            return True
+        try:
+            subprocess.Popen(
+                argv,
+                cwd=working_directory or None,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            self._set_status(f"Could not start {tool.name}: {exc}", "error")
+            self._set_state(f"{tool.name} could not start", "error")
+            return False
+        self._set_state(f"Started {tool.name}.", "success")
+        return True
 
     def _run_external_tool(
         self, name: str, path: str, side: str, is_directory: bool
@@ -5579,62 +5649,12 @@ class MainWindow(QMainWindow):
             self._set_status(str(exc), "error")
             self._set_state("The tool command cannot be used", "error")
             return
-        self._append_log("$ " + shlex.join(argv))
         # The tool starts in the folder of the item, when that folder is on
         # this machine.
         working_directory = context.picked_directory
         if working_directory and not Path(working_directory).is_dir():
             working_directory = ""
-        if tool.terminal:
-            terminal = build_terminal_invocation(argv)
-            if terminal is None:
-                self._set_status(
-                    "No terminal emulator found. Install x-terminal-emulator, "
-                    "konsole, xfce4-terminal, gnome-terminal or xterm.",
-                    "error",
-                )
-                return
-            try:
-                subprocess.Popen(
-                    terminal, cwd=working_directory or None, start_new_session=True
-                )
-            except OSError as exc:
-                self._set_status(f"Could not start terminal: {exc}", "error")
-                return
-            self._set_state(f"Started {tool.name} in a terminal.", "success")
-            return
-        if tool.journal:
-            try:
-                result = subprocess.run(
-                    argv,
-                    cwd=working_directory or None,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-            except OSError as exc:
-                self._set_status(f"Could not start {tool.name}: {exc}", "error")
-                self._set_state(f"{tool.name} could not start", "error")
-                return
-            for line in (result.stdout + result.stderr).splitlines():
-                if line.strip():
-                    self._append_log(f"{tool.name}: {line.strip()}")
-            self._append_log(
-                f"{tool.name} finished (normal, exit {result.returncode})"
-            )
-            self._set_state(f"{tool.name} finished.", "success")
-            return
-        try:
-            subprocess.Popen(
-                argv,
-                cwd=working_directory or None,
-                start_new_session=True,
-            )
-        except OSError as exc:
-            self._set_status(f"Could not start {tool.name}: {exc}", "error")
-            self._set_state(f"{tool.name} could not start", "error")
-            return
-        self._set_state(f"Started {tool.name}.", "success")
+        self._launch_tool(tool, argv, working_directory)
 
     def _comparison_started(self) -> None:
         self._tree_basis_summary.reset()
@@ -6739,6 +6759,8 @@ class MainWindow(QMainWindow):
             source_local=self._overview_pane_local(0),
             destination_local=self._overview_pane_local(2),
             external_tools=self._external_tools,
+            diff_name=self._diff_tool.name or "Diff Tool",
+            diff_enabled=self._diff_tool.enabled,
             can_undo=bool(
                 self.comparison.model.decision_history.can_undo
             ),
@@ -6827,8 +6849,12 @@ class MainWindow(QMainWindow):
                 if tool.enabled and (not is_dir or tool.directories)
             ]
             entries: list[tuple[str, object]] = []
-            if change is not None:
-                entries.append(("diff", "Diff Tool"))
+            if (
+                change is not None
+                and self._diff_tool.enabled
+                and (not is_dir or self._diff_tool.directories)
+            ):
+                entries.append(("diff", self._diff_tool.name or "Diff Tool"))
             entries.extend(("tool", tool) for tool in enabled)
             if entries:
                 menu.addSeparator()

@@ -11,6 +11,15 @@
 
 ### Backports from qt-rsync
 
+- The Settings → Tools page now matches qt-rsync: the diff tool is the
+  fixed first table row with the same columns and flags as the external
+  tools (name/command/options/enabled/directories/journal/terminal),
+  stored under `tools/diff/*` with the legacy `tools/diff-command` key
+  kept in step. It cannot be removed, an empty command auto-detects the
+  diff tool, and its name/enabled/directories/journal/terminal flags are
+  honoured by the context menus (both views and the overview) and by
+  diff launch. The Tools tab Defaults reset restores the default diff
+  row and no external tools.
 - Sync journal filtering ignores itemized records (for example a
   `*deleting` line whose path contains "error"/"warning") so delete
   reporting no longer bleeds into the journal; summary lines still

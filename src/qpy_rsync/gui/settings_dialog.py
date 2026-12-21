@@ -61,6 +61,7 @@ class SettingsDialog(QDialog):
         section: str = "general",
         tools: list[ExternalTool] | None = None,
         diff_command: str = "",
+        diff_tool: ExternalTool | None = None,
         colours: dict[ChangeAction, str | None] | None = None,
         verification_enabled: bool = False,
         verification_rsync: bool = False,
@@ -227,7 +228,9 @@ class SettingsDialog(QDialog):
         general_layout.addStretch(0)
         self.colour_table.cellClicked.connect(self._colour_clicked)
         self.set_action_colours(colours)
-        self.tools_panel = ToolsPanel(self, tools or [], diff_command)
+        self.tools_panel = ToolsPanel(
+            self, tools or [], diff_command, diff_tool=diff_tool
+        )
         advanced = QWidget(self.tabs)
         advanced_layout = QVBoxLayout(advanced)
         self.verification_checkbox = QCheckBox(
@@ -695,8 +698,10 @@ class SettingsDialog(QDialog):
         elif section == "tools":
             from qpy_rsync.services.external_tools import ExternalTool
 
-            self.tools_panel.set_tools([ExternalTool("Diff Tool", "diff")])
-            self.tools_panel.set_diff_command("diff")
+            self.tools_panel.set_tools(
+                [],
+                ExternalTool(name="Diff Tool", command="", is_diff=True),
+            )
         elif section == "advanced":
             self.verification_checkbox.setChecked(False)
             self.verification_rsync_checkbox.setChecked(False)
@@ -715,6 +720,10 @@ class SettingsDialog(QDialog):
     def diff_command(self) -> str:
         """The diff tool command the page describes."""
         return self.tools_panel.diff_command()
+
+    def diff_tool(self) -> ExternalTool:
+        """The fixed diff tool the page describes."""
+        return self.tools_panel.diff_tool()
 
     def done(self, result: int) -> None:  # noqa: D102
         # The panels belong to the main window; keep them alive when the

@@ -147,3 +147,94 @@ def test_tools_panel_add_tool_uses_dialog_tool(monkeypatch) -> None:
     assert tools[0].name == "Kate"
     assert tools[0].directories is True
     panel.close()
+
+
+def test_the_diff_tool_is_the_fixed_first_row() -> None:
+    app()
+    panel = ToolsPanel(
+        tools=[ExternalTool(name="Kate", command="kate %d/%f")],
+        diff_tool=ExternalTool(
+            name="ComparePro",
+            command="comparepro %a %A",
+            options="--wait",
+            directories=True,
+            is_diff=True,
+        ),
+    )
+    headers = [
+        panel.table.horizontalHeaderItem(column).text()
+        for column in range(panel.table.columnCount())
+    ]
+    assert headers == [
+        "Name", "Command", "Options", "Enabled",
+        "Directories", "Journal", "Terminal",
+    ]
+    assert panel.table.rowCount() == 2
+    diff = panel.diff_tool()
+    assert diff.name == "ComparePro"
+    assert diff.command == "comparepro %a %A"
+    assert diff.options == "--wait"
+    assert diff.directories is True
+    assert diff.is_diff is True
+    # The external list never contains the diff row.
+    assert [tool.name for tool in panel.tools()] == ["Kate"]
+
+    # Removing every row still leaves the diff row in place.
+    panel.table.selectRow(0)
+    panel.table.selectRow(1)
+    panel.remove_button.click()
+    assert panel.table.rowCount() == 1
+    assert panel.diff_tool().name == "ComparePro"
+    assert panel.tools() == []
+    panel.close()
+
+
+def test_the_diff_tool_dialog_allows_an_empty_command() -> None:
+    import pytest
+
+    from qpy_rsync.services.external_tools import ExternalToolError
+
+    app()
+    dialog = ExternalToolDialog(
+        tool=ExternalTool(name="Diff Tool", command="", is_diff=True)
+    )
+    assert dialog.windowTitle() == "Diff tool"
+    tool = dialog.tool()
+    assert tool.command == ""
+    assert tool.is_diff is True
+
+    dialog.name_edit.setText("")
+    with pytest.raises(ExternalToolError, match="needs a name"):
+        dialog.tool()
+    dialog.close()
+
+    external = ExternalToolDialog()
+    assert external.windowTitle() == "External tool"
+    external.name_edit.setText("Kate")
+    with pytest.raises(ExternalToolError, match="name and a command"):
+        external.tool()
+    external.close()
+
+
+def test_terminal_unchecks_and_disables_journal_in_the_dialog() -> None:
+    app()
+    dialog = ExternalToolDialog(
+        tool=ExternalTool(name="Kate", command="kate %d/%f", journal=True)
+    )
+    assert dialog.journal_box.isChecked() is True
+    dialog.terminal_box.setChecked(True)
+    assert dialog.journal_box.isChecked() is False
+    assert not dialog.journal_box.isEnabled()
+    tool = dialog.tool()
+    assert tool.terminal is True
+    assert tool.journal is False
+    dialog.close()
+
+    terminal_first = ExternalToolDialog(
+        tool=ExternalTool(
+            name="Kate", command="kate %d/%f", journal=True, terminal=True
+        )
+    )
+    assert terminal_first.journal_box.isChecked() is False
+    assert not terminal_first.journal_box.isEnabled()
+    terminal_first.close()

@@ -108,8 +108,8 @@ result.
       %W  ":" with a host        %P  "://" when remote
       %T  the name of the tool   %O  its options        %%  a literal percent
     Examples: kate %d/%f, meld %D %d, scp %d/%f %U%V%R%W%D/%F.
-    The diff tool command on the same page uses the same placeholders; an
-    empty field keeps the tool that the system offers.
+    The diff tool (the first row of the same page) uses the same placeholders
+    and flags; an empty command keeps the tool that the system offers.
 
 11. Profiles
     The toolbar's Manage profiles button opens a menu with Load, Save,

@@ -55,6 +55,7 @@ TOOLS_KEY = "tools/external"
 TOOLS_COUNT_KEY = f"{TOOLS_KEY}/count"
 TOOL_FIELDS = ("name", "command", "options", "enabled", "journal", "terminal", "directories")
 DIFF_COMMAND_KEY = "tools/diff-command"
+DIFF_TOOL_PREFIX = "tools/diff"
 
 
 class SettingsStore(Protocol):
@@ -109,6 +110,10 @@ class ExternalTool:
     terminal: bool = False
     # Offer this tool on directory rows as well as files (Qt C27).
     directories: bool = False
+    # The fixed first row of the Tools list (Qt's diff tool). Stored
+    # separately under ``tools/diff/*`` and never part of the external
+    # list; an empty command means auto-detect.
+    is_diff: bool = False
 
 
 @dataclass(slots=True, frozen=True)
@@ -324,21 +329,75 @@ def save_tools(
     settings.sync()
 
 
-def load_diff_command(store: SettingsStore | None = None) -> str:
-    """The diff tool command the user configured, if any."""
+def _diff_key(field: str) -> str:
+    return f"{DIFF_TOOL_PREFIX}/{field}"
+
+
+def load_diff_tool(store: SettingsStore | None = None) -> ExternalTool:
+    """The fixed diff tool, read from ``tools/diff/*`` (Qt ``loadDiffTool``)."""
     from qpy_rsync.storage.settings import app_settings
 
     settings: SettingsStore = store if store is not None else app_settings()
-    return str(settings.value(DIFF_COMMAND_KEY, "") or "")
+    name = str(settings.value(_diff_key("name"), "Diff Tool") or "").strip()
+    if not name:
+        name = "Diff Tool"
+    # Older versions kept only the command under tools/diff-command.
+    command = str(
+        settings.value(
+            _diff_key("command"), settings.value(DIFF_COMMAND_KEY, "") or ""
+        )
+        or ""
+    ).strip()
+    return ExternalTool(
+        name=name,
+        command=command,
+        options=str(settings.value(_diff_key("options"), "") or ""),
+        enabled=_as_bool(settings.value(_diff_key("enabled"), True)),
+        journal=_as_bool(settings.value(_diff_key("journal"), False)),
+        terminal=_as_bool(settings.value(_diff_key("terminal"), False)),
+        directories=_as_bool(settings.value(_diff_key("directories"), False)),
+        is_diff=True,
+    )
+
+
+def save_diff_tool(tool: ExternalTool, store: SettingsStore | None = None) -> None:
+    """Remember the diff tool under ``tools/diff/*`` (Qt ``saveDiffTool``)."""
+    from qpy_rsync.storage.settings import app_settings
+
+    settings: SettingsStore = store if store is not None else app_settings()
+    settings.setValue(_diff_key("name"), tool.name or "Diff Tool")
+    settings.setValue(_diff_key("command"), tool.command)
+    settings.setValue(_diff_key("options"), tool.options)
+    settings.setValue(_diff_key("enabled"), tool.enabled)
+    settings.setValue(_diff_key("directories"), tool.directories)
+    settings.setValue(_diff_key("journal"), tool.journal and not tool.terminal)
+    settings.setValue(_diff_key("terminal"), tool.terminal)
+    # Keep the old key in step for readers that predate the tool entry.
+    settings.setValue(DIFF_COMMAND_KEY, tool.command)
+    settings.sync()
+
+
+def load_diff_command(store: SettingsStore | None = None) -> str:
+    """The diff tool command the user configured, if any."""
+    return load_diff_tool(store).command
 
 
 def save_diff_command(command: str, store: SettingsStore | None = None) -> None:
-    """Remember the diff tool command as a plain string."""
-    from qpy_rsync.storage.settings import app_settings
-
-    settings: SettingsStore = store if store is not None else app_settings()
-    settings.setValue(DIFF_COMMAND_KEY, command)
-    settings.sync()
+    """Remember only the diff tool command, keeping its other fields."""
+    tool = load_diff_tool(store)
+    save_diff_tool(
+        ExternalTool(
+            name=tool.name,
+            command=command,
+            options=tool.options,
+            enabled=tool.enabled,
+            journal=tool.journal,
+            terminal=tool.terminal,
+            directories=tool.directories,
+            is_diff=True,
+        ),
+        store,
+    )
 
 
 # A terminal candidate is (executable, option that introduces the command).
