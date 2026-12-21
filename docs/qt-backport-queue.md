@@ -10,8 +10,8 @@ a decision is made not to port it. Keep IDs stable; mark completed items with
 the qpy commit that closed them.
 
 Baseline for this list:
-- qt-rsync `master` at `3567473` (release `0.4.3`)
-- qpy-rsync `main` at `795e7c0` (release `0.4.2` plus the C1–C45 backports
+- qt-rsync `master` at `70eac44` (release `0.4.3` plus live-output follow-ups)
+- qpy-rsync `main` at `51ebb11` (release `0.4.2` plus the C1–C46 backports
   below)
 
 ## Queue
@@ -61,6 +61,7 @@ Baseline for this list:
 | C43 | Low-Med | Done (85ee6d8) | Live-output header entry navigation in tail mode; follow-scroll tracks scrollbar range changes | `ui/RsyncOutputWindow.cpp` `a204cb1` (fixes C31) | `begin_run()` hides nav buttons; newest line can end up clipped below the horizontal scrollbar |
 | C44 | Low-Med | Done (d79813f) | Journal ignores rsync backup notices; tree-basis summary drops per-file sample lines | `core/Parser.cpp` `isRsyncBackupLine`, `ui/MainWindow.cpp` `9d7f5d1` | `is_rsync_summary_line()` journals `backed up …` lines whose path contains error/failed/warning; `TreeBasisSummary` still emits up to 3 `old => new (kind)` samples |
 | C45 | Low | Done (795e7c0) | Block opening a log viewer while docked live output is active; disabled Log menu entries carry a working tooltip | `ui/MainWindow.cpp` `liveOutputUsesLogViewer`, `QMenu::setToolTipsVisible` `9d7f5d1` | separate live/viewer windows today, so no append-into-log bug yet; menu tooltips are not enabled (`setToolTipsVisible` absent) |
+| C46 | Medium | Done (51ebb11) | Settings Tools tab: diff tool as the fixed first row with full flags, `tools/diff/*` storage | `ui/SettingsDialog.cpp` Tools tab, `core/ExternalTools.cpp` `loadDiffTool`/`saveDiffTool` (C27 follow-up) | separate diff-command text field; diff name/options/enabled/directories/journal/terminal not configurable or stored |
 
 Items C12/C13 below are recorded as intentional divergences, not open work.
 
@@ -781,6 +782,43 @@ view actions at `gui/main_window.py:2317-2333`) are invisible. Scope if
 C41 lands: the `aboutToShow` disable + guard + `setToolTipsVisible(true)`;
 otherwise just enable menu tooltips.
 
+### C46 — Settings Tools tab sync: fixed diff-tool row (Medium)
+
+Qt: the Tools tab is one table whose first row is always the diff tool —
+same Name/Command/Options/Enabled/Directories/Journal/Terminal columns
+and editor dialog as the external tools; it cannot be removed, an empty
+command auto-detects, and the tab caption says so. The diff tool is a
+full `ExternalTool` (`isDiff`) stored under `tools/diff/*` (with the
+legacy `tools/diff-command` key kept in step), its flags honoured by
+both context menus and by `launchTool` (journal/terminal) when diffing.
+The tool dialog is titled "Diff tool", uses diff placeholders
+("empty detects the diff tool automatically"), terminal unchecks and
+disables Journal, and validation warns "The diff tool needs a name.".
+Defaults on the Tools tab reset to the default diff row and no tools.
+
+qpy (before): `gui/tools_panel.py` had a separate "Diff tool command"
+text field under the external-tools table; only the command string was
+stored (`tools/diff-command`), the menu label was hardcoded "Diff Tool",
+and its name/options/enabled/directories/journal/terminal flags could
+not be set. The Tools-tab reset even wrote the literal command `diff`.
+
+Done in `51ebb11`: `ExternalTool.is_diff`, `load_diff_tool`/
+`save_diff_tool` under `tools/diff/*` (legacy key mirrored, legacy key
+read as fallback), the diff row as fixed row zero of `ToolsPanel`
+(same columns/order, caption, double-click edit, remove skips row 0,
+dialog titles/placeholders/tooltips/terminal-Journal interlock and
+Qt validation messages), Settings wiring (`diff_tool()`),
+`_reset_defaults` for Tools, and honoring the flags in the legacy and
+hybrid context menus, the overview folder menu (`diff_enabled`), and
+diff launch via a shared `_launch_tool` (journal/terminal/detached).
+`load_diff_command`/`save_diff_command` remain as wrappers. Tests:
+`test_the_diff_tool_is_stored_as_a_full_tool_entry`,
+`test_the_diff_tool_falls_back_to_the_legacy_command_key`,
+`test_the_diff_tool_is_the_fixed_first_row`,
+`test_the_diff_tool_dialog_allows_an_empty_command`,
+`test_terminal_unchecks_and_disables_journal_in_the_dialog`,
+`test_defaults_button_resets_the_tools_tab`.
+
 ## Re-verification notes
 
 C1 (`total size is ` prefix), C2 (`FileLock.__del__`), C3
@@ -851,5 +889,15 @@ backported: C44 (`d79813f`), C43 (`85ee6d8`), C42 (`25a3683`), C39
 follow-up test-stub fix landed in `051e6d0`. Legacy Python suite: 661
 passed. Hybrid suite: 656 passed with the five known pre-existing focus
 failures and the `std::bad_typeid` teardown crash (all reproduce at
-`25a3683`). Beyond this queue, remaining work is only the intentional
-divergences C12/C13, which are not planned for porting.
+`25a3683`).
+Qt commits after `0.4.3` (`09e8cc7` hard-link record parsing,
+`4fc0ab5` retained live output without raw logging, `10cb39b` confirm
+before closing the only-copy live output, `5371ded` batched same-format
+live inserts, `70eac44` lazy colouring of large retained output) were
+backported in qpy `629ea79`, `fa904c5`, `6a3939d`, `8868b93` and
+`e83d44f` respectively. C46 (Tools tab sync, `51ebb11`) closes the
+settings-page half of C27 left open by the earlier backports: full
+legacy suite 686 passed; the hybrid suite keeps the same five
+pre-existing failures as at `e83d44f` (verified on unmodified HEAD).
+Beyond this queue, remaining work is only the intentional divergences
+C12/C13, which are not planned for porting.
