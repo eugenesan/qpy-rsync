@@ -338,24 +338,6 @@ class SettingsDialog(QDialog):
             "restart needed."
         )
         advanced_layout.addWidget(self.timing_logging_checkbox)
-        size_row = QHBoxLayout()
-        size_row.addWidget(
-            QLabel("Warn when the logs together grow above:", advanced)
-        )
-        self.size_warning_spin = QSpinBox(advanced)
-        self.size_warning_spin.setObjectName("size-warning-spin")
-        self.size_warning_spin.setRange(1, 1_000_000)
-        self.size_warning_spin.setSuffix(" MB")
-        self.size_warning_spin.setValue(int(size_warning_mb))
-        self.size_warning_spin.setToolTip(
-            "Write one warning when the journal and the raw rsync log "
-            "together reach this size; the warning names both files "
-            "separately. It appears once per session; use the Log button's "
-            "menu to clear either log. Default: 1024 MB."
-        )
-        size_row.addWidget(self.size_warning_spin)
-        size_row.addStretch(1)
-        advanced_layout.addLayout(size_row)
         advanced_layout.addSpacing(24)
         advanced_hint = QLabel(
             "Verification checks are diagnostics, not gates: the "
@@ -446,6 +428,28 @@ class SettingsDialog(QDialog):
         ):
             runs_layout.addWidget(box)
         logging_layout.addRow("", runs_widget)
+        size_row = QHBoxLayout()
+        size_row.addWidget(
+            QLabel(
+                "Warn when this profile's logs together grow above:",
+                logging_tab,
+            )
+        )
+        self.size_warning_spin = QSpinBox(logging_tab)
+        self.size_warning_spin.setObjectName("size-warning-spin")
+        self.size_warning_spin.setRange(1, 1_000_000)
+        self.size_warning_spin.setSuffix(" MB")
+        self.size_warning_spin.setValue(int(size_warning_mb))
+        self.size_warning_spin.setToolTip(
+            "Per profile: write one warning when this profile's journal and "
+            "raw rsync log together reach this size; the warning names both "
+            "files separately. Other profiles' logs are not counted. It "
+            "appears once per session; use the Log button's menu to clear "
+            "either log. Default: 1024 MB."
+        )
+        size_row.addWidget(self.size_warning_spin)
+        size_row.addStretch(1)
+        logging_layout.addRow("", size_row)
         logging_note = QLabel(
             "The journal is <profile>-journal.log and the optional raw rsync "
             "log is <profile>-rsync.log under $XDG_CACHE_HOME/qpy-rsync; the "
@@ -694,6 +698,7 @@ class SettingsDialog(QDialog):
                 self.rsync_verification_checkbox,
             ):
                 box.setChecked(True)
+            self.size_warning_spin.setValue(1024)
             self._update_logging_dependencies()
         elif section == "tools":
             from qpy_rsync.services.external_tools import ExternalTool
@@ -711,7 +716,6 @@ class SettingsDialog(QDialog):
             self.python_view_checkbox.setChecked(False)
             self.timing_logging_checkbox.setChecked(False)
             self.rsync_program_edit.setText("rsync")
-            self.size_warning_spin.setValue(1024)
 
     def external_tools(self) -> list[ExternalTool]:
         """The tools the page describes."""

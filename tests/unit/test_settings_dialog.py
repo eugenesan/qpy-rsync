@@ -159,6 +159,8 @@ def test_log_size_warning_default_and_round_trip() -> None:
     spin = dialog.findChild(QSpinBox, "size-warning-spin")
     assert spin is not None
     assert spin.value() == 1024
+    assert dialog.tabs.widget(1).isAncestorOf(spin)
+    assert not dialog.tabs.widget(3).isAncestorOf(spin)
     spin.setValue(64)
     assert dialog.size_warning_mb() == 64
     dialog.close()
@@ -198,6 +200,10 @@ def test_defaults_button_resets_only_the_current_tab(monkeypatch) -> None:
     dialog.tabs.setCurrentIndex(3)  # Advanced
     dialog._reset_defaults()
     assert dialog.rsync_program_edit.text() == "rsync"
+    assert dialog.size_warning_spin.value() == 64
+
+    dialog.tabs.setCurrentIndex(1)  # Logging
+    dialog._reset_defaults()
     assert dialog.size_warning_spin.value() == 1024
     dialog.close()
 
