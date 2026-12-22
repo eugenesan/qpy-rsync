@@ -238,3 +238,28 @@ def test_terminal_unchecks_and_disables_journal_in_the_dialog() -> None:
     assert terminal_first.journal_box.isChecked() is False
     assert not terminal_first.journal_box.isEnabled()
     terminal_first.close()
+
+
+def test_the_diff_row_keeps_independent_journal_and_terminal_flags() -> None:
+    # Qt's Tools table stores the checkboxes independently; the dialog's
+    # terminal toggle clears Journal, but a table edit may set both and the
+    # saved row keeps both (the terminal launch takes precedence).
+    app()
+    panel = ToolsPanel()
+    panel.table.item(0, 1).setText("diff %a %A")
+    panel.table.item(0, 4).setCheckState(Qt.CheckState.Checked)
+    panel.table.item(0, 5).setCheckState(Qt.CheckState.Checked)
+    panel.table.item(0, 6).setCheckState(Qt.CheckState.Checked)
+    diff = panel.diff_tool()
+    assert diff.command == "diff %a %A"
+    assert diff.directories is True
+    assert diff.journal is True
+    assert diff.terminal is True
+    panel.close()
+
+
+def test_the_tool_dialog_exposes_the_qt_warning_label_name() -> None:
+    app()
+    dialog = ExternalToolDialog()
+    assert dialog.warning.objectName() == "tool-placeholder-warning"
+    dialog.close()

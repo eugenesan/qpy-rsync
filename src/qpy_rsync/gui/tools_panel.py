@@ -49,7 +49,7 @@ def _as_diff_tool(tool: ExternalTool) -> ExternalTool:
         command=tool.command.strip(),
         options=tool.options,
         enabled=tool.enabled,
-        journal=tool.journal and not tool.terminal,
+        journal=tool.journal,
         terminal=tool.terminal,
         directories=tool.directories,
         is_diff=True,
@@ -123,6 +123,7 @@ class ExternalToolDialog(QDialog):
         layout.addWidget(self.terminal_box)
 
         self.warning = QLabel(self)
+        self.warning.setObjectName("tool-placeholder-warning")
         self.warning.setWordWrap(True)
         self.warning.setVisible(False)
         layout.addWidget(self.warning)

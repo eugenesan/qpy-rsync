@@ -435,9 +435,14 @@ Every persisted setting is a plain INI scalar: no base64 payloads and no Qt
 byte-array blobs, so the files can be read and edited by hand. The formats are:
 
 - `tools/external/count` holds N, and tool *i* (1-based) uses
-  `tools/external/i/name`, `/command`, `/options` and `/enabled` (the last one
-  is `true` or `false`). Incomplete entries are skipped.
-- `tools/diff-command` is the diff command string, e.g. `meld %a %A`.
+  `tools/external/i/name`, `/command`, `/options`, `/enabled`, `/directories`,
+  `/journal` and `/terminal` (booleans are `true` or `false`). Incomplete
+  entries are skipped.
+- `tools/diff/*` holds the fixed first Tools row: `name`, `command`,
+  `options`, `enabled`, `directories`, `journal` and `terminal`. An empty
+  `command` auto-detects the diff tool. The legacy `tools/diff-command`
+  string is kept in step when saving and is read as a fallback when
+  `tools/diff/command` is absent.
 - `colours/actions/<action>` is one `#rrggbb` colour per action
   (`create`, `update_content`, `update_metadata`, `delete`,
   `destination_only`); an empty or missing value means the action is unmarked.
@@ -454,8 +459,10 @@ byte-array blobs, so the files can be read and edited by hand. The formats are:
 The settings dialog has the pages *General*, *Logging*, *Backup*, *Tools* and
 *Advanced*. The general page holds the completion sound; the logging page
 only enables or disables logging and shows the derived log paths; the backup
-page the backup directory; the tools page the external tools and diff tool
-command; the advanced page the optional verification diagnostics.
+page the backup directory; the tools page the fixed diff tool row and the
+external tools (both with name, command, options, enabled, directories,
+journal and terminal flags); the advanced page the optional verification
+diagnostics.
 
 Two log files are kept per profile under `$XDG_CACHE_HOME/qpy-rsync`:
 `app-<profile>.log` for application messages and `rsync-<profile>.log` for
@@ -531,11 +538,13 @@ meld %D %d
 scp %d/%f %U%V%R%W%D/%F
 ```
 
-The diff tool follows the same placeholders. When its command is empty,
-qpy-rsync resolves a tool the way Git does (`diff.guitool`, `diff.tool`,
-`difftool.<tool>.path`) and falls back to meld, kdiff3, kompare or vimdiff. A
-remote file is staged in a private temporary directory before the tool is
-started.
+The diff tool (the fixed first row of the Tools page) follows the same
+placeholders and flags. When its command is empty, qpy-rsync resolves a tool
+the way Git does (`diff.guitool`, `diff.tool`, `difftool.<tool>.path`) and
+falls back to meld, kdiff3, kompare or vimdiff. Journal capture and terminal
+launch apply to diff invocations as well, and folders can be diffed when
+**Allow the tool on directories** is enabled. A remote file is staged in a
+private temporary directory before the tool is started.
 
 ## 12. Architecture
 

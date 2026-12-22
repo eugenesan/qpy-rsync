@@ -19,7 +19,10 @@
   diff tool, and its name/enabled/directories/journal/terminal flags are
   honoured by the context menus (both views and the overview) and by
   diff launch. The Tools tab Defaults reset restores the default diff
-  row and no external tools.
+  row and no external tools. Independent Journal/Terminal table flags
+  are saved as checked (terminal launch takes precedence), disabled
+  tools are not launched from the model, and the overview diff action
+  also works for folders without their own change record.
 - Sync journal filtering ignores itemized records (for example a
   `*deleting` line whose path contains "error"/"warning") so delete
   reporting no longer bleeds into the journal; summary lines still

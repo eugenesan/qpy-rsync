@@ -370,7 +370,7 @@ def save_diff_tool(tool: ExternalTool, store: SettingsStore | None = None) -> No
     settings.setValue(_diff_key("options"), tool.options)
     settings.setValue(_diff_key("enabled"), tool.enabled)
     settings.setValue(_diff_key("directories"), tool.directories)
-    settings.setValue(_diff_key("journal"), tool.journal and not tool.terminal)
+    settings.setValue(_diff_key("journal"), tool.journal)
     settings.setValue(_diff_key("terminal"), tool.terminal)
     # Keep the old key in step for readers that predate the tool entry.
     settings.setValue(DIFF_COMMAND_KEY, tool.command)

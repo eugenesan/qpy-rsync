@@ -4130,3 +4130,111 @@ def test_profile_identity_survives_rebuild(tmp_path) -> None:
     assert rebuilt.description == "keep me"
     window.close()
     application.processEvents()
+
+
+def test_diff_tool_can_open_directories_and_journals_output(
+    tmp_path, monkeypatch
+) -> None:
+    import stat
+
+    from qpy_rsync.core.changes import Change, ChangeAction, ObjectKind
+    from qpy_rsync.core.endpoints import parse_endpoint
+    from qpy_rsync.core.models import SyncProfile
+    from qpy_rsync.services.external_tools import (
+        ExternalTool,
+        load_diff_tool,
+        save_diff_tool,
+    )
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    app_settings().clear()
+    source = tmp_path / "src"
+    destination = tmp_path / "dst"
+    (source / "docs").mkdir(parents=True)
+    (destination / "docs").mkdir(parents=True)
+    marker = tmp_path / "diff-args.txt"
+    script = tmp_path / "fakediff"
+    script.write_text(
+        "#!/bin/sh\n"
+        f"printf '%s\\n' \"$@\" > '{marker}'\n"
+        "echo diff-output\n",
+        encoding="utf-8",
+    )
+    script.chmod(stat.S_IRWXU)
+    save_diff_tool(
+        ExternalTool(
+            name="Diff Tool",
+            command=f"{script} %a %A",
+            directories=True,
+            journal=True,
+            is_diff=True,
+        )
+    )
+    application = app()
+    window = MainWindow()
+    window._active_profile = SyncProfile(
+        "diff-dir",
+        parse_endpoint(str(source) + "/"),
+        parse_endpoint(str(destination) + "/"),
+    )
+    window._diff_tool = load_diff_tool()
+    try:
+        window._open_diff_tool(
+            Change(
+                "docs",
+                ChangeAction.UPDATE_METADATA,
+                ObjectKind.DIRECTORY,
+                ".d..t......",
+            )
+        )
+        application.processEvents()
+        assert marker.exists()
+        args = marker.read_text(encoding="utf-8").splitlines()
+        assert str(source / "docs") in args
+        assert str(destination / "docs") in args
+        assert "Diff Tool: diff-output" in window.log.toPlainText()
+    finally:
+        window.close()
+        application.processEvents()
+        app_settings().clear()
+
+
+def test_overview_diff_handles_folder_without_a_change_entry(monkeypatch) -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    captured: list[object] = []
+    monkeypatch.setattr(window, "_open_diff_tool", captured.append)
+    from qpy_rsync.core.changes import ChangeAction, ObjectKind
+
+    window._overview_diff("docs/")
+    assert len(captured) == 1
+    assert captured[0].path == "docs"
+    assert captured[0].kind is ObjectKind.DIRECTORY
+    assert captured[0].action is ChangeAction.UPDATE_CONTENT
+    window.close()
+    application.processEvents()
+
+
+def test_a_disabled_external_tool_is_not_launched(monkeypatch) -> None:
+    from qpy_rsync.core.endpoints import parse_endpoint
+    from qpy_rsync.core.models import SyncProfile
+    from qpy_rsync.services.external_tools import ExternalTool
+
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window._active_profile = SyncProfile(
+        "p", parse_endpoint("/src/"), parse_endpoint("/dst/")
+    )
+    window._external_tools = [
+        ExternalTool(name="Off", command="true %a", enabled=False)
+    ]
+    called: list[object] = []
+    monkeypatch.setattr(window, "_launch_tool", lambda *args: called.append(args))
+    window._run_external_tool("Off", "file.txt", "source", False)
+    assert called == []
+    window.close()
+    application.processEvents()

@@ -291,3 +291,20 @@ def test_the_diff_tool_falls_back_to_the_legacy_command_key(
     tool = load_diff_tool(store)
     assert tool.command == "kdiff3 %a %A"
     assert tool.name == "Diff Tool"
+
+
+def test_the_diff_tool_round_trips_both_journal_and_terminal_flags(tmp_path) -> None:
+    from PySide6.QtCore import QSettings
+
+    store = QSettings(str(tmp_path / "tools.ini"), QSettings.Format.IniFormat)
+    tool = ExternalTool(
+        name="Diff Tool",
+        command="diff %a %A",
+        journal=True,
+        terminal=True,
+        is_diff=True,
+    )
+    save_diff_tool(tool, store)
+    loaded = load_diff_tool(store)
+    assert loaded.journal is True
+    assert loaded.terminal is True

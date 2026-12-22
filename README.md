@@ -165,8 +165,9 @@ only and Compare with overview.
 
 ### External tools
 
-The settings have a *Tools* page that lists the tools the context menu of a
-row offers. A tool is a command with placeholders:
+The settings have a *Tools* page whose first row is always the diff tool,
+followed by the external tools the context menu of a row offers. Both use
+the same columns, flags and placeholders:
 
 | Placeholder | Meaning |
 |---|---|
@@ -186,8 +187,13 @@ meld %D %d
 scp %d/%f %U%V%R%W%D/%F
 ```
 
-The same page holds the command of the diff tool. An empty field keeps the
-tool that the system offers, with the preference of Git.
+The diff tool row cannot be removed. An empty command keeps the tool the
+system offers, with the preference of Git; with **Allow the tool on
+directories** enabled it can also diff folders. A tool with **Send the
+tool's output to the Journal** appends its captured output to the session
+journal; **Run the tool in a terminal window** launches it in a terminal
+emulator and clears Journal for that tool. The diff tool's name, options and
+flags apply wherever the diff action is offered, including the overview.
 
 ![Settings, including the decision colours](resources/settings-dialog.png)
 

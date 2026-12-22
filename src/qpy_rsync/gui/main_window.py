@@ -112,7 +112,7 @@ from qpy_rsync.backend.rsync_command import (
 )
 from qpy_rsync.backend.rsync_filters import filter_text_to_rules, shorten_filter_text
 from qpy_rsync.backend.rsync_parser import looks_like_itemized_record
-from qpy_rsync.core.changes import ChangeAction, ChangeDecision, ObjectKind
+from qpy_rsync.core.changes import Change, ChangeAction, ChangeDecision, ObjectKind
 from qpy_rsync.core.endpoints import parse_endpoint
 from qpy_rsync.storage.profile_store import (
     load_profile,
@@ -5623,7 +5623,12 @@ class MainWindow(QMainWindow):
     ) -> None:
         """Run one of the tools the user configured on an item."""
         tool = next(
-            (tool for tool in self._external_tools if tool.name == name), None
+            (
+                tool
+                for tool in self._external_tools
+                if tool.name == name and tool.enabled
+            ),
+            None,
         )
         if tool is None:
             return
@@ -6725,8 +6730,14 @@ class MainWindow(QMainWindow):
             ),
             None,
         )
-        if change is not None:
-            self._open_diff_tool(change)
+        if change is None:
+            # Overview rows are folders, and a folder whose own metadata did
+            # not change has no Change entry; Qt's openDiff resolves the
+            # folder paths directly, so diff them too.
+            change = Change(
+                clean, ChangeAction.UPDATE_CONTENT, ObjectKind.DIRECTORY, ""
+            )
+        self._open_diff_tool(change)
 
     def _overview_tool(self, name: str, path: str, pane: int) -> None:
         self._run_external_tool(
