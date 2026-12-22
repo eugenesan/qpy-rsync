@@ -78,6 +78,25 @@ def test_a_broken_itemized_code_is_rejected() -> None:
         )
 
 
+def test_remote_progress_prefix_is_dropped_from_an_itemized_record() -> None:
+    # rsync prints a deletion right after a progress2 counter without a
+    # newline; Qt's parser strips the recognizable prefix before decoding.
+    record = (
+        "23,633,524   0%   22.01GB/s    0:00:00 (xfr#1044, to-chk=0/141820)"
+        "*deleting  |qpy-rsync|0|qpy-rsync|1969/12/31-17:00:00|qpy-rsync|"
+        "kern-nexus/artifacts/old.img"
+    )
+    change = parse_record(record)
+    assert change is not None
+    assert change.action is ChangeAction.DELETE
+    assert change.path == "kern-nexus/artifacts/old.img"
+    assert change.size is None
+    assert parse_output(record + "\n").changes == [change]
+    from qpy_rsync.backend.rsync_parser import looks_like_itemized_record
+
+    assert looks_like_itemized_record(record)
+
+
 def test_the_action_follows_the_transfer_marker() -> None:
     def action(code: str) -> str:
         change = parse_record(

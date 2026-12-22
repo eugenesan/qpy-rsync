@@ -35,6 +35,28 @@ def test_compare_service_streams_records_and_progress() -> None:
     assert counts == [1]
 
 
+def test_compare_service_parses_a_deletion_appended_to_progress() -> None:
+    app()
+    service = CompareService()
+    progress: list[object] = []
+    finished: list[object] = []
+    service.on_progress = progress.append
+    service.on_finished = finished.append
+    service._delete_enabled = True
+    service._stdout_chunk(
+        "23,633,524   0%   22.01GB/s    0:00:00 (xfr#1044, to-chk=0/141820)"
+        "*deleting  |qpy-rsync|0|qpy-rsync|1969/12/31-17:00:00|qpy-rsync|"
+        "kern-nexus/artifacts/old.img\r"
+    )
+    assert len(progress) == 1
+    service._finish(ProcessResult(0, "", ""))
+    assert len(finished) == 1
+    changes = finished[0].parsed.changes
+    assert [(change.path, change.action.value) for change in changes] == [
+        ("kern-nexus/artifacts/old.img", "delete")
+    ]
+
+
 def test_compare_service_reports_cancellation_without_finishing() -> None:
     app()
     service = CompareService()

@@ -20,6 +20,7 @@ from qpy_rsync.backend.rsync_parser import (
     RsyncParseError,
     parse_record,
 )
+from qpy_rsync.backend.rsync_command import ITEM_SEPARATOR
 from qpy_rsync.backend.sync_progress import SyncProgress, parse_sync_progress
 from qpy_rsync.core.models import SyncProfile
 
@@ -155,10 +156,13 @@ class CompareService:
         progress = parse_sync_progress(cleaned)
         if progress is not None:
             # Progress and speed belong in the session log only; the journal
-            # keeps the itemized records and application states.
+            # keeps the itemized records and application states. A remote
+            # rsync can append a deletion record directly after the progress
+            # counter on the same line, so only stop when there is no record.
             self.on_progress(progress)
-            self.on_transient(cleaned)
-            return
+            if ITEM_SEPARATOR not in cleaned:
+                self.on_transient(cleaned)
+                return
         log_started = perf_counter()
         self.on_log(cleaned)
         self._log_seconds += perf_counter() - log_started

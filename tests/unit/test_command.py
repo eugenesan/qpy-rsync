@@ -120,7 +120,6 @@ def test_backup_options_and_protection_precede_user_filters() -> None:
     expected = [
         "--backup",
         "--backup-dir=/dst/.backup",
-        "--info=backup1",
         "--filter",
         "P /.backup/***",
         "--filter",
@@ -130,6 +129,61 @@ def test_backup_options_and_protection_precede_user_filters() -> None:
     for arguments in (compare, sync):
         start = arguments.index("--backup")
         assert arguments[start : start + len(expected)] == expected
+    # Qt adds --info=backup1 for synchronization only, before common options.
+    assert "--info=backup1" not in compare
+    assert sync.index("--info=backup1") < sync.index("--archive")
+
+
+def test_argument_order_matches_qt_rsync() -> None:
+    from qpy_rsync.backend.rsync_command import ITEM_SEPARATOR
+
+    item = profile()
+    item.backup = BackupOptions(directory="/dst/.backup")
+    item.filters = [FilterRule("*.tmp", rule_type=FilterRuleType.EXCLUDE)]
+    item.transfer.fuzzy_tree = True
+    out = f"--out-format=%i{ITEM_SEPARATOR}%l{ITEM_SEPARATOR}%M{ITEM_SEPARATOR}%n%L"
+    assert list(build_compare_spec(item, fuzzy_tree=True).arguments) == [
+        "--dry-run",
+        "--itemize-changes",
+        "--info=progress2",
+        out,
+        "--fuzzy-tree",
+        "--info=copy1",
+        "--archive",
+        "--no-compress",
+        "--backup",
+        "--backup-dir=/dst/.backup",
+        "--filter",
+        "P /.backup/***",
+        "--filter",
+        "- /.backup/***",
+        "--exclude=*.tmp",
+        "--delete-during",
+        "--",
+        "/src/",
+        "/dst/",
+    ]
+    assert list(build_sync_spec(item, fuzzy_tree=True).arguments) == [
+        "--itemize-changes",
+        "--info=progress2",
+        "--stats",
+        out,
+        "--fuzzy-tree",
+        "--info=copy1",
+        "--info=backup1",
+        "--archive",
+        "--no-compress",
+        "--backup",
+        "--backup-dir=/dst/.backup",
+        "--filter",
+        "P /.backup/***",
+        "--filter",
+        "- /.backup/***",
+        "--exclude=*.tmp",
+        "--",
+        "/src/",
+        "/dst/",
+    ]
 
 
 def test_empty_backup_emits_no_backup_arguments() -> None:

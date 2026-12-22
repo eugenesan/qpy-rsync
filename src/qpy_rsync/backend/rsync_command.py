@@ -68,9 +68,14 @@ class InvalidProfileError(ValueError):
     pass
 
 
+def _fuzzy_tree_arguments(profile: SyncProfile, fuzzy_tree: bool) -> list[str]:
+    if fuzzy_tree and profile.transfer.fuzzy_tree:
+        return ["--fuzzy-tree", "--info=copy1"]
+    return []
+
+
 def _common_arguments(
     profile: SyncProfile, *, filter_file: Path | None = None,
-    fuzzy_tree: bool = False,
 ) -> list[str]:
     messages = validate_profile(profile)
     if has_errors(messages):
@@ -113,10 +118,6 @@ def _common_arguments(
         args.append("--sparse")
     if transfer.ignore_times:
         args.append("--ignore-times")
-    # --fuzzy itself is sync-only (added by _sync_arguments); --fuzzy-tree
-    # is added here so both compare (validation) and sync can send it.
-    if fuzzy_tree and transfer.fuzzy_tree and not transfer.whole_file:
-        args.extend(("--fuzzy-tree", "--info=copy1"))
 
     if transfer.mirror_enabled:
         timing = DeleteTiming.AFTER if transfer.fuzzy else transfer.delete_timing
@@ -131,7 +132,6 @@ def _common_arguments(
         args.extend((
             "--backup",
             f"--backup-dir={destination_backup_directory(profile)}",
-            "--info=backup1",
         ))
 
     args.extend(backup_protection_arguments(profile))
@@ -188,11 +188,8 @@ def build_compare_spec(
     remote_shell = _remote_shell_argument(profile)
     if remote_shell is not None:
         args.extend(("-e", remote_shell))
-    args.extend(
-        _common_arguments(
-            profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree
-        )
-    )
+    args.extend(_fuzzy_tree_arguments(profile, fuzzy_tree))
+    args.extend(_common_arguments(profile, filter_file=filter_file))
     # A one-way preview must inventory destination-only objects even when the
     # execution profile is configured to keep them. Dry-run makes this safe.
     # The parser labels them DESTINATION_ONLY unless deletion is enabled.
@@ -246,19 +243,26 @@ def _sync_arguments(
     profile: SyncProfile, *, filter_file: Path | None = None,
     fuzzy_tree: bool = False, dry_run: bool = False,
 ) -> list[str]:
-    args = ["--itemize-changes", "--info=progress2", "--stats", f"--out-format={DEFAULT_OUT_FORMAT}"]
+    args: list[str] = []
     if dry_run:
-        args.insert(0, "--dry-run")
+        args.append("--dry-run")
+    args.extend(
+        (
+            "--itemize-changes",
+            "--info=progress2",
+            "--stats",
+            f"--out-format={DEFAULT_OUT_FORMAT}",
+        )
+    )
     remote_shell = _remote_shell_argument(profile)
     if remote_shell is not None:
         args.extend(("-e", remote_shell))
     if profile.transfer.fuzzy:
         args.append("--fuzzy")
-    args.extend(
-        _common_arguments(
-            profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree
-        )
-    )
+    args.extend(_fuzzy_tree_arguments(profile, fuzzy_tree))
+    if profile.backup.enabled:
+        args.append("--info=backup1")
+    args.extend(_common_arguments(profile, filter_file=filter_file))
     args.extend(("--", profile.source.rsync_operand(), profile.destination.rsync_operand()))
     return args
 

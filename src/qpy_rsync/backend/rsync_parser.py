@@ -45,6 +45,28 @@ def _action(code: str, *, delete_enabled: bool) -> ChangeAction:
     return ChangeAction.NO_CHANGE
 
 
+def without_progress_prefix(code: str) -> str:
+    """Drop an rsync progress prefix that ran into an itemized code.
+
+    When the source is remote, rsync prints deletion records right after a
+    progress update without ending the line, e.g.
+    ``23,633,524   0% 22.01GB/s 0:00:00 (xfr#1044, to-chk=0/141820)*deleting``.
+    Recognized narrowly, like qt-rsync: the prefix ends with ``-chk=N/M)``.
+    """
+    width = 11
+    if len(code) <= width:
+        return code
+    prefix = code[:-width].strip()
+    if not prefix or not prefix.endswith(")"):
+        return code
+    open_index = prefix.rfind("(")
+    if open_index < 0:
+        return code
+    if "-chk=" not in prefix[open_index:]:
+        return code
+    return code[-width:]
+
+
 def _is_itemized_code(code: str) -> bool:
     """Whether a field holds an rsync itemized code.
 
@@ -77,7 +99,7 @@ def looks_like_itemized_record(line: str) -> bool:
     parts = text.split(ITEM_SEPARATOR)
     if len(parts) != 4:
         return False
-    code = parts[0].strip()
+    code = without_progress_prefix(parts[0]).strip()
     deleting = code.startswith("*deleting")
     if not code or (not deleting and len(code) != 11):
         return False
@@ -101,6 +123,7 @@ def parse_record(line: str, *, delete_enabled: bool = True) -> Change | None:
     if len(parts) != 4:
         raise RsyncParseError(f"Expected four output fields, got {len(parts)}")
     code, size_text, modified_time, name_and_link = parts
+    code = without_progress_prefix(code)
     if not _is_itemized_code(code):
         raise RsyncParseError(f"Invalid itemized code: {code!r}")
     if ITEM_SEPARATOR in name_and_link:

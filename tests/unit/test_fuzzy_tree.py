@@ -122,11 +122,14 @@ def test_fuzzy_tree_flag_is_sync_only_and_capability_gated() -> None:
     assert "--no-whole-file" not in enabled.arguments
 
 
-def test_fuzzy_tree_is_suppressed_by_whole_file() -> None:
+def test_fuzzy_tree_builder_follows_qt_when_whole_file_is_set() -> None:
     item = _profile()
     item.transfer.whole_file = True
     spec = build_sync_spec(item, fuzzy_tree=True)
-    assert "--fuzzy-tree" not in spec.arguments
+    # Qt's window suppresses the capability flag when whole-file is set,
+    # while the command builder still emits what its caller asked for.
+    assert "--fuzzy-tree" in spec.arguments
+    assert "--whole-file" in spec.arguments
 
 
 def test_blocks_touched_is_a_summary_line() -> None:
