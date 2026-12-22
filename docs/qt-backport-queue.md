@@ -11,7 +11,7 @@ the qpy commit that closed them.
 
 Baseline for this list:
 - qt-rsync `master` at `70eac44` (release `0.4.3` plus live-output follow-ups)
-- qpy-rsync `main` at `51ebb11` (release `0.4.2` plus the C1–C46 backports
+- qpy-rsync `main` at `6c4145f` (release `0.4.2` plus the C1–C46 backports
   below)
 
 ## Queue
@@ -818,6 +818,18 @@ diff launch via a shared `_launch_tool` (journal/terminal/detached).
 `test_the_diff_tool_dialog_allows_an_empty_command`,
 `test_terminal_unchecks_and_disables_journal_in_the_dialog`,
 `test_defaults_button_resets_the_tools_tab`.
+Post-review parity fixes (`6c4145f`): independent Journal/Terminal table
+flags save as checked like Qt (terminal launch takes precedence), the
+placeholder warning label uses Qt's `tool-placeholder-warning` object
+name, disabled external tools are not launched from the model, the
+overview diff action also works for folders with no change entry, and
+the README/design Tools documentation describes the fixed row and
+`tools/diff/*` storage. Tests:
+`test_the_diff_row_keeps_independent_journal_and_terminal_flags`,
+`test_the_diff_tool_round_trips_both_journal_and_terminal_flags`,
+`test_diff_tool_can_open_directories_and_journals_output`,
+`test_overview_diff_handles_folder_without_a_change_entry`,
+`test_a_disabled_external_tool_is_not_launched`.
 
 ## Re-verification notes
 
@@ -895,9 +907,10 @@ Qt commits after `0.4.3` (`09e8cc7` hard-link record parsing,
 before closing the only-copy live output, `5371ded` batched same-format
 live inserts, `70eac44` lazy colouring of large retained output) were
 backported in qpy `629ea79`, `fa904c5`, `6a3939d`, `8868b93` and
-`e83d44f` respectively. C46 (Tools tab sync, `51ebb11`) closes the
-settings-page half of C27 left open by the earlier backports: full
-legacy suite 686 passed; the hybrid suite keeps the same five
-pre-existing failures as at `e83d44f` (verified on unmodified HEAD).
-Beyond this queue, remaining work is only the intentional divergences
-C12/C13, which are not planned for porting.
+`e83d44f` respectively. C46 (Tools tab sync, `51ebb11`, with parity
+fixes in `6c4145f`) closes the settings-page half of C27 left open by
+the earlier backports: full legacy suite 692 passed; the hybrid suite
+687 passed with the same five pre-existing failures as at `e83d44f`
+(verified on unmodified HEAD). Qt core suite 80 passed and UI suite 193
+passed at `70eac44`. Beyond this queue, remaining work is only the
+intentional divergences C12/C13, which are not planned for porting.
