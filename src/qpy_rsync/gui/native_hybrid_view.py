@@ -249,6 +249,17 @@ class NativeHybridView:
                 if width > 0:
                     widths[logical] = width
                 hidden[logical] = is_hidden
+            metrics = self.widget.fontMetrics()
+            old_size_defaults = {
+                96,
+                metrics.horizontalAdvance("0" * 11),
+                metrics.horizontalAdvance("0" * 11) + 8,
+            }
+            size_column = 7 if pane == 2 else 2
+            if widths[size_column] in old_size_defaults:
+                from qpy_rsync.gui.controls import SIZE_COLUMN_WIDTH
+
+                widths[size_column] = SIZE_COLUMN_WIDTH
             self.set_column_widths(pane, widths)
             for logical, is_hidden in hidden.items():
                 self.set_column_hidden(pane, logical, is_hidden)

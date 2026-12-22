@@ -336,6 +336,45 @@ def test_a_narrow_saved_header_does_not_hide_the_names() -> None:
     application.processEvents()
 
 
+def test_default_size_column_width_and_old_default_migration() -> None:
+    from qpy_rsync.gui.controls import SIZE_COLUMN_WIDTH
+    from qpy_rsync.storage.plain_state import header_to_text
+    from qpy_rsync.storage.settings import app_settings
+
+    application = app()
+    app_settings().clear()
+    view = FlatComparisonView()
+    assert view.source.columnWidth(view.model.SOURCE_SIZE) == SIZE_COLUMN_WIDTH
+    assert view.destination.columnWidth(view.model.DESTINATION_SIZE) == SIZE_COLUMN_WIDTH
+    view.close()
+
+    metrics = view.source.fontMetrics()
+    old_defaults = {
+        96,
+        metrics.horizontalAdvance("0" * 11),
+        metrics.horizontalAdvance("0" * 11) + 8,
+    }
+    for old_width in old_defaults:
+        app_settings().clear()
+        app_settings().setValue(
+            "comparison/flat-source-header",
+            header_to_text([(view.model.SOURCE_SIZE, old_width, False)]),
+        )
+        app_settings().setValue(
+            "comparison/flat-destination-header",
+            header_to_text([(view.model.DESTINATION_SIZE, old_width, False)]),
+        )
+        app_settings().sync()
+        restored = FlatComparisonView()
+        assert restored.source.columnWidth(restored.model.SOURCE_SIZE) == SIZE_COLUMN_WIDTH
+        assert (
+            restored.destination.columnWidth(restored.model.DESTINATION_SIZE)
+            == SIZE_COLUMN_WIDTH
+        )
+        restored.close()
+    application.processEvents()
+
+
 def test_header_state_round_trips_widths_and_hidden_columns() -> None:
     from qpy_rsync.storage.settings import app_settings
 

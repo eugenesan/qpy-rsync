@@ -188,6 +188,44 @@ def test_native_compare_column_widths_and_decisions_slot() -> None:
     view.shutdown()
 
 
+def test_native_old_default_size_width_migrates_to_85() -> None:
+    application = QApplication.instance() or QApplication([])
+    from qpy_rsync.gui.controls import SIZE_COLUMN_WIDTH
+    from qpy_rsync.storage.plain_state import header_to_text
+    from qpy_rsync.storage.settings import app_settings
+
+    settings = app_settings()
+    probe = NativeHybridView()
+    metrics = probe.widget.fontMetrics()
+    old_widths = {
+        96,
+        metrics.horizontalAdvance("0" * 11),
+        metrics.horizontalAdvance("0" * 11) + 8,
+    }
+    for old_width in old_widths:
+        settings.clear()
+        settings.setValue(
+            "comparison/flat-source-header",
+            header_to_text([(2, old_width, False)]),
+        )
+        settings.setValue(
+            "comparison/flat-destination-header",
+            header_to_text([(7, old_width, False)]),
+        )
+        settings.sync()
+        view = NativeHybridView()
+        view.restore_view_state()
+        assert view.column_widths(0)[2] == SIZE_COLUMN_WIDTH
+        assert view.column_widths(2)[7] == SIZE_COLUMN_WIDTH
+        view.shutdown()
+    probe.shutdown()
+    settings.clear()
+    fresh = NativeHybridView()
+    assert fresh.column_widths(0)[2] == SIZE_COLUMN_WIDTH
+    assert fresh.column_widths(2)[7] == SIZE_COLUMN_WIDTH
+    fresh.shutdown()
+
+
 def test_native_overview_total_shows_the_net_change() -> None:
     from PySide6.QtWidgets import QTreeView
 

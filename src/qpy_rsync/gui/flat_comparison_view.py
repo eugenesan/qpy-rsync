@@ -53,7 +53,13 @@ from qpy_rsync.core.units import size_format_settings, split_size_unit
 from qpy_rsync.backend.diagnostics import timed
 from qpy_rsync.services.external_tools import ExternalTool
 
-from .controls import ACTION_PANE_WIDTH, CONTROL_ICON_SIZE, CONTROL_SIZE, ROW_HEIGHT
+from .controls import (
+    ACTION_PANE_WIDTH,
+    CONTROL_ICON_SIZE,
+    CONTROL_SIZE,
+    ROW_HEIGHT,
+    SIZE_COLUMN_WIDTH,
+)
 from .flat_change_model import (
     CONFLICT_ROLE,
     STALE_HELP_TEXT,
@@ -937,7 +943,7 @@ class FlatComparisonView(QWidget):
         for header in (self.source.horizontalHeader(), self.destination.horizontalHeader()):
             header._auto_resizing = True
         metrics = self.source.fontMetrics()
-        size_width = 85
+        size_width = SIZE_COLUMN_WIDTH
         bytes_width = metrics.horizontalAdvance("0" * 12) + 8
         time_width = metrics.horizontalAdvance("0" * 16) + 8
         self.source.horizontalHeader().setSectionResizeMode(self.model.SOURCE_NAME, QHeaderView.ResizeMode.Interactive)
@@ -2310,10 +2316,14 @@ class FlatComparisonView(QWidget):
                 {logical for logical, (_width, hidden) in entries.items() if hidden},
             )
         # A saved state can carry a width from an older layout, so the name
-        # columns are kept wide enough to stay readable, and the size and the
-        # time columns wide enough for their content.
+        # columns are kept wide enough to stay readable and old default Size
+        # widths are replaced by the current 85px default.
         metrics = self.source.fontMetrics()
-        min_size = metrics.horizontalAdvance("0" * 11)
+        old_size_defaults = {
+            metrics.horizontalAdvance("0" * 11),
+            metrics.horizontalAdvance("0" * 11) + 8,
+            96,
+        }
         min_time = metrics.horizontalAdvance("0" * 16)
         for tree, name_column in (
             (self.source, self.model.SOURCE_NAME),
@@ -2329,10 +2339,10 @@ class FlatComparisonView(QWidget):
             (self.source, self.model.SOURCE_SIZE, self.model.SOURCE_TIME),
             (self.destination, self.model.DESTINATION_SIZE, self.model.DESTINATION_TIME),
         ):
-            if tree.columnWidth(size_column) < min_size:
+            if tree.columnWidth(size_column) in old_size_defaults:
                 if isinstance(tree.horizontalHeader(), _StretchableHeader):
                     tree.horizontalHeader()._auto_resizing = True
-                tree.setColumnWidth(size_column, min_size)
+                tree.setColumnWidth(size_column, SIZE_COLUMN_WIDTH)
                 if isinstance(tree.horizontalHeader(), _StretchableHeader):
                     tree.horizontalHeader()._auto_resizing = False
             if tree.columnWidth(time_column) < min_time:
