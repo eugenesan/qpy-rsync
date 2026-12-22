@@ -8,21 +8,17 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QRect, Qt, Signal
 from PySide6.QtGui import QFontDatabase, QFontMetrics, QTextOption
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
     QGridLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QSizePolicy,
     QSplitter,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -108,19 +104,6 @@ class _PathLabel(QLabel):
         )
 
 
-class _StaticTableWidget(QTableWidget):
-    """A summary table that never scrolls away from its content."""
-
-    def wheelEvent(self, event) -> None:  # noqa: N802
-        # The table is sized to its rows. Ignore the wheel so hovering over
-        # it cannot shift the text by a few pixels.
-        event.ignore()
-
-    def scrollContentsBy(self, dx: int, dy: int) -> None:  # noqa: N802
-        # Even a programmatic scroll must not move the summary contents.
-        return None
-
-
 class SyncConfirmationDialog(QDialog):
     """Final review required before write-capable synchronization."""
 
@@ -201,7 +184,6 @@ class SyncConfirmationDialog(QDialog):
 
         # Left column: what will happen.
         left = QWidget(self)
-        left.setFixedWidth(400)
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(8)
@@ -223,33 +205,25 @@ class SyncConfirmationDialog(QDialog):
                 str(summary.deletions),
             ),
         ]
-        self.stats = _StaticTableWidget(len(stat_pairs), 4)
-        self.stats.setObjectName("confirmation-stats")
-        self.stats.horizontalHeader().hide()
-        self.stats.verticalHeader().hide()
-        self.stats.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.stats.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        self.stats.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.stats.setWordWrap(True)
+        stats_grid = QGridLayout()
+        stats_grid.setContentsMargins(0, 0, 0, 0)
+        stats_grid.setColumnStretch(1, 1)
+        stats_grid.setColumnStretch(3, 1)
+        self.stats_labels: list[list[QLabel]] = []
         for row, (label1, value1, label2, value2) in enumerate(stat_pairs):
-            self.stats.setItem(row, 0, QTableWidgetItem(label1))
-            self.stats.setItem(row, 1, QTableWidgetItem(value1))
-            self.stats.setItem(row, 2, QTableWidgetItem(label2))
-            self.stats.setItem(row, 3, QTableWidgetItem(value2))
-        header = self.stats.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        self.stats.resizeRowsToContents()
-        self.stats.setFixedHeight(
-            self.stats.verticalHeader().length()
-            + 2 * self.stats.frameWidth()
-            + 2
-        )
-        self.stats.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.stats.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        left_layout.addWidget(self.stats)
+            cells = []
+            for column, text in enumerate((label1, value1, label2, value2)):
+                label = QLabel(text, self)
+                if column in (0, 2):
+                    label.setSizePolicy(
+                        QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred
+                    )
+                stats_grid.addWidget(label, row, column)
+                cells.append(label)
+            self.stats_labels.append(cells)
+        left_width = max(400, stats_grid.sizeHint().width() + 8)
+        left.setFixedWidth(left_width)
+        left_layout.addLayout(stats_grid)
 
         self.warning = QLabel()
         self.warning.setWordWrap(True)
@@ -263,7 +237,7 @@ class SyncConfirmationDialog(QDialog):
             self.warning.setText("No destructive operations are selected.")
             self.warning.setStyleSheet("color: #15803D; font-weight: bold;")
         reserved = QFontMetrics(self.warning.font()).boundingRect(
-            QRect(0, 0, 400, 100000),
+            QRect(0, 0, left_width, 100000),
             Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft,
             self.warning.text(),
         )

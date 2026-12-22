@@ -66,21 +66,20 @@ def test_confirmation_is_ready_without_an_extra_acknowledgement() -> None:
     assert dialog.rules_label.text() == "Decision rules"
     assert dialog.details.font().bold()
     assert "verified second dry run" not in dialog.details.text()
-    # The stats are a table with two label/value pairs per row.
-    assert dialog.stats.item(0, 0).text() == "Included"
-    assert dialog.stats.item(0, 1).text() == "1"
-    assert dialog.stats.item(0, 2).text() == "Create"
-    assert dialog.stats.item(0, 3).text() == "1"
-    assert dialog.stats.item(1, 0).text() == "Total size"
-    # Backup settings live with the endpoints, not in the statistics table.
+    # The stats are a plain grid with two label/value pairs per row.
+    assert [[label.text() for label in row] for row in dialog.stats_labels] == [
+        ["Included", "1", "Create", "1"],
+        ["Total size", "0 B", "Update", "0"],
+        ["Unchecked", "0", "Metadata", "0"],
+        ["Retained in Destination", "0", "Delete", "0"],
+    ]
+    # Backup settings live with the endpoints, not in the statistics grid.
     assert dialog.backup_label.toolTip() == "/recovery"
     assert "Nested protection" not in dialog.path_labels
     assert all(
-        dialog.stats.item(row, column) is None
-        or dialog.stats.item(row, column).text()
-        not in {"Backup", "Nested protection"}
-        for row in range(dialog.stats.rowCount())
-        for column in range(dialog.stats.columnCount())
+        label.text() not in {"Backup", "Nested protection"}
+        for row in dialog.stats_labels
+        for label in row
     )
     command = dialog.command.toPlainText()
     assert dialog.command.isReadOnly()
@@ -169,10 +168,27 @@ def test_command_and_rule_boxes_are_resizable_and_wrap() -> None:
             box.sizePolicy().verticalPolicy()
             == QSizePolicy.Policy.Expanding
         )
-    assert (
-        dialog.stats.verticalScrollBarPolicy()
-        == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    dialog.close()
+    application.processEvents()
+
+
+def test_summary_uses_a_grid_not_a_table() -> None:
+    from PySide6.QtWidgets import QTableWidget
+
+    application = app()
+    item = profile()
+    plan = build_execution_plan(
+        item,
+        [Change("new", ChangeAction.CREATE, ObjectKind.FILE, ">f+++++++++")],
+        ChangeDecisions(),
     )
+    dialog = SyncConfirmationDialog(item, plan)
+    assert not dialog.findChildren(QTableWidget)
+    dialog.show()
+    application.processEvents()
+    for row in dialog.stats_labels:
+        for label in row:
+            assert label.width() >= label.sizeHint().width()
     dialog.close()
     application.processEvents()
 
@@ -198,37 +214,6 @@ def test_confirmation_shows_the_decision_rule_contents() -> None:
     text = dialog.rules.toPlainText()
     assert "P /extra" in text
     assert "- /extra" in text
-    dialog.close()
-    application.processEvents()
-
-
-def test_summary_table_ignores_wheel_scrolling() -> None:
-    from PySide6.QtCore import QPoint, QPointF
-    from PySide6.QtGui import QWheelEvent
-
-    application = app()
-    item = profile()
-    plan = build_execution_plan(
-        item,
-        [Change("new", ChangeAction.CREATE, ObjectKind.FILE, ">f+++++++++")],
-        ChangeDecisions(),
-    )
-    dialog = SyncConfirmationDialog(item, plan)
-    bar = dialog.stats.verticalScrollBar()
-    bar.setRange(0, 100)
-    bar.setValue(0)
-    event = QWheelEvent(
-        QPointF(5, 5),
-        QPointF(5, 5),
-        QPoint(0, 0),
-        QPoint(0, -120),
-        Qt.MouseButton.NoButton,
-        Qt.KeyboardModifier.NoModifier,
-        Qt.ScrollPhase.NoScrollPhase,
-        False,
-    )
-    QApplication.sendEvent(dialog.stats.viewport(), event)
-    assert bar.value() == 0
     dialog.close()
     application.processEvents()
 
