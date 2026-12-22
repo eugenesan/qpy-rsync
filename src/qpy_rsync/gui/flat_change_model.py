@@ -99,8 +99,8 @@ STALE_HELP_TEXT = (
 from .paths import full_path
 from .icons import (
     ACTION_LABELS,
+    action_file_icon,
     action_icon,
-    file_type_icon,
     folder_icon,
     folder_sync_changed_icon,
     folder_sync_icon,
@@ -2608,9 +2608,10 @@ class FlatChangeModel(QAbstractTableModel):
             # The compared folder is the parent of the tree, so it gets its
             # own icon.
             return folder_icon() if row.path else root_folder_icon()
-        if row.change is not None and row.change.kind is ObjectKind.SYMLINK:
-            return file_type_icon("link")
-        return file_type_icon(row.name)
+        colour = None
+        if row.change is not None:
+            colour = colour_for(self.effective_action_of_change(row.change))
+        return action_file_icon((colour or QColor("#94a3b8")).name())
 
     def _tooltip_for(self, row: FlatRow, column: int) -> str:
         if not row.path and self.stale:

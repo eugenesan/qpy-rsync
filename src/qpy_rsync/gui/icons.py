@@ -621,6 +621,24 @@ def file_type_icon(name: str) -> QIcon:
 
 
 @lru_cache(maxsize=None)
+def action_file_icon(colour_name: str = "") -> QIcon:
+    """Generic file page icon tinted with the item's action colour.
+
+    Matches the Qt delegate's file icon: the outline and faint fill use the
+    same colour as the row's action text.
+    """
+    colour = QColor(colour_name) if colour_name else QColor("#94a3b8")
+    if not colour.isValid():
+        colour = QColor("#94a3b8")
+    tint = QColor(colour)
+    tint.setAlpha(55)
+    pixmap, painter = _pixmap()
+    _draw_page(painter, colour, tint)
+    painter.end()
+    return QIcon(pixmap)
+
+
+@lru_cache(maxsize=None)
 def folder_icon() -> QIcon:
     """Icon for a folder that exists on one side only."""
     pixmap, painter = _pixmap()

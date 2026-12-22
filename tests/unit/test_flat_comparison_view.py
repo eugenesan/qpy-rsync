@@ -752,13 +752,22 @@ def test_the_items_carry_the_colour_of_their_action() -> None:
         [
             Change("new.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f"),
             Change("upd.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f"),
+            Change("upd.py", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f"),
         ]
     )
-    for row, action in ((1, ChangeAction.CREATE), (2, ChangeAction.UPDATE_CONTENT)):
+    for row, action in ((1, ChangeAction.CREATE), (2, ChangeAction.UPDATE_CONTENT),
+                        (3, ChangeAction.UPDATE_CONTENT)):
         colour = model.data(
             model.index(row, model.SOURCE_NAME), Qt.ItemDataRole.ForegroundRole
         )
         assert colour == QColor(DEFAULT_COLOURS[action])
+    icons = [
+        model.data(model.index(row, model.SOURCE_NAME), Qt.ItemDataRole.DecorationRole)
+        for row in (1, 2, 3)
+    ]
+    assert icons[0].cacheKey() != icons[1].cacheKey()
+    # The item icon carries the action colour, not the file type.
+    assert icons[1].cacheKey() == icons[2].cacheKey()
     model.deleteLater()
     application.processEvents()
 

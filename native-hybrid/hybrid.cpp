@@ -923,19 +923,8 @@ class HybridDelegate : public QStyledItemDelegate {
       const int icon_x = x + 14;
       painter->setPen(QPen(QColor("#D0D7DE"), 1));
       painter->drawLine(x + 10, opt.rect.top(), x + 10, opt.rect.bottom());
-      std::string suffix;
-      const std::string& path = store.paths[id];
-      const std::size_t dot = path.rfind('.');
-      const std::size_t slash = path.rfind('/');
-      if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) {
-        suffix = path.substr(dot + 1);
-      }
-      auto found = store.file_icons.find(suffix);
-      if (found == store.file_icons.end()) found = store.file_icons.find("");
-      if (found != store.file_icons.end() && !found->second.isNull()) {
-        found->second.paint(painter, QRect(icon_x, mid - 8, 16, 16));
-      }
-      else draw_file_icon(painter, QRect(icon_x + 1, mid - 9, 14, 16), color);
+      // File icons carry the action colour, matching qt-rsync's delegate.
+      draw_file_icon(painter, QRect(icon_x + 1, mid - 9, 14, 16), color);
       x = icon_x + 20;
     }
     painter->setPen(color);
