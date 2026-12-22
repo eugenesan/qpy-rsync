@@ -1,3 +1,25 @@
+qpy-rsync (0.4.4-0) resolute; urgency=medium
+
+  * 0.4.4: Qt 0.4.3 parity and stability release. Adds the docked log and
+    live-output viewer, the overview Delta column and folder menu, the
+    Tools-page diff row and remaining Qt 0.4.3 backports (C39–C46);
+    writes profile files in Qt's byte format and preserves profile
+    identity; fixes --fuzzy-tree hard-link parsing, sync journal
+    filtering, live-output retention/performance, hybrid-view startup
+    and Decisions-column layout issues; aligns the default window and
+    compare layout, stats strip, item icons, overview totals/percentages,
+    destination folder sizes, sync review dialog, Logging settings and
+    build-commit reporting with qt-rsync; follow-up fixes keep the 85px
+    compare Size column, embed the build commit and launcher path, use
+    Qt's profile button icon and parse deletion records appended to
+    remote rsync progress; further follow-ups keep the native overview
+    sorted after updates, compact its stats strip like Qt and align the
+    compare/sync rsync argument order with qt-rsync. Search, size-format and
+    overview preferences are routed to settingsrc consistently in both apps;
+    qpy no longer copies old state-file keys into settingsrc on first start.
+
+ -- Eugene San (eugenesan) <eugenesan@gmail.com>  Mon, 21 Dec 2026 12:00:00 -0700
+
 qpy-rsync (0.4.2-0) resolute; urgency=medium
 
   * 0.4.2: Qt parity release. Excluded-directory rules collapse to one

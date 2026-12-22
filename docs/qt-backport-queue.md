@@ -914,3 +914,33 @@ the earlier backports: full legacy suite 692 passed; the hybrid suite
 (verified on unmodified HEAD). Qt core suite 80 passed and UI suite 193
 passed at `70eac44`. Beyond this queue, remaining work is only the
 intentional divergences C12/C13, which are not planned for porting.
+
+Pre-release UI parity fixes were then applied in both apps: the profile
+button changed indicator and filter refresh, native overview delta reset
+and destination metadata refresh, half-up share percentages, destination
+folder totals excluding the folder listing size, coloured native stats
+strip and tooltip, 85px default Size column, Qt default window/layout
+sizes and spacing, native Decisions-slot clamp, action-tinted file icons,
+sync review dialog label grid/icons/shared size format, Logging-tab
+log-size warning in qpy, and build-commit reporting in qpy's journal and
+CLI. Final test counts: qpy legacy suite 698 passed; qpy hybrid suite 693
+passed with the same five pre-existing focus/hidden-mirror failures as at
+the release; Qt core suite 80 passed and UI suite 194 passed.
+
+A second real-tree verification round fixed four follow-ups: the legacy
+compare Size column clamp no longer widens the 85px default (old saved
+defaults migrate), journal/package builds report the git revision and
+launcher real path, the profile button uses the Qt bookmark toolbar theme
+icon, and remote rsync records appended after a progress2 counter are
+stripped and parsed so deleted items keep their counts, sizes and deltas.
+Final qpy counts: legacy suite 705 passed; hybrid suite 700 passed with the
+same five pre-existing focus/hidden-mirror failures.
+
+A third round fixed native overview sorting after incremental updates,
+compacted the native stats strip to Qt's margins/spacing, and aligned
+compare/sync rsync argument ordering with qt-rsync. Settings routing was
+then aligned across both apps: `search/*`, `sizes/*` and `overview/*`
+preferences live in `settingsrc`, and qpy's one-time `staterc`-to-`settingsrc`
+key migration was removed. Final qpy counts: legacy suite 710 passed;
+hybrid suite 705 passed with the same five pre-existing focus/hidden-mirror
+failures.

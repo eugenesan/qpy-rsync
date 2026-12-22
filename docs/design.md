@@ -428,11 +428,14 @@ are aggregated into one `Tree basis: ...` journal summary per run.
 
 A profile holds the source and destination endpoints, the method, the
 decision rules, the backup settings and the option set. The profiles are
-stored as versioned JSON in `$XDG_CONFIG_HOME/qpy-rsync/profiles`, and the
-application settings live in `$XDG_STATE_HOME/qpy-rsyncstaterc`.
+stored as versioned JSON in `$XDG_CONFIG_HOME/qpy-rsync/profiles`, stable
+preferences in `$XDG_CONFIG_HOME/qpy-rsync/settingsrc`, and window, splitter,
+column and dialog state in `$XDG_STATE_HOME/qpy-rsyncstaterc`. Routing is
+prefix-based in `storage/settings.py`; pre-1.x settings files are not migrated.
 
-Every persisted setting is a plain INI scalar: no base64 payloads and no Qt
-byte-array blobs, so the files can be read and edited by hand. The formats are:
+Every persisted setting is a plain INI scalar in one of those two files: no
+base64 payloads and no Qt byte-array blobs, so the files can be read and
+edited by hand. The formats are:
 
 - `tools/external/count` holds N, and tool *i* (1-based) uses
   `tools/external/i/name`, `/command`, `/options`, `/enabled`, `/directories`,

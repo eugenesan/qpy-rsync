@@ -42,11 +42,9 @@ CONFIG_PREFIXES = (
     "colours/",
     "comparison/backup",
     "comparison/filter-directories",
+    "overview/",
     "profile/current_path",
 )
-# Keys that used to hold a list of recent profiles. Only the current profile
-# is cached now.
-DROPPED_KEYS = ("profile/recent", "profile/recent_paths")
 
 
 class SettingsRouter:
@@ -57,19 +55,6 @@ class SettingsRouter:
             path.parent.mkdir(parents=True, exist_ok=True)
         self._state = QSettings(str(settings_path()), QSettings.Format.IniFormat)
         self._config = QSettings(str(config_settings_path()), QSettings.Format.IniFormat)
-        self._migrate_config()
-
-    def _migrate_config(self) -> None:
-        if config_settings_path().exists():
-            return
-        for key in self._state.allKeys():
-            if key.startswith(CONFIG_PREFIXES):
-                self._config.setValue(key, self._state.value(key))
-        self._config.sync()
-        for key in list(self._state.allKeys()):
-            if key.startswith(CONFIG_PREFIXES) or key in DROPPED_KEYS:
-                self._state.remove(key)
-        self._state.sync()
 
     def _backend(self, key: str) -> QSettings:
         return self._config if key.startswith(CONFIG_PREFIXES) else self._state

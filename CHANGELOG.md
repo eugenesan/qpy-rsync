@@ -1,16 +1,40 @@
 # Changelog
 
-## 0.4.2 — 2026-12-06
-
-### Testing
-
-- Added a separate X11-requiring UI/correctness procedure under
-  `tools/ui-check/`: realistic UTF-8 fixture generator, isolated XDG runner,
-  result verifier and a guided checklist. It ports the non-fuzzy parts of the
-  rsync/qt-rsync manual testing plans; the hermetic pytest suite is unchanged.
+## 0.4.4 — 2026-12-21
 
 ### Backports from qt-rsync
 
+- Settings routing is aligned across both apps: `search/*`, `sizes/*` and
+  `overview/*` preferences live in `settingsrc` alongside the other
+  configuration, and qpy no longer copies old keys from `staterc` into
+  `settingsrc` when the config file is first created (pre-1.x settings start
+  fresh).
+- Overview/command parity follow-ups: the native overview re-sorts siblings
+  by the active column after metadata, decision and filter updates (Share
+  order stays correct), the native statistics strip uses Qt's 6px margins and
+  4px spacing instead of wide gaps, and compare/sync rsync argument order
+  matches qt-rsync (fuzzy-tree/copy1 before common options, backup1 before
+  common options for sync only, and whole-file handling at the window level).
+- Follow-up parity fixes from real-tree verification: the compare Size column
+  stays at the 85px Qt default (old saved default widths are migrated), the
+  journal reports the build commit and launcher real path and packages embed
+  the revision, the profile button uses Qt's bookmark toolbar icon, and
+  itemized records appended directly to remote rsync progress are parsed
+  instead of being dropped (fixes the missing deleted item in counts, folder
+  sizes and deltas).
+- Pre-release UI parity fixes: the profile button marks a changed profile
+  and refreshes after context-menu filter edits; the overview statistics
+  strip is coloured per action and carries its tooltip in the native view;
+  the default compare Size column is 85px; the default window is 1280x800
+  with Qt's overview width (460), splitter ratios and spacing; the native
+  Decisions slot no longer leaves a blank strip; overview percentages round
+  half up, legacy folder totals refresh after destination metadata, and
+  native overview deltas are reset on recount; destination folder totals no
+  longer include a folder's own listing size; compare file icons follow the
+  item's action colour; the sync review summary is a plain label grid like
+  Qt instead of a table; the log-size warning moved to Settings → Logging;
+  and the journal/CLI version reports the build commit from the launcher,
+  embedded BUILD_COMMIT or checkout.
 - The Settings → Tools page now matches qt-rsync: the diff tool is the
   fixed first table row with the same columns and flags as the external
   tools (name/command/options/enabled/directories/journal/terminal),
@@ -105,8 +129,20 @@
   parity): the Advanced setting now means "Require verification before
   synchronizing", the dialog shows verification state/progress and a Stop
   cancel while verifying, and Synchronize Now stays disabled until Verify
-  succeeds when required. The 0.4.2 entry above describes the earlier
+  succeeds when required. The 0.4.2 entry below describes the earlier
   toolbar-button behaviour.
+
+## 0.4.2 — 2026-12-06
+
+### Testing
+
+- Added a separate X11-requiring UI/correctness procedure under
+  `tools/ui-check/`: realistic UTF-8 fixture generator, isolated XDG runner,
+  result verifier and a guided checklist. It ports the non-fuzzy parts of the
+  rsync/qt-rsync manual testing plans; the hermetic pytest suite is unchanged.
+
+### Backports from qt-rsync
+
 - The Advanced "Show the Verify Decisions check" setting now applies its
   visibility immediately on dialog accept (and on every verify refresh).
 - Preserve and Inventory toggles use Qt's two indicators: plain-rendered
