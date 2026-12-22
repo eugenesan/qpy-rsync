@@ -226,6 +226,19 @@ def test_overview_stats_show_sizes_and_change() -> None:
         "⁞",
         "1 700 B",
     ]
+    coloured = [
+        label.styleSheet()
+        for label in pane.statistics.findChildren(QLabel)
+        if label.text() and label.text() != "⁞"
+    ]
+    assert coloured == [
+        "color: #208020;",
+        "color: #eab308;",
+        "color: #7c3aed;",
+        "color: #ef4444;",
+        "color: #a05020;",
+    ]
+    assert "size differential" in pane.statistics.toolTip()
     # Create 3072 - Deleted 4096 + Update differential 1000 = -24.
     total = pane.model.index(0, 0)
     assert pane.model.data(total) == "Total"
@@ -240,6 +253,33 @@ def test_overview_stats_show_sizes_and_change() -> None:
         format_settings.italic_units,
     ) = saved
     application.processEvents()
+
+
+def test_overview_percentage_rounds_halves_up_like_qt() -> None:
+    application = app()
+    model = OverviewModel()
+    # 125 / 1000 = 12.5%, rounded half up to 13% (not banker's rounding).
+    model.set_changes(
+        [
+            Change("p/a/x.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=125),
+            Change("p/b/x.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=875),
+        ],
+        "src",
+    )
+    total = model.index(0, 0)
+    dir_index = next(
+        model.index(row, 0, total)
+        for row in range(model.rowCount(total))
+        if model.data(model.index(row, 0, total)) == "p"
+    )
+    rows = {
+        model.data(model.index(row, 0, dir_index)): model.data(
+            model.index(row, 1, dir_index)
+        )
+        for row in range(model.rowCount(dir_index))
+    }
+    assert rows["a"] == "13%"
+    assert rows["b"] == "88%"
 
 
 def test_statistics_strip_matches_the_overview_header_height() -> None:

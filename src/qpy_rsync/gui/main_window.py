@@ -3004,6 +3004,9 @@ class MainWindow(QMainWindow):
         save_colours(colours)
         self.action_filters.refresh_icons()
         self.comparison.model.action_colours_changed()
+        refresh_overview = getattr(self.overview, "refresh_action_colours", None)
+        if refresh_overview is not None:
+            refresh_overview()
         if self._hybrid_view is not None:
             self._hybrid_view.set_action_colours()
         if self._live_output_window is not None:

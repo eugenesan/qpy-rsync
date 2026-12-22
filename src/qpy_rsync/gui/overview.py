@@ -543,7 +543,8 @@ class OverviewModel(QAbstractItemModel):
         return min(1.0, node.total_size / total)
 
     def _percentage(self, index: QModelIndex) -> str:
-        return f"{round(self._share(index) * 100)}%"
+        # Round half up like Qt (round() in Python rounds halves to even).
+        return f"{int(self._share(index) * 100.0 + 0.5)}%"
 
     def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:  # noqa: A003
         """Sort the top level and the expanded folders (lazy, like Qt)."""
@@ -831,6 +832,14 @@ class StatisticsBar(QWidget):
         layout.setSpacing(4)
         self.setFixedHeight(_header_height(self))
         self._values: list[QLabel] = []
+        self._icons: list[QLabel] = []
+        self._actions = (
+            ChangeAction.CREATE,
+            ChangeAction.UPDATE_CONTENT,
+            ChangeAction.UPDATE_METADATA,
+            ChangeAction.DELETE,
+            ChangeAction.DESTINATION_ONLY,
+        )
         tooltip = (
             "Create — new items: count and total size added on the destination\n"
             "Update — content-changed items: count and size differential\n"
@@ -842,15 +851,7 @@ class StatisticsBar(QWidget):
             "their total size"
         )
         self.setToolTip(tooltip)
-        for index, action in enumerate(
-            (
-                ChangeAction.CREATE,
-                ChangeAction.UPDATE_CONTENT,
-                ChangeAction.UPDATE_METADATA,
-                ChangeAction.DELETE,
-                ChangeAction.DESTINATION_ONLY,
-            )
-        ):
+        for index, action in enumerate(self._actions):
             if index > 0:
                 separator = QLabel("⁞", self)
                 # Hover must reach the strip itself (which owns the one
@@ -865,9 +866,23 @@ class StatisticsBar(QWidget):
             value.setMinimumWidth(26)
             layout.addWidget(icon)
             layout.addWidget(value)
+            self._icons.append(icon)
             self._values.append(value)
         layout.addStretch(1)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.refresh_colours()
+
+    @staticmethod
+    def _colour_for(action: ChangeAction) -> str:
+        from .action_colours import DEFAULT_COLOURS, current_colours
+
+        return current_colours().get(action) or DEFAULT_COLOURS.get(action, "#94a3b8")
+
+    def refresh_colours(self) -> None:
+        """Use the current decision colours for the glyphs and the values."""
+        for action, icon, value in zip(self._actions, self._icons, self._values):
+            icon.setPixmap(action_icon(action).pixmap(16, 16))
+            value.setStyleSheet(f"color: {self._colour_for(action)};")
 
     def set_summary(self, summary: object | None, *, estimate: bool = False) -> None:
         """Show the numbers of the current plan, or clear them."""
@@ -1376,6 +1391,10 @@ class OverviewPane(QWidget):
             on_expand_all=lambda: self.tree.expandAll(),
         )
         menu.exec(self.tree.viewport().mapToGlobal(point))
+
+    def refresh_action_colours(self) -> None:
+        """Repaint the statistics strip after the action colours changed."""
+        self.statistics.refresh_colours()
 
     def set_statistics(self, summary: object | None, *, estimate: bool = False) -> None:
         """Show the selected amounts below the overview."""

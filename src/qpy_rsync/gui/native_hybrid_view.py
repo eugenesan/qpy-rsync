@@ -583,6 +583,12 @@ class NativeOverviewShim(QWidget):
     def set_statistics(self, summary, *, estimate: bool = False) -> None:
         self.statistics.set_summary(summary, estimate=estimate)
 
+    def refresh_action_colours(self) -> None:
+        self.statistics.refresh_colours()
+        view = self._native_view
+        if view is not None:
+            view.set_action_colours()
+
     def set_overview_sync_mode(self, enabled: bool) -> None:
         """Switch the native overview between Visual and Sync modes."""
         setter = getattr(self._native, "set_overview_sync_mode", None)

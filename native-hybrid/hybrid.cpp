@@ -390,62 +390,95 @@ void select_path_id_impl(Session& s, int path_id, bool center) {
 
 class StatsWidget : public QWidget {
  public:
+  struct Entry {
+    QIcon icon;
+    QString text;
+    QColor colour;
+  };
+
   explicit StatsWidget(QWidget* parent = nullptr) : QWidget(parent) {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     // Same height as the overview tree's header row, so the strip under
     // the tree lines up with that header instead of standing a few
     // pixels taller.
     setFixedHeight(qMax(16, fontMetrics().height() + 2));
+    setToolTip(QStringLiteral(
+        "Create — new items: count and total size added on the destination\n"
+        "Update — content-changed items: count and size differential\n"
+        "Metadata only — metadata-only changes: count and total size "
+        "(content unchanged)\n"
+        "Delete — deleted items: count and total size freed on the "
+        "destination\n"
+        "Keep in Destination — kept destination-only items: count and their "
+        "total size"));
   }
 
-  void setEntries(const std::vector<std::pair<QIcon, QString>>& entries) {
+  void setEntries(const std::vector<Entry>& entries) {
     entries_ = entries;
     updateGeometry();
     update();
   }
 
   QSize sizeHint() const override {
-    int width = 4;
+    // Same geometry as Qt's StatsBar QHBoxLayout: 6px margins and 4px spacing
+    // between each icon/value/separator widget.
+    int width = 12;
+    int widgets = 0;
     for (const auto& entry : entries_) {
-      if (!entry.first.isNull()) width += 20;
-      width += fontMetrics().horizontalAdvance(entry.second) + 14;
+      if (!entry.icon.isNull()) {
+        width += 16;
+        ++widgets;
+      }
+      width += fontMetrics().horizontalAdvance(entry.text);
+      ++widgets;
     }
+    if (widgets > 1) width += (widgets - 1) * 4;
     return QSize(width, qMax(16, fontMetrics().height() + 2));
   }
 
  protected:
   void paintEvent(QPaintEvent*) override {
     QPainter painter(this);
-    int x = 4;
+    int x = 6;
+    bool first = true;
+    const auto nextLeft = [&](int widgetWidth) {
+      if (!first) x += 4;
+      first = false;
+      const int left = x;
+      x += widgetWidth;
+      return left;
+    };
     const int y = (height() - 16) / 2;
     for (const auto& entry : entries_) {
-      if (!entry.first.isNull()) {
-        entry.first.paint(&painter, QRect(x, y, 16, 16));
-        x += 20;
+      if (!entry.icon.isNull()) {
+        const int iconLeft = nextLeft(16);
+        entry.icon.paint(&painter, QRect(iconLeft, y, 16, 16));
       }
+      const int textLeft = nextLeft(fontMetrics().horizontalAdvance(entry.text));
       painter.save();
-      painter.setPen(palette().color(QPalette::Text));
+      painter.setPen(entry.colour.isValid()
+                         ? entry.colour
+                         : palette().color(QPalette::Text));
       const int baseline = height() / 2 + fontMetrics().ascent() / 2 - 1;
       QString numberPart;
       QString unitPart;
       if (sizeFormatSettings().italicUnits &&
-          qpy_split_size_unit(entry.second, &numberPart, &unitPart)) {
-        painter.drawText(x, baseline, numberPart);
+          qpy_split_size_unit(entry.text, &numberPart, &unitPart)) {
+        painter.drawText(textLeft, baseline, numberPart);
         QFont italic = painter.font();
         italic.setItalic(true);
         painter.setFont(italic);
         const int numberWidth = fontMetrics().horizontalAdvance(numberPart);
-        painter.drawText(x + numberWidth, baseline, unitPart);
+        painter.drawText(textLeft + numberWidth, baseline, unitPart);
       } else {
-        painter.drawText(x, baseline, entry.second);
+        painter.drawText(textLeft, baseline, entry.text);
       }
-      x += fontMetrics().horizontalAdvance(entry.second) + 14;
       painter.restore();
     }
   }
 
  private:
-  std::vector<std::pair<QIcon, QString>> entries_;
+  std::vector<Entry> entries_;
 };
 
 class OverviewDelegate : public QStyledItemDelegate {
@@ -1555,16 +1588,36 @@ void update_stats(Session& s) {
     return action >= 0 && action < static_cast<int>(s.action_icons.size())
                ? s.action_icons[action] : QIcon();
   };
-  std::vector<std::pair<QIcon, QString>> entries;
-  auto add_entry = [&](const QIcon& icon, long long count, const QString& size) {
-    if (!entries.empty()) entries.emplace_back(QIcon(), QStringLiteral("⁞"));
-    entries.emplace_back(icon, QString("%1 %2").arg(count).arg(size));
+  static const char* const default_colours[] = {
+      "#208020", "#eab308", "#7c3aed", "#ef4444", "#a05020"};
+  auto colour_for = [&](int action) -> QColor {
+    if (action >= 0 && action < 5) {
+      if (action < static_cast<int>(s.action_colours.size()) &&
+          !s.action_colours[action].isEmpty()) {
+        return QColor(s.action_colours[action]);
+      }
+      return QColor(QString::fromLatin1(default_colours[action]));
+    }
+    return QColor();
   };
-  add_entry(icon_for(Create), creates, qpy_format_size_signed_ui(created_size));
-  add_entry(icon_for(Update), updates, qpy_format_size_signed_ui(updated_delta));
-  add_entry(icon_for(Metadata), metadata, qpy_format_size_ui(metadata_size));
-  add_entry(icon_for(Delete), deletes, qpy_format_size_signed_ui(-deleted_size));
-  add_entry(icon_for(DestOnly), kept, qpy_format_size_ui(kept_size));
+  std::vector<StatsWidget::Entry> entries;
+  auto add_entry = [&](int action, const QIcon& icon, long long count,
+                       const QString& size) {
+    if (!entries.empty()) {
+      entries.push_back({QIcon(), QStringLiteral("⁞"), QColor()});
+    }
+    entries.push_back({icon, QString("%1 %2").arg(count).arg(size),
+                       colour_for(action)});
+  };
+  add_entry(Create, icon_for(Create), creates,
+            qpy_format_size_signed_ui(created_size));
+  add_entry(Update, icon_for(Update), updates,
+            qpy_format_size_signed_ui(updated_delta));
+  add_entry(Metadata, icon_for(Metadata), metadata,
+            qpy_format_size_ui(metadata_size));
+  add_entry(Delete, icon_for(Delete), deletes,
+            qpy_format_size_signed_ui(-deleted_size));
+  add_entry(DestOnly, icon_for(DestOnly), kept, qpy_format_size_ui(kept_size));
   s.stats_widget->setEntries(entries);
   if (s.overview != nullptr) {
     s.overview->setChangeSize(created_size - deleted_size + updated_delta);

@@ -225,6 +225,129 @@ def test_native_overview_total_shows_the_net_change() -> None:
     view.shutdown()
 
 
+def test_native_overview_resorts_after_metadata_changes_sizes() -> None:
+    from PySide6.QtWidgets import QTreeView
+
+    application = QApplication.instance() or QApplication([])
+    view = NativeHybridView()
+    view.set_changes(
+        [
+            Change("a/file.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", 100),
+            Change("b/gone.bin", ChangeAction.DESTINATION_ONLY, ObjectKind.FILE, "*deleting"),
+            Change("b/keep.bin", ChangeAction.DESTINATION_ONLY, ObjectKind.FILE, "*deleting"),
+        ]
+    )
+    view.set_destination_metadata({})
+    application.processEvents()
+    tree = view.overview_widget.findChildren(QTreeView)[0]
+    model = tree.model()
+    total = model.index(0, 0)
+    before = [
+        model.data(model.index(row, 0, total))
+        for row in range(model.rowCount(total))
+    ]
+    assert before == ["a", "b"]
+    view.set_destination_metadata(
+        {"b/gone.bin": (5000, "t"), "b/keep.bin": (9000, "t")}
+    )
+    application.processEvents()
+    after = [
+        (model.data(model.index(row, 0, total)),
+         model.data(model.index(row, 1, total)),
+         model.data(model.index(row, 3, total)))
+        for row in range(model.rowCount(total))
+    ]
+    assert after == [("b", "99%", "14.0 KB"), ("a", "1%", "100 B")]
+    shares = [
+        int(model.data(model.index(row, 1, total)).rstrip("%"))
+        for row in range(model.rowCount(total))
+    ]
+    assert shares == sorted(shares, reverse=True)
+    view.shutdown()
+
+
+def test_native_stats_strip_uses_qt_layout_spacing() -> None:
+    from PySide6.QtWidgets import QWidget
+
+    application = QApplication.instance() or QApplication([])
+    view = NativeHybridView()
+    view.set_changes(
+        [Change("new.bin", ChangeAction.CREATE, ObjectKind.FILE, ">f", 1000)]
+    )
+    application.processEvents()
+    widgets = [
+        widget for widget in view.overview_widget.findChildren(QWidget)
+        if "Create — new items" in widget.toolTip()
+    ]
+    assert len(widgets) == 1
+    stats = widgets[0]
+    metrics = stats.fontMetrics()
+    texts = ["1 +1.00 KB", "0 0 B", "0 0 B", "0 0 B", "0 0 B"]
+    widgets_count = 5 * 2 + 4
+    expected = (
+        12
+        + 5 * 16
+        + sum(metrics.horizontalAdvance(text) for text in texts)
+        + 4 * metrics.horizontalAdvance("⁞")
+        + (widgets_count - 1) * 4
+    )
+    assert stats.sizeHint().width() == expected
+    view.shutdown()
+
+
+def test_native_overview_delta_survives_metadata_and_stats_stay_coloured() -> None:
+    from PySide6.QtWidgets import QLabel, QTreeView, QWidget
+
+    application = QApplication.instance() or QApplication([])
+    changes = [
+        Change("dir/a.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", 1000),
+        Change("dir/b.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", 2000),
+        Change("dir/new.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", 300),
+        Change("del.txt", ChangeAction.DELETE, ObjectKind.FILE, "*deleting"),
+        Change("dir/sub/c.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", 4000),
+    ]
+    view = NativeHybridView()
+    view.set_changes(changes)
+    view.widget.show()
+    view.set_destination_metadata(
+        {
+            "dir/a.txt": (400, ""),
+            "dir/b.txt": (1500, ""),
+            "del.txt": (500, ""),
+            "dir/sub/c.txt": (1000, ""),
+            "dir": (4096, ""),
+        }
+    )
+    application.processEvents()
+    tree = view.overview_widget.findChildren(QTreeView)[0]
+    model = tree.model()
+    total = model.index(0, 0)
+    assert model.data(total.siblingAtColumn(4)) == "+3.90 KB"
+    dirs = {
+        model.data(model.index(row, 0, total)): [
+            model.data(model.index(row, column, total)) for column in range(5)
+        ]
+        for row in range(model.rowCount(total))
+    }
+    assert dirs["dir"][3] == "7.30 KB"
+    assert dirs["dir"][4] == "+4.40 KB"
+    # Destination folder totals roll up files, not the folder's own listing size.
+    tables = sorted(view.widget.findChildren(QTableView), key=lambda t: t.x())
+    destination = tables[2].model()
+    row = next(
+        row for row in range(destination.rowCount())
+        if destination.data(destination.index(row, 5)) == "dir"
+    )
+    assert destination.data(destination.index(row, 7)) == "2.90 KB"
+    stats = [
+        widget for widget in view.overview_widget.findChildren(QWidget)
+        if "Create — new items" in widget.toolTip()
+    ]
+    assert len(stats) == 1
+    assert "Keep in Destination" in stats[0].toolTip()
+    view.shutdown()
+
+
 def test_undo_restores_the_excluded_row_and_cursor() -> None:
     application = QApplication.instance() or QApplication([])
     changes = [

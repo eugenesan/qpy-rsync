@@ -681,7 +681,8 @@ struct DataStore {
     for (int i = 0; i < static_cast<int>(paths.size()); ++i) {
       auto it = dest_metadata.find(paths[i]);
       if (it != dest_metadata.end()) {
-        dest_sizes[i] = it->second.first;
+        const bool directory = i < static_cast<int>(is_dir.size()) && is_dir[i];
+        dest_sizes[i] = directory ? 0 : it->second.first;
         dest_times[i] = it->second.second;
       }
     }
@@ -1788,6 +1789,25 @@ class OverviewModel : public QAbstractItemModel {
   }
 
  private:
+  void sort_visible_tree() {
+    if (root_ == nullptr || root_->children.empty()) return;
+    OverviewNode* top = root_->children[0];
+    sort_node_children(top, sort_column_, sort_descending_);
+    std::vector<std::string> paths(expanded_paths_.begin(), expanded_paths_.end());
+    std::sort(paths.begin(), paths.end(),
+              [](const std::string& a, const std::string& b) {
+                const auto da = static_cast<int>(std::count(a.begin(), a.end(), '/'));
+                const auto db = static_cast<int>(std::count(b.begin(), b.end(), '/'));
+                return da != db ? da < db : a < b;
+              });
+    for (const std::string& path : paths) {
+      auto found = nodes_by_path_.find(path);
+      if (found != nodes_by_path_.end()) {
+        sort_node_children(found->second, sort_column_, sort_descending_);
+      }
+    }
+  }
+
   static void sort_node_children(OverviewNode* node, int column,
                                  bool descending) {
     std::stable_sort(node->children.begin(), node->children.end(),
@@ -1917,6 +1937,7 @@ class OverviewModel : public QAbstractItemModel {
     for (OverviewNode* node : nodes_) {
       node->count = 0;
       node->size = 0;
+      node->delta = 0;
     }
     for (int id = 0; id < static_cast<int>(store.paths.size()); ++id) {
       if (!store.overview_counts_as_item(id)) continue;
@@ -1961,10 +1982,11 @@ class OverviewModel : public QAbstractItemModel {
     total->total_size = root_->total_size;
     total->total_delta = root_->total_delta;
     grand_total_ = root_->total_count > 0 ? root_->total_count : 1;
-    // Most decision edits do not change which folders are empty; only rebuild
-    // the per-parent visible-row cache when that actually changes.
+    sort_visible_tree();
     structure_changed_ = mark_empty_nodes();
-    if (structure_changed_) refresh_visible_children();
+    // Rebuild the visible-row cache even when the structure is unchanged:
+    // the sort above can have reordered sibling rows.
+    refresh_visible_children();
     emit layoutChanged();
     return true;
   }
