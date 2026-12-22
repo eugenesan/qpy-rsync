@@ -129,6 +129,52 @@ def test_the_about_dialog_reports_the_commit_of_the_checkout() -> None:
     assert stamp == "" or len(stamp) >= 4
 
 
+def test_gui_and_cli_report_the_launcher_or_embedded_stamp(monkeypatch) -> None:
+    from qpy_rsync.cli import _build_stamp
+    from qpy_rsync.gui.main_window import MainWindow
+
+    monkeypatch.setenv("QPY_RSYNC_GIT_COMMIT", "abc1234")
+    monkeypatch.setenv("QPY_RSYNC_APP_PATH", "/opt/qpy-rsync")
+    assert _build_stamp() == "abc1234"
+    assert MainWindow._app_identity() == (
+        "qpy-rsync 0.4.4 (abc1234): /opt/qpy-rsync"
+    )
+
+    monkeypatch.delenv("QPY_RSYNC_GIT_COMMIT", raising=False)
+    monkeypatch.setattr("qpy_rsync.gui.about.build_stamp", lambda: "")
+    assert MainWindow._app_identity() == "qpy-rsync 0.4.4: /opt/qpy-rsync"
+
+
+def test_build_stamp_uses_the_embedded_build_commit_module(monkeypatch, tmp_path) -> None:
+    import sys
+    from types import ModuleType
+
+    from qpy_rsync.gui import about as about_module
+    from qpy_rsync.gui.about import build_stamp
+
+    monkeypatch.delenv("QPY_RSYNC_GIT_COMMIT", raising=False)
+    monkeypatch.setattr(
+        about_module,
+        "__file__",
+        str(tmp_path / "src" / "qpy_rsync" / "gui" / "about.py"),
+    )
+    embedded = ModuleType("qpy_rsync._build_commit")
+    embedded.BUILD_COMMIT = "f00dcafe"  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "qpy_rsync._build_commit", embedded)
+    assert build_stamp() == "f00dcafe"
+
+
+def test_launcher_path_is_reported_as_a_real_path(monkeypatch, tmp_path) -> None:
+    from qpy_rsync.gui.about import app_binary_path
+
+    real = tmp_path / "qpy-rsync.real"
+    real.write_text("#!/bin/sh\n", encoding="utf-8")
+    link = tmp_path / "qpy-rsync"
+    link.symlink_to(real)
+    monkeypatch.setenv("QPY_RSYNC_APP_PATH", str(link))
+    assert app_binary_path() == str(real.resolve())
+
+
 def test_rsync_path_startup_option() -> None:
     options, qt_args = parse_startup_options(
         ["--rsync-path", "/opt/bin/rsync", "-style", "Fusion"]

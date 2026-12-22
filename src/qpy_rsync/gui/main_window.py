@@ -1771,20 +1771,9 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _app_identity() -> str:
-        commit = "unknown"
-        try:
-            result = subprocess.run(
-                ["git", "rev-parse", "--short", "HEAD"],
-                cwd=Path(__file__).resolve().parent.parent.parent,
-                capture_output=True,
-                text=True,
-                timeout=2,
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                commit = result.stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            pass
-        return f"qpy-rsync {APP_VERSION} ({commit})"
+        from qpy_rsync.gui.about import app_identity
+
+        return app_identity()
 
     def _open_log(self, path: Path, handle):
         if handle is not None:

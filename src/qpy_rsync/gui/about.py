@@ -26,37 +26,90 @@ def version_string() -> str:
     return text
 
 
+def app_binary_path() -> str:
+    """The real path of the launcher or installed application entry point."""
+    env_path = os.environ.get("QPY_RSYNC_APP_PATH", "").strip()
+    if env_path:
+        try:
+            return str(Path(env_path).resolve())
+        except OSError:
+            return env_path
+    argv0 = sys.argv[0] if sys.argv else ""
+    if argv0:
+        try:
+            candidate = Path(argv0)
+            if candidate.exists():
+                return str(candidate.resolve())
+        except OSError:
+            pass
+        import shutil
+
+        found = shutil.which(argv0)
+        if found:
+            try:
+                return str(Path(found).resolve())
+            except OSError:
+                pass
+    try:
+        return str(Path(sys.executable).resolve())
+    except OSError:
+        return sys.executable or ""
+
+
+def app_identity() -> str:
+    """The journal identity line: version, build commit and launcher path."""
+    text = version_string()
+    return f"{text}: {app_binary_path()}"
+
+
 def build_stamp() -> str:
-    """The commit of the checkout, when the application runs from one.
+    """The commit of the build, when one is known.
 
     The application often runs from a copy that is synchronized from
     another machine, so the commit tells which build is on the screen.
+    The launcher exports QPY_RSYNC_GIT_COMMIT; a checkout or a packaged
+    build carries it in .git or a BUILD_COMMIT file.
     """
     env_stamp = os.environ.get("QPY_RSYNC_GIT_COMMIT", "").strip()
     if env_stamp:
         return env_stamp
-    root = Path(__file__).resolve().parents[3]
-    if not (root / ".git").exists():
-        stamp_file = root / "BUILD_COMMIT"
-        if stamp_file.exists():
-            try:
-                return stamp_file.read_text(encoding="utf-8").strip()
-            except OSError:
-                return ""
-        return ""
+    here = Path(__file__).resolve()
+    package_dir = here.parent.parent
+    root = here.parents[3]
+    for directory in (root, here.parents[2]):
+        if not (directory / ".git").exists():
+            continue
+        try:
+            result = subprocess.run(
+                ("git", "rev-parse", "--short", "HEAD"),
+                cwd=directory,
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
     try:
-        result = subprocess.run(
-            ("git", "rev-parse", "--short", "HEAD"),
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    if result.returncode != 0:
-        return ""
-    return result.stdout.strip()
+        from qpy_rsync import _build_commit
+
+        stamp = str(getattr(_build_commit, "BUILD_COMMIT", "")).strip()
+        if stamp:
+            return stamp
+    except ImportError:
+        pass
+    for directory in (package_dir, root, root / "src" if root.exists() else root):
+        stamp_file = directory / "BUILD_COMMIT"
+        if not stamp_file.is_file():
+            continue
+        try:
+            stamp = stamp_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            stamp = ""
+        if stamp:
+            return stamp
+    return ""
 
 
 def show_about(parent: QWidget | None = None) -> None:

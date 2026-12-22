@@ -26,3 +26,7 @@ debian/qpy-rsync/
 debian/tmp/
 debian/*.substvars
 debian/*.debhelper*
+
+# Build revision embedded by packaging
+src/qpy_rsync/BUILD_COMMIT
+src/qpy_rsync/_build_commit.py

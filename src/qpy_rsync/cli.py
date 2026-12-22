@@ -24,24 +24,10 @@ _MODE_ARGUMENTS = {
 
 
 def _build_stamp() -> str:
-    """The commit of the checkout, when the tool runs from one."""
-    from pathlib import Path
-    import subprocess
+    """The commit of the build, when one is known."""
+    from qpy_rsync.gui.about import build_stamp
 
-    root = Path(__file__).resolve().parents[2]
-    if not (root / ".git").exists():
-        return ""
-    try:
-        result = subprocess.run(
-            ("git", "rev-parse", "--short", "HEAD"),
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return result.stdout.strip() if result.returncode == 0 else ""
+    return build_stamp()
 
 
 def build_parser() -> argparse.ArgumentParser:
