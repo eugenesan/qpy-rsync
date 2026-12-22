@@ -392,6 +392,7 @@ def profile_edit_icon() -> QIcon:
 def profile_icon(*, loaded: bool = False, modified: bool = False) -> QIcon:
     """The profile icon, with a marker when a profile is loaded or modified."""
     base = _theme_icon(
+        "bookmark-toolbar-symbolic",
         "quickopen-file-symbolic",
         "quickopen-file",
         "document-open",
@@ -402,6 +403,7 @@ def profile_icon(*, loaded: bool = False, modified: bool = False) -> QIcon:
     pixmap = QPixmap(ICON_SIZE, ICON_SIZE)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     base.paint(painter, 0, 0, ICON_SIZE, ICON_SIZE)
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QBrush(QColor("#f59e0b") if modified else ACCENT))

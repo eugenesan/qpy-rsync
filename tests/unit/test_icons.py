@@ -109,3 +109,21 @@ def test_toggle_icon_layers_check_and_badge() -> None:
     assert image(both) != image(checked)
     assert image(badged) != image(base)
     assert image(both) != image(badged)
+
+
+def test_profile_icon_prefers_the_bookmark_toolbar_theme_icon(monkeypatch) -> None:
+    app()
+    calls: list[str] = []
+    original = icons.QIcon.fromTheme
+
+    def from_theme(name: str) -> QIcon:
+        calls.append(name)
+        return _themed_icon() if name == "bookmark-toolbar-symbolic" else QIcon()
+
+    monkeypatch.setattr(icons.QIcon, "fromTheme", staticmethod(from_theme))
+    try:
+        assert not icons.profile_icon().isNull()
+        assert not icons.profile_icon(loaded=True).isNull()
+    finally:
+        monkeypatch.setattr(icons.QIcon, "fromTheme", original)
+    assert calls[0] == "bookmark-toolbar-symbolic"

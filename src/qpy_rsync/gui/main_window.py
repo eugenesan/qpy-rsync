@@ -3038,6 +3038,7 @@ class MainWindow(QMainWindow):
             "stale",
         )
         self._append_log(f"Added rsync filter: {pattern}", severity="info")
+        self._refresh_profile_marker()
 
     def _use_as_location(self, path: object) -> None:
         """Narrow both endpoints to a comparison folder.
@@ -3082,6 +3083,7 @@ class MainWindow(QMainWindow):
             self._filters_text = shorten_filter_text(self._filters_text, relative)
             self._filters = filter_text_to_rules(self._filters_text)
             self._update_filter_summary(stale=True)
+            self._refresh_profile_marker()
 
         self.comparison.set_stale(True)
         self._set_locations_stale(True)

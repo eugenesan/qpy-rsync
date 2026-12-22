@@ -3874,6 +3874,26 @@ def test_journal_header_names_the_profile_and_shows_file_paths(
     application.processEvents()
 
 
+def test_adding_a_filter_refreshes_the_profile_changed_indicator() -> None:
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window._baseline_profile = window._profile()
+    window._profile_path = Path("/tmp/example-profile.json")
+    window._refresh_profile_marker()
+    before = window.profile_button.icon().cacheKey()
+    window._add_filter_phrase("- *.tmp", "docs")
+    assert window._profile_is_modified()
+    assert window.profile_button.icon().cacheKey() != before
+    assert "(changed)" in window.profile_button.toolTip()
+    assert window.journal_header.text().endswith(" modified")
+    window._profile_path = None
+    window.close()
+    application.processEvents()
+
+
 def test_journal_navigation_buttons_jump_between_operations() -> None:
     from PySide6.QtWidgets import QToolButton
 
