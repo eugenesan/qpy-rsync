@@ -820,6 +820,36 @@ def test_stale_root_carries_the_help_tooltip() -> None:
     application.processEvents()
 
 
+def test_destination_only_items_count_on_the_source_and_metadata_republishes() -> None:
+    application = app()
+    view = FlatComparisonView()
+    emitted: list[str] = []
+    view.changes_updated.connect(emitted.append)
+    view.set_changes(
+        [
+            Change("pics/new.png", ChangeAction.CREATE, ObjectKind.FILE, ">f", size=2000),
+            Change("pics/image.jpg", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", size=3000),
+            Change("pics/keep.bin", ChangeAction.DESTINATION_ONLY, ObjectKind.FILE, "*deleting"),
+        ]
+    )
+    view.set_destination_metadata(
+        {"pics/image.jpg": (1000, "t"), "pics/keep.bin": (900, "t")}
+    )
+    application.processEvents()
+    assert emitted and emitted[-1] == "display"
+    aggregates = view.model.overview_aggregates()
+    assert aggregates["pics"] == (3, 5900, 4000)
+    rows = {
+        view.model.row_path(row): view.model.data(
+            view.model.index(row, view.model.SOURCE_ITEMS)
+        )
+        for row in range(view.model.rowCount())
+    }
+    assert rows["pics"] == "3"
+    view.close()
+    application.processEvents()
+
+
 def test_exact_byte_size_columns() -> None:
     application = app()
     model = FlatChangeModel()

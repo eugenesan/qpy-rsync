@@ -1156,15 +1156,10 @@ class OverviewPane(QWidget):
             self.tree.header().setSectionResizeMode(
                 section, QHeaderView.ResizeMode.Interactive
             )
-        self.tree.header().resizeSection(OverviewModel.FOLDER, 200)
+        self.tree.header().resizeSection(OverviewModel.FOLDER, 260)
         self.tree.header().resizeSection(OverviewModel.SHARE, 96)
-        self.tree.header().resizeSection(OverviewModel.ITEMS, 56)
-        # The size column is the same width as in the comparison panes.
-        from PySide6.QtWidgets import QHeaderView as _QHeaderView
-        metrics = self.tree.fontMetrics()
-        self.tree.header().resizeSection(
-            OverviewModel.SIZE, metrics.horizontalAdvance("0" * 11) + 8
-        )
+        self.tree.header().resizeSection(OverviewModel.ITEMS, 64)
+        self.tree.header().resizeSection(OverviewModel.SIZE, 84)
         self.tree.header().resizeSection(OverviewModel.DELTA, 96)
         header = self.tree.header()
         header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)

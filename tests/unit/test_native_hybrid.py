@@ -157,6 +157,37 @@ def test_native_view_state_persists() -> None:
     settings.clear()
 
 
+def test_native_compare_column_widths_and_decisions_slot() -> None:
+    application = QApplication.instance() or QApplication([])
+    from PySide6.QtWidgets import QTableView
+
+    view = NativeHybridView()
+    view.set_changes(
+        [
+            Change("docs/a.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f", 10),
+            Change("docs/b.txt", ChangeAction.CREATE, ObjectKind.FILE, ">f", 20),
+        ]
+    )
+    view.widget.resize(1200, 400)
+    view.widget.show()
+    application.processEvents()
+    application.processEvents()
+    widths = view.column_widths(0)
+    destination = view.column_widths(2)
+    assert widths[1] == 60
+    assert widths[2] == 85
+    assert destination[6] == 60
+    assert destination[7] == 85
+    # An inflated saved Decisions slot is pinned back to the 58px pane so no
+    # blank strip opens beside the column.
+    view._native.set_splitter_sizes([500, 120, 500])
+    application.processEvents()
+    assert view._native.splitter_sizes()[1] == 58
+    panes = sorted(view.widget.findChildren(QTableView), key=lambda t: t.x())
+    assert panes[1].width() == 58
+    view.shutdown()
+
+
 def test_native_overview_total_shows_the_net_change() -> None:
     from PySide6.QtWidgets import QTreeView
 

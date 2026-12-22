@@ -635,6 +635,7 @@ class FlatComparisonView(QWidget):
         self.controls.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         controls = QHBoxLayout(self.controls)
         controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(4)
         # No standalone Find button: Ctrl+F focuses the field, Ctrl+G and
         # Ctrl+Shift+G step through the matches, and Enter works in the field.
         self.search_previous_button = QToolButton()
@@ -936,7 +937,7 @@ class FlatComparisonView(QWidget):
         for header in (self.source.horizontalHeader(), self.destination.horizontalHeader()):
             header._auto_resizing = True
         metrics = self.source.fontMetrics()
-        size_width = metrics.horizontalAdvance("0" * 11) + 8
+        size_width = 85
         bytes_width = metrics.horizontalAdvance("0" * 12) + 8
         time_width = metrics.horizontalAdvance("0" * 16) + 8
         self.source.horizontalHeader().setSectionResizeMode(self.model.SOURCE_NAME, QHeaderView.ResizeMode.Interactive)
@@ -1536,6 +1537,8 @@ class FlatComparisonView(QWidget):
     ) -> None:
         """Show the size and the date of the listed destination items."""
         self.model.set_destination_metadata(metadata, skip_view=skip_view)
+        if not skip_view:
+            self.changes_updated.emit("display")
 
     def merge_destination_metadata(
         self, metadata: dict[str, tuple[int | None, str | None]],
@@ -1543,6 +1546,8 @@ class FlatComparisonView(QWidget):
     ) -> None:
         """Add a new listing without replacing the metadata already loaded."""
         self.model.merge_destination_metadata(metadata, skip_view=skip_view)
+        if not skip_view:
+            self.changes_updated.emit("display")
 
     def visible_changes(self) -> list[object]:
         """The items of the comparison that the filters show."""

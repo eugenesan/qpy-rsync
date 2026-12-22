@@ -29,6 +29,7 @@
 #include <QSplitter>
 #include <QTableView>
 #include <QStyleOptionViewItem>
+#include <QTimer>
 #include <QTreeView>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -59,6 +60,7 @@ struct Session {
   int current_path_id = -1;
   int last_hidden_path_id = -1;
   bool sorting_link = false;
+  bool splitter_clamping = false;
   int overview_last_sort_section = 1;
   bool overview_rebuilding = false;
   bool overview_fitting = false;
@@ -1119,13 +1121,13 @@ QWidget* ensure_tables_widget(Session& s) {
     views[0]->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
     views[0]->horizontalHeader()->resizeSection(1, 60);
     views[0]->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    views[0]->horizontalHeader()->resizeSection(2, 96);
+    views[0]->horizontalHeader()->resizeSection(2, 85);
     views[2]->horizontalHeader()->setStretchLastSection(false);
     views[2]->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
     views[2]->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Fixed);
     views[2]->horizontalHeader()->resizeSection(6, 60);
     views[2]->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Fixed);
-    views[2]->horizontalHeader()->resizeSection(7, 96);
+    views[2]->horizontalHeader()->resizeSection(7, 85);
     // The Decisions column header is a centered heavy-arrow marker in a
     // fixed 58px pane; the splitter handles delimit the pane, so the
     // lone header section gets no outline of its own.
@@ -1237,11 +1239,32 @@ QWidget* ensure_tables_widget(Session& s) {
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 0);
     splitter->setStretchFactor(2, 1);
-    splitter->setSizes({900, 58, 900});
     QSizePolicy policy = views[1]->sizePolicy();
     policy.setHorizontalPolicy(QSizePolicy::Fixed);
     views[1]->setSizePolicy(policy);
     views[1]->setFixedWidth(58);
+    splitter->setSizes({900, 58, 900});
+    // QSplitter can inflate the slot of the fixed-width Decisions pane,
+    // leaving a blank strip beside the column (same clamp as the Python
+    // view). Pin the slot to the widget width and give the excess to the
+    // neighbouring pane.
+    const auto clampSlot = [&s, splitter](int movedIndex) {
+      if (s.splitter_clamping) return;
+      QList<int> sizes = splitter->sizes();
+      if (sizes.size() < 3 || sizes[1] == 58) return;
+      const int excess = sizes[1] - 58;
+      sizes[1] = 58;
+      if (movedIndex == 0) sizes[2] = qMax(0, sizes[2] + excess);
+      else sizes[0] = qMax(0, sizes[0] + excess);
+      s.splitter_clamping = true;
+      splitter->setSizes(sizes);
+      s.splitter_clamping = false;
+    };
+    QObject::connect(splitter, &QSplitter::splitterMoved,
+                     splitter, [clampSlot](int, int index) {
+                       clampSlot(index);
+                     });
+    QTimer::singleShot(0, splitter, [clampSlot]() { clampSlot(1); });
     s.tables_widget->setMinimumWidth(700);
   }
   return s.tables_widget;
@@ -1788,6 +1811,11 @@ NB_MODULE(native_hybrid, m) {
     if (s.splitter == nullptr) return;
     QList<int> list;
     for (int size : sizes) list.push_back(size);
+    if (list.size() >= 3 && list[1] > 58) {
+      const int excess = list[1] - 58;
+      list[1] = 58;
+      list[0] = qMax(0, list[0] + excess);
+    }
     if (list.size() >= 2) s.splitter->setSizes(list);
   });
 

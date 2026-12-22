@@ -408,7 +408,7 @@ class MainWindow(QMainWindow):
             startup_options is not None and getattr(startup_options, "debug", False)
         )
         self.setWindowTitle("qpy-rsync")
-        self.resize(1100, 700)
+        self.resize(1280, 800)
         self._service = CompareService(self)
         self._service.on_started = self._comparison_started
         self._service.on_finished = self._comparison_finished
@@ -551,7 +551,7 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._layout_mode = "normal"
         # The overview keeps this width in both Normal and Wide layouts.
-        self._wide_overview_width: int = 620
+        self._wide_overview_width: int = 460
         self._overview_min_width: int | None = None
         self._log_file_enabled = True
         self._log_file_path = self._default_log_file_path("app")
@@ -746,6 +746,8 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         root = QWidget(self)
         layout = QVBoxLayout(root)
+        layout.setContentsMargins(3, 2, 3, 2)
+        layout.setSpacing(3)
 
         self.source_edit = QLineEdit()
         self.destination_edit = QLineEdit()
@@ -781,6 +783,7 @@ class MainWindow(QMainWindow):
         self.comparison.controls.setParent(root)
 
         controls = QHBoxLayout()
+        controls.setSpacing(4)
         # Swap sits to the left of the sync mode selector.
         self.swap_button = QToolButton()
         self.swap_button.setIcon(swap_icon())
@@ -1001,6 +1004,7 @@ class MainWindow(QMainWindow):
         # The layout switch sits inside the comparison toolbar, immediately
         # to the left of the application menu button.
         comparison_layout = self.comparison.controls.layout()
+        comparison_layout.setSpacing(4)
         comparison_layout.insertWidget(
             comparison_layout.indexOf(self.comparison.menu_button),
             self.layout_button,
@@ -1074,7 +1078,6 @@ class MainWindow(QMainWindow):
         self.log_splitter = log_splitter
         log_splitter.splitterMoved.connect(self._log_splitter_moved)
         log_splitter.setChildrenCollapsible(False)
-        log_splitter.setHandleWidth(6)
         log_column = QWidget(self)
         log_layout_column = QVBoxLayout(log_column)
         log_layout_column.setContentsMargins(0, 0, 0, 0)
@@ -1181,12 +1184,10 @@ class MainWindow(QMainWindow):
         log_splitter.addWidget(self.overview)
         log_splitter.setStretchFactor(0, 1)
         log_splitter.setStretchFactor(1, 0)
-        # The overview carries the statistics bar, so it gets the room.
-        overview_default = 520 + self.overview.fontMetrics().horizontalAdvance("0") * 15
-        log_splitter.setSizes([680, overview_default])
+        log_splitter.setSizes([800, 460])
         log_layout.addWidget(log_splitter, 1)
         splitter.addWidget(log_panel)
-        splitter.setSizes([380, 250])
+        splitter.setSizes([500, 280])
         layout.addWidget(splitter, 1)
 
         # The logging and backup settings are shown in the Settings dialog.
@@ -7844,7 +7845,7 @@ class MainWindow(QMainWindow):
         if sizes is not None and len(sizes) >= 2:
             self.main_splitter.setSizes(sizes)
         elif mode == "normal":
-            self.main_splitter.setSizes([380, 250])
+            self.main_splitter.setSizes([500, 280])
         if mode == "normal":
             width = max(200, self._wide_overview_width)
             total = max(self.log_splitter.width(), width + 100)
@@ -7886,8 +7887,15 @@ class MainWindow(QMainWindow):
             )
             if sizes is not None and len(sizes) >= 2:
                 self.main_splitter.setSizes(sizes)
+            else:
+                self.main_splitter.setSizes([500, 280])
             if log_splitter is not None and len(log_splitter) == 2:
                 self.log_splitter.setSizes(log_splitter)
+            else:
+                width = max(200, self._wide_overview_width)
+                total = max(self.log_splitter.width(), width + 100)
+                self.log_splitter.setSizes([total - width, width])
+                self._wide_overview_width = self.log_splitter.sizes()[1]
         overview_columns = text_to_ints(
             settings.value("main-window/overview-columns")
         )

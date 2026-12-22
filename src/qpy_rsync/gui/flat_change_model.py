@@ -1279,7 +1279,7 @@ class FlatChangeModel(QAbstractTableModel):
                             action = change_actions[ci]
                             totals = total_counts[dir_index]
                             totals[0] += 1
-                            totals[3] += action is not ChangeAction.DESTINATION_ONLY
+                            totals[3] += 1
                             totals[4] += action is not ChangeAction.CREATE
             else:
                 ci = change_index[index]
@@ -1337,7 +1337,7 @@ class FlatChangeModel(QAbstractTableModel):
                         totals[0] += 1
                         totals[1] += size
                         totals[2] += change_destination_sizes[ci]
-                        totals[3] += action is not ChangeAction.DESTINATION_ONLY
+                        totals[3] += 1
                         totals[4] += action is not ChangeAction.CREATE
             # The rows below a folded directory are out of the list, but
             # they stay in the totals and in the overview.
@@ -1922,8 +1922,7 @@ class FlatChangeModel(QAbstractTableModel):
             if excluded.get(self._change_paths[index], False):
                 continue
             change = self.changes[index]
-            if change.action is not ChangeAction.DESTINATION_ONLY:
-                items += 1
+            items += 1
             if change.action is not ChangeAction.CREATE:
                 destination_items += 1
             size += int(change.size or 0)
@@ -1936,8 +1935,7 @@ class FlatChangeModel(QAbstractTableModel):
                 # The changed directory row is an item of this folder; its
                 # own subtree is counted below it.
                 action = self.changes[child.own_change_index].action
-                if action is not ChangeAction.DESTINATION_ONLY:
-                    items += 1
+                items += 1
                 if action is not ChangeAction.CREATE:
                     destination_items += 1
             items += child.subtree_items
