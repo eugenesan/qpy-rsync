@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QRect, Qt, Signal
-from PySide6.QtGui import QFontDatabase, QFontMetrics, QTextOption
+from PySide6.QtGui import QFontDatabase, QFontMetrics, QPalette, QTextOption
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -121,6 +121,7 @@ class SyncConfirmationDialog(QDialog):
         fuzzy_tree: bool = False,
         required: bool = False,
         verify_command: str = "",
+        comparison_hidden: bool = False,
     ) -> None:
         super().__init__(parent)
         apply_close_only_hints(self)
@@ -278,6 +279,33 @@ class SyncConfirmationDialog(QDialog):
         left_layout.addWidget(self.dry_run_checkbox)
         left_layout.addWidget(self.live_output_checkbox)
         left_layout.addWidget(self.compare_after_checkbox)
+        # The docked log viewer replaced the comparison panes, so the user
+        # cannot inspect what Verify/Synchronize will act on from here.
+        self.comparison_hidden_note = QLabel(
+            "The comparison is hidden behind the log viewer. Exit this "
+            "dialog and close the log viewer to inspect the comparison "
+            "view before synchronizing.",
+            self,
+        )
+        self.comparison_hidden_note.setObjectName("comparison-hidden-note")
+        self.comparison_hidden_note.setWordWrap(True)
+        dark = (
+            self.comparison_hidden_note.palette()
+            .color(QPalette.ColorRole.Base)
+            .lightness()
+            < 128
+        )
+        self.comparison_hidden_note.setStyleSheet(
+            f"color: {'#FACC15' if dark else '#A16207'}; font-weight: bold;"
+        )
+        note_rect = QFontMetrics(self.comparison_hidden_note.font()).boundingRect(
+            QRect(0, 0, left_width, 100000),
+            Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft,
+            self.comparison_hidden_note.text(),
+        )
+        self.comparison_hidden_note.setMinimumHeight(note_rect.height() + 2)
+        self.comparison_hidden_note.setVisible(bool(comparison_hidden))
+        left_layout.addWidget(self.comparison_hidden_note)
         left_layout.addStretch(1)
 
         effective = deepcopy(profile)

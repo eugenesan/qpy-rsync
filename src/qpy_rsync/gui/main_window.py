@@ -26,6 +26,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
+    QFont,
     QKeySequence,
     QPainter,
     QPalette,
@@ -2691,6 +2692,26 @@ class MainWindow(QMainWindow):
             is self._embedded_log_window
         )
 
+    def _advise_inspect_comparison_behind_log(self, action: str) -> None:
+        """Tell the user a finished action is hidden behind the log viewer.
+
+        The comparison was rebuilt while the docked viewer replaced it, so
+        nothing on screen shows the result. Journal it in bold yellow and
+        keep keyboard focus on the viewer, whose Esc closes it.
+        """
+        if not self.log_docked():
+            return
+        self._append_log(
+            f"{action} finished behind the log viewer: close the log "
+            "viewer to inspect the comparison view.",
+            severity="attention",
+        )
+        viewer = self._embedded_log_window
+        if viewer is not None and viewer.isVisible():
+            if viewer.window() is not None:
+                viewer.window().activateWindow()
+            viewer.view.setFocus(Qt.FocusReason.OtherFocusReason)
+
     def _sync_search_ui_from_viewer(self) -> None:
         if not self.log_docked():
             return
@@ -4930,6 +4951,7 @@ class MainWindow(QMainWindow):
                 fuzzy_tree=use_fuzzy_tree,
                 required=self._verification_enabled,
                 verify_command=verify_command,
+                comparison_hidden=self.log_docked(),
             )
             dialog.verify_requested.connect(self._validate_selected_plan)
             dialog.stop_requested.connect(self._stop_verification)
@@ -7185,6 +7207,7 @@ class MainWindow(QMainWindow):
         self._end_bulk_logging()
 
     def _finish_comparison_status(self) -> None:
+        already_announced = self._comparison_announced
         self._announce_comparison_complete()
         count = self._last_compare_count
         if self._last_phase_started is not None:
@@ -7200,6 +7223,8 @@ class MainWindow(QMainWindow):
         self._set_state(
             f"Comparison complete: {count} changed item(s).", "success"
         )
+        if not already_announced:
+            self._advise_inspect_comparison_behind_log("Comparison")
 
     def _metadata_finished(self, token: int, extra: object) -> None:
         if self._closing or token != self._metadata_token:
@@ -7343,6 +7368,7 @@ class MainWindow(QMainWindow):
         self._append_log(
             f"STATE inventory-complete unchanged={len(result.unchanged)}"
         )
+        self._advise_inspect_comparison_behind_log("Inventory")
 
     def _inventory_failed(self, token: int, message: str) -> None:
         if self._closing:
@@ -7569,12 +7595,18 @@ class MainWindow(QMainWindow):
                 content_format = log_line_format(
                     line, palette, action_colour_list()
                 )
-                if severity in ("logsize", "warning", "error", "success") and (
-                    not line.startswith("$ ")
-                ):
+                if severity in (
+                    "logsize",
+                    "warning",
+                    "error",
+                    "success",
+                    "attention",
+                ) and (not line.startswith("$ ")):
                     content_format.setForeground(
                         self._journal_format(rsync, severity).foreground().color()
                     )
+                    if severity == "attention":
+                        content_format.setFontWeight(QFont.Weight.Bold)
                 elif (
                     rsync
                     and content_format.foreground().color() == text_colour
@@ -7607,6 +7639,9 @@ class MainWindow(QMainWindow):
             color = QColor("#f87171" if dark else "#B91C1C")
         elif severity == "success":
             color = QColor("#4ade80" if dark else "#15803D")
+        elif severity == "attention":
+            color = QColor("#FACC15" if dark else "#A16207")
+            content_format.setFontWeight(QFont.Weight.Bold)
         else:
             # Use the theme's own text colour so dark themes stay readable.
             color = palette.color(QPalette.ColorRole.Text)

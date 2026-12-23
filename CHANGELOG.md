@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Backports from qt-rsync
+
+- Docked log viewer prompts: a finished synchronization leaves keyboard
+  focus in the docked live-output pane so Esc closes it back to the
+  comparison; a compare or inventory finishing behind the docked log
+  viewer journals a bold yellow note to close the viewer and inspect the
+  comparison; and the Sync/Verify review dialog adds the same advice
+  under its checkboxes while the comparison is hidden behind the viewer.
+
 ## 0.4.4 — 2026-12-21
 
 ### Backports from qt-rsync

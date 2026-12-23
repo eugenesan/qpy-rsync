@@ -284,5 +284,27 @@ def test_optional_verification_leaves_synchronize_enabled() -> None:
     dialog = SyncConfirmationDialog(item, plan, required=False)
     assert dialog.confirm_button.isEnabled()
     assert dialog.verification_state.text() == "Verification is optional."
+    assert not dialog.comparison_hidden_note.isVisible()
+    dialog.close()
+    application.processEvents()
+
+
+def test_comparison_hidden_note_warns_under_the_checkboxes() -> None:
+    application = app()
+    item = profile()
+    plan = build_execution_plan(
+        item,
+        [Change("new", ChangeAction.CREATE, ObjectKind.FILE, ">f+++++++++")],
+        ChangeDecisions(),
+    )
+    dialog = SyncConfirmationDialog(item, plan, comparison_hidden=True)
+    dialog.show()
+    application.processEvents()
+    note = dialog.comparison_hidden_note
+    assert note.isVisible()
+    assert "hidden behind the log viewer" in note.text()
+    assert "Exit this dialog and close the log viewer" in note.text()
+    assert "font-weight: bold" in note.styleSheet()
+    assert note.y() > dialog.compare_after_checkbox.y()
     dialog.close()
     application.processEvents()

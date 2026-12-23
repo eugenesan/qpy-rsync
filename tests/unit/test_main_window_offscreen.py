@@ -3500,6 +3500,51 @@ def test_log_viewer_docks_in_comparison_area(tmp_path) -> None:
         time.sleep(0.01)
     assert window.comparison.search_status.text() == "1/1"
 
+    # A comparison that finishes behind the docked viewer is invisible, so
+    # the journal advises closing the viewer (once, in bold yellow) and
+    # the viewer keeps keyboard focus so Esc can close it.
+    window._play_completion_sound = lambda _kind: None
+    window._last_compare_count = 2
+    window._comparison_announced = False
+    window.log.clear()
+    window._finish_comparison_status()
+    window._finish_comparison_status()
+    application.processEvents()
+    journal_text = window.log.toPlainText()
+    assert journal_text.count("Comparison finished behind the log viewer") == 1
+    assert "close the log viewer to inspect the comparison view" in journal_text
+    from PySide6.QtGui import QFont
+
+    document = window.log.document()
+    advice_formats = []
+    for row in range(document.blockCount()):
+        block = document.findBlockByNumber(row)
+        if "finished behind the log viewer" not in block.text():
+            continue
+        iterator = block.begin()
+        while not iterator.atEnd():
+            fragment = iterator.fragment()
+            if fragment.isValid() and "finished behind" in fragment.text():
+                advice_formats.append(fragment.charFormat())
+            iterator += 1
+    assert advice_formats
+    assert advice_formats[0].fontWeight() == QFont.Weight.Bold
+    assert advice_formats[0].foreground().color().name() in {"#a16207", "#facc15"}
+    assert application.focusWidget() is viewer.view
+
+    # The same advice follows a finished inventory listing.
+    from qpy_rsync.backend.inventory import InventoryResult
+
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    window._active_profile = window._profile()
+    window._last_changed_changes = []
+    window._inventory_token = 7
+    window._inventory_pending_key = window._inventory_key(window._active_profile, [])
+    window._inventory_finished(7, InventoryResult([], {}))
+    application.processEvents()
+    assert "Inventory finished behind the log viewer" in window.log.toPlainText()
+
     viewer.close_button.click()
     application.processEvents()
     assert not window.log_docked()
@@ -3521,6 +3566,8 @@ def test_live_output_docks_in_comparison_area() -> None:
             return ["rsync", "--dry-run", "src/", "dst/"]
 
     window._live_output_requested = True
+    window._rsync_output_logging = True
+    window._rsync_log_synchronization = True
     window._sync_spec(Spec())
     application.processEvents()
     assert window.log_docked()
@@ -3533,6 +3580,22 @@ def test_live_output_docks_in_comparison_area() -> None:
     window._finish_live_output("Complete")
     application.processEvents()
     assert "--- Complete ---" in window._live_output_window.text()
+    # The finished docked pane holds keyboard focus, so Esc closes it and
+    # returns to the comparison instead of reaching a hidden pane.
+    viewer = window._live_output_window
+    assert application.focusWidget() is viewer.view
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+
+    application.sendEvent(
+        viewer.view,
+        QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+        ),
+    )
+    application.processEvents()
+    assert not window.log_docked()
+    assert window.comparison_stack.currentWidget() is window._comparison_page()
     window.close()
     application.processEvents()
 

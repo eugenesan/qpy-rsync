@@ -944,3 +944,11 @@ preferences live in `settingsrc`, and qpy's one-time `staterc`-to-`settingsrc`
 key migration was removed. Final qpy counts: legacy suite 710 passed;
 hybrid suite 705 passed with the same five pre-existing focus/hidden-mirror
 failures.
+
+For the next release, docked-log-viewer prompts were aligned in both apps:
+a finished synchronization focuses the docked pane so Esc closes it, a
+compare or inventory finishing behind the viewer journals a bold yellow
+close-the-viewer note, and the Sync/Verify dialog shows the same advice
+under its checkboxes while the comparison is hidden. qpy counts: legacy
+suite 711 passed; hybrid suite 706 passed with the same five pre-existing
+failures. qt-rsync keeps 80 core and 194 UI cases.

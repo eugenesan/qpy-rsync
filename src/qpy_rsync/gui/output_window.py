@@ -1013,6 +1013,13 @@ class RsyncOutputWindow(QDialog):
         )
         if not self.view.document().isEmpty():
             self.append_line(f"--- {status} ---")
+        if self._embedded and self.isVisible():
+            # The docked pane replaces the comparison, so it must hold the
+            # keyboard focus when the run ends: Esc then closes it and
+            # returns to the comparison instead of going to a hidden pane.
+            if self.window() is not None:
+                self.window().activateWindow()
+            self.view.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def text(self) -> str:
         return self.view.toPlainText()
