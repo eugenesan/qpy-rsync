@@ -1345,9 +1345,9 @@ class MainWindow(QMainWindow):
             transfer is None
             or not getattr(transfer, "fuzzy_tree", False)
             or getattr(self, "_fuzzy_tree_unavailable", False)
-            or getattr(transfer, "whole_file", False)
         ):
             return False
+        # Whole-file is overridden by the fuzzy-tree command, not a veto.
         return supports_fuzzy_tree(current_rsync_program())
 
     def _record_tree_basis(self, basis: TreeBasis) -> None:
@@ -5008,6 +5008,12 @@ class MainWindow(QMainWindow):
         service = self._running_service()
         if service is None:
             return
+        if service is self._metadata_service or service is self._source_preload_service:
+            self._cancel_background_compare()
+            return
+        if service is self._inventory_service:
+            self._cancel_inventory_listing()
+            return
         # Give immediate feedback; the cancelled callback only arrives once
         # rsync has actually terminated, which can take a few seconds.
         self._cancel_requested = True
@@ -5016,7 +5022,71 @@ class MainWindow(QMainWindow):
         self._set_state("Cancelling...", "warning")
         self._set_status("Cancelling the running operation...", "warning")
         self._append_log("STATE cancel-requested")
-        service.cancel()  # type: ignore[attr-type]
+        service.cancel()  # type: ignore[attr-defined]
+
+    def _cancel_background_compare(self) -> None:
+        """Cancel the destination metadata or source preload listing."""
+        was_metadata = bool(self._metadata_pending or self._metadata_token)
+        self._metadata_service.cancel()
+        self._source_preload_service.cancel()
+        self._metadata_watchdog.stop()
+        self._metadata_token = 0
+        self._source_preload_token = 0
+        self._metadata_pending = False
+        self._refresh_cancel_enabled()
+        if was_metadata:
+            self.progress_bar.setRange(0, 100)
+            self.progress_bar.setValue(0)
+            self.progress_bar.setVisible(False)
+            self._set_progress_status("Destination metadata listing cancelled")
+            self._append_log(
+                "Destination metadata listing cancelled; sizes and dates are "
+                "not shown.",
+                severity="warning",
+            )
+            self._finish_comparison_status()
+            self._set_state(
+                f"Comparison complete: {self._last_compare_count} changed "
+                "item(s); destination metadata cancelled.",
+                "success",
+            )
+        else:
+            self._set_progress_status("Source inventory preload cancelled")
+            self._append_log(
+                "Source inventory preload cancelled.", severity="warning"
+            )
+
+    def _cancel_inventory_listing(self) -> None:
+        """Cancel the unchanged-items inventory listing."""
+        self._inventory_service.cancel()
+        self._inventory_token = 0
+        self._inventory_pending_key = None
+        self._refresh_cancel_enabled()
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setVisible(False)
+        self._set_progress_status("Inventory cancelled")
+        self._append_log("Inventory listing cancelled.", severity="warning")
+        if self.show_unchanged.isChecked():
+            self._set_status(
+                "Unchanged listing cancelled; showing changed items only.",
+                "warning",
+            )
+            self._set_comparison_changes(list(self._last_changed_changes))
+
+    def _background_task_active(self) -> bool:
+        return bool(
+            self._metadata_pending
+            or self._metadata_token
+            or self._source_preload_token
+            or self._inventory_token
+        )
+
+    def _refresh_cancel_enabled(self) -> None:
+        self.cancel_button.setEnabled(
+            bool(getattr(self, "_operation_active", False))
+            or self._background_task_active()
+        )
 
     def _running_service(self) -> object | None:
         """Return the service of the operation that is currently running."""
@@ -5024,8 +5094,17 @@ class MainWindow(QMainWindow):
             return self._sync_service
         if self._execution_gate.state is ExecutionGateState.VERIFYING:
             return self._plan_validation
-        if self._service.state is ProcessState.RUNNING:
+        if self._service.state in (
+            ProcessState.STARTING,
+            ProcessState.RUNNING,
+        ):
             return self._service
+        if self._metadata_pending or self._metadata_token:
+            return self._metadata_service
+        if self._source_preload_token:
+            return self._source_preload_service
+        if self._inventory_token:
+            return self._inventory_service
         return None
 
     def _reset_pause_button(self) -> None:
@@ -5039,7 +5118,7 @@ class MainWindow(QMainWindow):
         if enabled:
             # A running operation replaces the temporary command preview.
             self._clear_command_preview()
-        self.cancel_button.setEnabled(enabled)
+        self._refresh_cancel_enabled()
         self.pause_button.setEnabled(enabled)
         if not enabled:
             self._reset_pause_button()
@@ -5732,7 +5811,9 @@ class MainWindow(QMainWindow):
         self._log_rsync_elapsed("dry run")
         self.compare_button.setEnabled(True)
         self._set_operation_controls(False)
+        self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
+        self.progress_bar.setVisible(False)
         self.comparison.set_stale(True, block_views=True)
         self._set_progress_status("Comparison cancelled")
         self._set_state("Comparison cancelled", "warning")
@@ -5836,6 +5917,7 @@ class MainWindow(QMainWindow):
         if metadata_started:
             self._metadata_pending = True
             self._metadata_watchdog.start()
+            self._refresh_cancel_enabled()
             self.progress_bar.setRange(0, 0)
             self._set_progress_status("Gathering destination metadata...")
         else:
@@ -7113,6 +7195,7 @@ class MainWindow(QMainWindow):
         if self._closing or token != self._source_preload_token:
             return
         self._source_preload_token = 0
+        self._refresh_cancel_enabled()
         result = _inventory_result(extra)
         self._cached_source_paths = result.source_paths
         self._inventory_service.set_cached_source(result.source_paths)
@@ -7167,6 +7250,7 @@ class MainWindow(QMainWindow):
         self._metadata_service.cancel()
         self._metadata_token = 0
         self._metadata_pending = False
+        self._refresh_cancel_enabled()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self._set_progress_status("Destination metadata timed out")
@@ -7185,6 +7269,7 @@ class MainWindow(QMainWindow):
         self._metadata_token = 0
         was_pending = self._metadata_pending
         self._metadata_pending = False
+        self._refresh_cancel_enabled()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self._set_progress_status("Destination metadata unavailable")
@@ -7233,6 +7318,7 @@ class MainWindow(QMainWindow):
         self._metadata_token = 0
         was_pending = self._metadata_pending
         self._metadata_pending = False
+        self._refresh_cancel_enabled()
         result = _inventory_result(extra)
         # Keep the full destination listing so a later Show-unchanged only
         # needs to enumerate the source tree.
@@ -7305,6 +7391,7 @@ class MainWindow(QMainWindow):
         self._inventory_token = self._inventory_service.gather(
             deepcopy(self._active_profile), changed
         )
+        self._refresh_cancel_enabled()
 
     def _inventory_progress(self, token: int, phase: str, count: int) -> None:
         if self._closing or token != self._inventory_token:
@@ -7329,6 +7416,7 @@ class MainWindow(QMainWindow):
         if token != self._inventory_token:
             return
         self._inventory_token = 0
+        self._refresh_cancel_enabled()
         changed = list(self._last_changed_changes)
         if self._active_profile is None:
             return
@@ -7377,6 +7465,7 @@ class MainWindow(QMainWindow):
             return
         self._inventory_token = 0
         self._inventory_pending_key = None
+        self._refresh_cancel_enabled()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self._set_progress_status("Inventory gathering failed")

@@ -418,11 +418,14 @@ reports the unsafe or contradictory combinations.
 `--fuzzy-tree` is an optional patched-rsync feature. The startup journal
 reports the resolved local rsync program, its version line and whether
 `--fuzzy-tree` is supported (probed from `rsync --help`, cached by path, size
-and mtime). The flag and `--info=copy1` are added only to synchronization
-commands when the local binary supports them and `--whole-file` is off. If a
-remote receiver rejects the forwarded flag with an unknown-option error, the
-run is repeated once without it for that session. Tree-basis advisory lines
-are aggregated into one `Tree basis: ...` journal summary per run.
+and mtime). The flag and `--info=copy1` are added to compare and
+synchronization commands when the local binary supports them; whenever
+fuzzy-tree is active, the command also passes `--no-whole-file` (overriding a
+profile whole-file choice), because local rsync implies `--whole-file` and
+would otherwise cancel most of fuzzy-tree's delta/basis search. If a remote
+receiver rejects the forwarded flag with an unknown-option error, the run is
+repeated once without it for that session. Tree-basis advisory lines are
+aggregated into one `Tree basis: ...` journal summary per run.
 
 ## 9. Profiles and persistent settings
 
@@ -503,7 +506,10 @@ so the result of the completed sync is not overwritten immediately.
 
 The execution gate is an explicit state machine: a transfer may only start
 after a successful verification and an explicit confirmation, and a cancelled
-or failed run stays visibly incomplete.
+or failed run stays visibly incomplete. Compare, Verify and Synchronize can
+be cancelled from the toolbar or F10; cancellation also stops the destination
+metadata and unchanged-inventory listing phases (terminating their rsync
+processes) and leaves the comparison in a usable state.
 
 ## 11. External tools
 

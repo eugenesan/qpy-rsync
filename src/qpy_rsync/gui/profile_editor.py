@@ -290,6 +290,8 @@ class ProfileEditorDialog(QDialog):
             if index >= 0:
                 self.delete_timing.setCurrentIndex(index)
         self.delete_timing.setEnabled(not forced)
+        tree = self._fuzzy_choice() in (2, 3)
+        self.whole_file.setEnabled(not tree)
         if forced:
             self.fuzzy_hint.setText(
                 "Delete timing is forced to After while --fuzzy is enabled: a "
@@ -297,10 +299,13 @@ class ProfileEditorDialog(QDialog):
                 "destination can temporarily hold roughly twice its data (plus "
                 "backups). Use --fuzzy-tree alone to keep Before/During/Delay."
             )
-        elif self._fuzzy_choice() == 2:
+        elif tree:
             self.fuzzy_hint.setText(
                 "Basis deletions are deferred; the selected delete timing "
-                "remains in effect."
+                "remains in effect. Whole-file transfers are disabled: local "
+                "rsync implies --whole-file, which would cancel the "
+                "--fuzzy-tree delta transfer, so the command uses "
+                "--no-whole-file."
             )
         else:
             self.fuzzy_hint.setText(
@@ -353,7 +358,7 @@ class ProfileEditorDialog(QDialog):
                 "Keep interrupted transfers in a side folder so they can resume.",
             ),
             (self.inplace, "--inplace", "Write updated files directly instead of replacing them. With --fuzzy-tree, identical files are copied rather than linked and verify-then-link is skipped."),
-            (self.whole_file, "--whole-file", "Copy whole files instead of using delta transfer."),
+            (self.whole_file, "--whole-file / --no-whole-file", "Copy whole files instead of using delta transfer. Local rsync uses whole-file by default; fuzzy-tree disables it with --no-whole-file so the delta/basis search can work."),
             (self.copy_links, "--copy-links", "Copy symlink targets as files or folders."),
             (self.one_file_system, "--one-file-system", "Do not cross mounted file-system boundaries."),
             (self.ignore_times, "--ignore-times", "Transfer files even when size and time match."),

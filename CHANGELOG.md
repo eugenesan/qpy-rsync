@@ -4,6 +4,14 @@
 
 ### Backports from qt-rsync
 
+- Local fuzzy-tree now passes `--no-whole-file` (overriding a profile
+  whole-file choice): local rsync implies whole-file by default, which
+  would cancel most of fuzzy-tree's delta/basis gains. The profile editor
+  disables the whole-file checkbox while fuzzy-tree is selected.
+- Compare runs can be cancelled through the destination metadata and
+  unchanged-inventory phases as well as the dry run; cancel stops the
+  active listing processes and leaves the comparison usable. Cancelled
+  compare processes no longer report a crash error before cancellation.
 - Docked log viewer prompts: a finished synchronization leaves keyboard
   focus in the docked live-output pane so Esc closes it back to the
   comparison; a compare or inventory finishing behind the docked log

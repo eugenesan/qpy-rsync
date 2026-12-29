@@ -113,6 +113,33 @@ def test_inventory_service_reports_listing_progress() -> None:
     assert ("Destination", 750) in reports
 
 
+def test_inventory_service_cancel_signals_active_gather() -> None:
+    app()
+    started = threading.Event()
+    seen_events: list[object] = []
+    finished: list[tuple[int, object]] = []
+
+    def gather(_profile, _changed, progress=None, *, cancel_event=None):
+        seen_events.append(cancel_event)
+        started.set()
+        cancel_event.wait(2.0)
+        if cancel_event.is_set():
+            from qpy_rsync.backend.inventory import InventoryCancelled
+
+            raise InventoryCancelled()
+        return []
+
+    service = InventoryService(gather=gather)
+    service.finished.connect(lambda token, result: finished.append((token, result)))
+    service.gather(profile(), [])
+    assert started.wait(2.0)
+    service.cancel()
+    QThreadPool.globalInstance().waitForDone(5000)
+    app().processEvents()
+    assert seen_events and seen_events[0].is_set()
+    assert finished == []
+
+
 def test_destination_metadata_is_listed_on_its_own(monkeypatch) -> None:
     from qpy_rsync.backend import inventory as inv
 

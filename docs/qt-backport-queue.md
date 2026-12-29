@@ -949,6 +949,10 @@ For the next release, docked-log-viewer prompts were aligned in both apps:
 a finished synchronization focuses the docked pane so Esc closes it, a
 compare or inventory finishing behind the viewer journals a bold yellow
 close-the-viewer note, and the Sync/Verify dialog shows the same advice
-under its checkboxes while the comparison is hidden. qpy counts: legacy
-suite 711 passed; hybrid suite 706 passed with the same five pre-existing
-failures. qt-rsync keeps 80 core and 194 UI cases.
+under its checkboxes while the comparison is hidden. Fuzzy-tree now forces
+`--no-whole-file` (overriding a profile whole-file request and disabling the
+editor checkbox while fuzzy-tree is selected), compare cancellation covers
+the metadata and inventory listing phases, and the viewer keeps focus and
+answers Esc after failed runs in both apps. qpy counts: legacy suite 714
+passed; hybrid suite 709 passed with the same five pre-existing failures.
+qt-rsync keeps 80 core and 194 UI cases.

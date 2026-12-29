@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import inspect
-from threading import Lock
+from threading import Event, Lock
 from typing import Callable
 
 from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 
-from qpy_rsync.backend.inventory import gather_inventory
+from qpy_rsync.backend.inventory import InventoryCancelled, gather_inventory
 from qpy_rsync.core.changes import Change
 from qpy_rsync.core.models import SyncProfile
 
@@ -18,6 +18,7 @@ class _WorkerSignals(QObject):
     # arbitrary Python object from a QThreadPool worker.
     finished = Signal(int)
     failed = Signal(int, str)
+    cancelled = Signal(int)
 
 
 class _InventoryTask(QRunnable):
@@ -33,6 +34,7 @@ class _InventoryTask(QRunnable):
         destination_paths: object | None = None,
         source_paths: object | None = None,
         gather_options: dict[str, object] | None = None,
+        cancel_event: Event | None = None,
     ) -> None:
         super().__init__()
         self._token = token
@@ -41,10 +43,11 @@ class _InventoryTask(QRunnable):
         self._destination_paths = destination_paths
         self._source_paths = source_paths
         self._gather_options = dict(gather_options or {})
+        self._gather = gather
+        self._cancel_event = cancel_event
         self._signals = signals
         self._results = results
         self._results_lock = results_lock
-        self._gather = gather
 
     def run(self) -> None:
         def progress(phase: str, count: int) -> None:
@@ -56,6 +59,10 @@ class _InventoryTask(QRunnable):
                 options["destination_paths"] = self._destination_paths
             if self._source_paths is not None:
                 options["source_paths"] = self._source_paths
+            if self._cancel_event is not None and _accepts_named(
+                self._gather, "cancel_event"
+            ):
+                options["cancel_event"] = self._cancel_event
             if options:
                 result = self._gather(
                     self._profile, self._changed, progress, **options
@@ -64,12 +71,27 @@ class _InventoryTask(QRunnable):
                 result = self._gather(self._profile, self._changed, progress)
             else:
                 result = self._gather(self._profile, self._changed)
+        except InventoryCancelled:
+            self._signals.cancelled.emit(self._token)
+            return
         except Exception as exc:  # noqa: BLE001 - worker boundary
             self._signals.failed.emit(self._token, str(exc))
             return
         with self._results_lock:
             self._results[self._token] = result
         self._signals.finished.emit(self._token)
+
+
+def _accepts_named(gather: Callable[..., object], name: str) -> bool:
+    """Whether an injected gather function accepts a named keyword."""
+    try:
+        signature = inspect.signature(gather)
+    except (TypeError, ValueError):
+        return False
+    return name in signature.parameters or any(
+        parameter.kind is parameter.VAR_KEYWORD
+        for parameter in signature.parameters.values()
+    )
 
 
 def _accepts_progress(gather: Callable[..., object]) -> bool:
@@ -121,8 +143,10 @@ class InventoryService(QObject):
         self._signals.progress.connect(self.progress.emit)
         self._signals.finished.connect(self._deliver_finished)
         self._signals.failed.connect(self._deliver_failed)
+        self._signals.cancelled.connect(self._deliver_cancelled)
         # Keep running tasks alive even if the caller drops its reference.
         self._tasks: dict[int, _InventoryTask] = {}
+        self._cancel_events: dict[int, Event] = {}
         self._results: dict[int, object] = {}
         self._results_lock = Lock()
 
@@ -145,6 +169,8 @@ class InventoryService(QObject):
     def gather(self, profile: SyncProfile, changed: list[Change]) -> int:
         self._token += 1
         token = self._token
+        cancel_event = Event()
+        self._cancel_events[token] = cancel_event
         task = _InventoryTask(
             token,
             profile,
@@ -156,6 +182,7 @@ class InventoryService(QObject):
             self._destination_paths,
             self._source_paths,
             self._gather_options,
+            cancel_event,
         )
         self._tasks[token] = task
         self._pool.start(task)
@@ -163,16 +190,26 @@ class InventoryService(QObject):
 
     def _deliver_finished(self, token: int) -> None:
         self._tasks.pop(token, None)
+        self._cancel_events.pop(token, None)
         with self._results_lock:
             result = self._results.pop(token, None)
         self.finished.emit(token, result)
 
     def _deliver_failed(self, token: int, message: str) -> None:
         self._tasks.pop(token, None)
+        self._cancel_events.pop(token, None)
         self.failed.emit(token, message)
 
+    def _deliver_cancelled(self, token: int) -> None:
+        self._tasks.pop(token, None)
+        self._cancel_events.pop(token, None)
+        with self._results_lock:
+            self._results.pop(token, None)
+
     def cancel(self) -> None:
-        """Invalidate pending results without killing an active rsync process."""
+        """Stop active listings and invalidate pending results."""
+        for event in list(self._cancel_events.values()):
+            event.set()
         self._token += 1
         with self._results_lock:
             for token in [t for t in self._results if t <= self._token]:

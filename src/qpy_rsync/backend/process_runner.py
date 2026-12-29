@@ -59,6 +59,7 @@ class QtProcessRunner:
         self._process = QProcess(parent)
         self._state = ProcessState.IDLE
         self._paused = False
+        self._cancelled = False
         self._stdout = bytearray()
         self._stderr = bytearray()
         self.on_started: Callable[[], None] = lambda: None
@@ -83,6 +84,7 @@ class QtProcessRunner:
 
         self._stdout.clear()
         self._stderr.clear()
+        self._cancelled = False
         environment = QProcessEnvironment.systemEnvironment()
         sanitize_process_environment(environment)
         for key, value in spec.environment.items():
@@ -104,6 +106,7 @@ class QtProcessRunner:
     def cancel(self, force_after_ms: int = 3000) -> None:
         if self._state not in {ProcessState.STARTING, ProcessState.RUNNING}:
             return
+        self._cancelled = True
         self._process.terminate()
         if force_after_ms >= 0:
             from PySide6.QtCore import QTimer
@@ -167,6 +170,7 @@ class QtProcessRunner:
         the window closes would be destroyed with a warning.
         """
         if self._state in {ProcessState.STARTING, ProcessState.RUNNING}:
+            self._cancelled = True
             self._process.kill()
             self._process.waitForFinished(timeout_ms)
         self._state = ProcessState.FINISHED
@@ -224,6 +228,10 @@ class QtProcessRunner:
     def _error(self, error: object) -> None:
         from PySide6.QtCore import QProcess
 
+        # Killing a cancelled run reports CrashExit through errorOccurred;
+        # the cancellation is already handled by the finished callback.
+        if self._cancelled:
+            return
         if error == QProcess.ProcessError.FailedToStart:
             self._state = ProcessState.FAILED_TO_START
             message = f"Failed to start {self._process.program()!r}. Is rsync installed and in PATH?"

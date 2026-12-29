@@ -587,9 +587,7 @@ class RsyncOutputWindow(QDialog):
         # close event; route Esc through close() so the main window can
         # restore the comparison pane (and so the only-copy confirmation
         # also applies to Esc on a standalone window).
-        if event.key() == Qt.Key.Key_Escape and (
-            self._embedded or self._only_copy()
-        ):
+        if event.key() == Qt.Key.Key_Escape:
             event.accept()
             self.close()
             return
@@ -1013,12 +1011,13 @@ class RsyncOutputWindow(QDialog):
         )
         if not self.view.document().isEmpty():
             self.append_line(f"--- {status} ---")
-        if self._embedded and self.isVisible():
-            # The docked pane replaces the comparison, so it must hold the
-            # keyboard focus when the run ends: Esc then closes it and
-            # returns to the comparison instead of going to a hidden pane.
-            if self.window() is not None:
-                self.window().activateWindow()
+        if self.isVisible():
+            # The viewer replaces the comparison or runs as a modeless window;
+            # after the run ends it must hold keyboard focus so Esc reaches it
+            # instead of the main window or a hidden comparison pane.
+            top = self.window()
+            if top is not None:
+                top.activateWindow()
             self.view.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def text(self) -> str:

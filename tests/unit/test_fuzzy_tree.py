@@ -118,18 +118,33 @@ def test_fuzzy_tree_flag_is_sync_only_and_capability_gated() -> None:
     enabled = build_sync_spec(item, fuzzy_tree=True)
     index = enabled.arguments.index("--fuzzy-tree")
     assert enabled.arguments[index + 1] == "--info=copy1"
+    # Local rsync implies whole-file; fuzzy-tree must explicitly turn it off.
+    assert "--no-whole-file" in enabled.arguments
     assert "--whole-file" not in enabled.arguments
-    assert "--no-whole-file" not in enabled.arguments
+
+    # With fuzzy-tree off, whole-file is unchanged.
+    plain = build_sync_spec(item, fuzzy_tree=False)
+    assert "--no-whole-file" not in plain.arguments
+    assert "--whole-file" not in plain.arguments
 
 
-def test_fuzzy_tree_builder_follows_qt_when_whole_file_is_set() -> None:
+def test_fuzzy_tree_overrides_a_profile_whole_file_request() -> None:
     item = _profile()
     item.transfer.whole_file = True
-    spec = build_sync_spec(item, fuzzy_tree=True)
-    # Qt's window suppresses the capability flag when whole-file is set,
-    # while the command builder still emits what its caller asked for.
-    assert "--fuzzy-tree" in spec.arguments
-    assert "--whole-file" in spec.arguments
+    sync = build_sync_spec(item, fuzzy_tree=True)
+    assert "--fuzzy-tree" in sync.arguments
+    assert "--no-whole-file" in sync.arguments
+    assert "--whole-file" not in sync.arguments
+
+    compare = build_compare_spec(item, fuzzy_tree=True)
+    assert "--fuzzy-tree" in compare.arguments
+    assert "--no-whole-file" in compare.arguments
+    assert "--whole-file" not in compare.arguments
+
+    # Without fuzzy-tree the explicit profile choice still applies.
+    plain = build_sync_spec(item, fuzzy_tree=False)
+    assert "--whole-file" in plain.arguments
+    assert "--no-whole-file" not in plain.arguments
 
 
 def test_blocks_touched_is_a_summary_line() -> None:
@@ -147,19 +162,25 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     dialog = ProfileEditorDialog(_profile())
     assert dialog.fuzzy_combo.currentData() == 2
     assert dialog.delete_timing.isEnabled()
+    assert not dialog.whole_file.isEnabled()
 
     dialog.fuzzy_combo.setCurrentIndex(dialog.fuzzy_combo.findData(1))
     assert dialog.delete_timing.currentData() == DeleteTiming.AFTER
     assert not dialog.delete_timing.isEnabled()
+    assert dialog.whole_file.isEnabled()
     edited = dialog.profile()
     assert edited.transfer.fuzzy is True
     assert edited.transfer.fuzzy_tree is False
     assert edited.transfer.delete_timing == DeleteTiming.AFTER
 
     dialog.fuzzy_combo.setCurrentIndex(dialog.fuzzy_combo.findData(3))
+    assert not dialog.whole_file.isEnabled()
     edited = dialog.profile()
     assert edited.transfer.fuzzy is True
     assert edited.transfer.fuzzy_tree is True
+
+    dialog.fuzzy_combo.setCurrentIndex(dialog.fuzzy_combo.findData(0))
+    assert dialog.whole_file.isEnabled()
     dialog.close()
     application.processEvents()
 
@@ -186,8 +207,9 @@ def test_main_window_fuzzy_gate_and_startup_report(tmp_path, monkeypatch) -> Non
     window._fuzzy_tree_unavailable = True
     assert window._fuzzy_tree_enabled(profile) is False
     window._fuzzy_tree_unavailable = False
+    # Whole-file no longer vetoes fuzzy-tree: the command overrides it.
     profile.transfer.whole_file = True
-    assert window._fuzzy_tree_enabled(profile) is False
+    assert window._fuzzy_tree_enabled(profile) is True
     profile.transfer.whole_file = False
 
     monkeypatch.setattr(

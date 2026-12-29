@@ -74,8 +74,14 @@ def _fuzzy_tree_arguments(profile: SyncProfile, fuzzy_tree: bool) -> list[str]:
     return []
 
 
+def fuzzy_tree_effective(profile: SyncProfile, fuzzy_tree: bool) -> bool:
+    """Whether the run uses fuzzy-tree, so whole-file must be overridden."""
+    return bool(fuzzy_tree and profile.transfer.fuzzy_tree)
+
+
 def _common_arguments(
     profile: SyncProfile, *, filter_file: Path | None = None,
+    fuzzy_tree: bool = False,
 ) -> list[str]:
     messages = validate_profile(profile)
     if has_errors(messages):
@@ -99,7 +105,12 @@ def _common_arguments(
 
     if transfer.copy_links:
         args.append("--copy-links")
-    if transfer.whole_file:
+    if fuzzy_tree_effective(profile, fuzzy_tree):
+        # Local rsync implies --whole-file, which disables delta transfer and
+        # most fuzzy-tree gains. Say so explicitly; a profile whole-file
+        # request cannot override fuzzy-tree.
+        args.append("--no-whole-file")
+    elif transfer.whole_file:
         args.append("--whole-file")
     if transfer.relative:
         args.append("--relative")
@@ -189,7 +200,11 @@ def build_compare_spec(
     if remote_shell is not None:
         args.extend(("-e", remote_shell))
     args.extend(_fuzzy_tree_arguments(profile, fuzzy_tree))
-    args.extend(_common_arguments(profile, filter_file=filter_file))
+    args.extend(
+        _common_arguments(
+            profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree
+        )
+    )
     # A one-way preview must inventory destination-only objects even when the
     # execution profile is configured to keep them. Dry-run makes this safe.
     # The parser labels them DESTINATION_ONLY unless deletion is enabled.
@@ -262,7 +277,11 @@ def _sync_arguments(
     args.extend(_fuzzy_tree_arguments(profile, fuzzy_tree))
     if profile.backup.enabled:
         args.append("--info=backup1")
-    args.extend(_common_arguments(profile, filter_file=filter_file))
+    args.extend(
+        _common_arguments(
+            profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree
+        )
+    )
     args.extend(("--", profile.source.rsync_operand(), profile.destination.rsync_operand()))
     return args
 

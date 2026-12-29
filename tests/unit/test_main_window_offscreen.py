@@ -523,6 +523,10 @@ def test_verification_reuses_fresh_comparison() -> None:
         Change("file.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f.st......")
     ]
     window._comparison_finished(CompareResult(ParseResult(changes, []), "", 0))
+    # Finish the metadata phase so only the verification controls remain.
+    window._metadata_pending = False
+    window._metadata_token = 0
+    window._refresh_cancel_enabled()
 
     class RejectProcess:
         def validate(self, *_args, **_kwargs):
@@ -561,6 +565,9 @@ def test_verification_can_be_cancelled() -> None:
         Change("file.txt", ChangeAction.UPDATE_CONTENT, ObjectKind.FILE, ">f.st......")
     ]
     window._comparison_finished(CompareResult(ParseResult(changes, []), "", 0))
+    window._metadata_pending = False
+    window._metadata_token = 0
+    window._refresh_cancel_enabled()
     window._plan_validation_started()
     assert window.cancel_button.isEnabled()
     window._plan_validation_cancelled()
@@ -2679,6 +2686,106 @@ def test_cancel_gives_immediate_feedback() -> None:
     assert window.status_edit.text() == "Cancelling..."
     assert window.status_edit.text() == "Cancelling..."
     assert not window.cancel_button.isEnabled()
+    window.close()
+    application.processEvents()
+
+
+def test_cancel_stops_a_running_compare(monkeypatch, tmp_path) -> None:
+    import time
+
+    application = app()
+    app_settings().clear()
+    source = tmp_path / "src"
+    destination = tmp_path / "dst"
+    source.mkdir()
+    destination.mkdir()
+    script = tmp_path / "rsync"
+    script.write_text(
+        "#!/bin/sh\n"
+        "sleep 10\n"
+        "echo '>f+++++++++|qpy-rsync|1|qpy-rsync||qpy-rsync|a.txt'\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ.get('PATH', '')}")
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    window.source_edit.setText(str(source) + "/")
+    window.destination_edit.setText(str(destination) + "/")
+    window.compare_button.click()
+    application.processEvents()
+    assert window.cancel_button.isEnabled()
+    window.cancel_button.click()
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        application.processEvents()
+        if window.status_edit.text() == "Comparison cancelled":
+            break
+        time.sleep(0.01)
+    assert window.status_edit.text() == "Comparison cancelled"
+    assert "STATE comparison-cancelled" in window.log.toPlainText()
+    assert window.compare_button.isEnabled()
+    assert not window.cancel_button.isEnabled()
+    assert not window.progress_bar.isVisible()
+    window.close()
+    application.processEvents()
+
+
+def test_cancel_stops_compare_metadata_and_inventory_phases() -> None:
+    from PySide6.QtWidgets import QProgressBar
+
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+
+    class FakeBackgroundService:
+        def __init__(self) -> None:
+            self.cancelled = False
+
+        def cancel(self) -> None:
+            self.cancelled = True
+
+    metadata = FakeBackgroundService()
+    preload = FakeBackgroundService()
+    inventory = FakeBackgroundService()
+    window._metadata_service = metadata  # type: ignore[assignment]
+    window._source_preload_service = preload  # type: ignore[assignment]
+    window._inventory_service = inventory  # type: ignore[assignment]
+    window._operation_active = False
+    window._last_compare_count = 2
+    window._comparison_announced = False
+
+    # Cancel the destination metadata listing: the comparison completes
+    # without destination sizes/dates instead of staying blocked.
+    window._metadata_token = 7
+    window._source_preload_token = 8
+    window._metadata_pending = True
+    window._refresh_cancel_enabled()
+    assert window.cancel_button.isEnabled()
+    window._cancel_active_operation()
+    assert metadata.cancelled and preload.cancelled
+    assert window._metadata_token == 0 and window._source_preload_token == 0
+    assert not window._metadata_pending
+    assert not window.cancel_button.isEnabled()
+    assert not window.progress_bar.isVisible()
+    assert "destination metadata listing cancelled" in window.log.toPlainText().lower()
+    assert "destination metadata cancelled" in window.status_edit.text()
+    assert "STATE comparison-complete" in window.log.toPlainText()
+
+    # Cancel the unchanged-inventory listing.
+    window._inventory_token = 9
+    window._inventory_pending_key = "pending"
+    window.show_unchanged.setChecked(True)
+    window._refresh_cancel_enabled()
+    assert window.cancel_button.isEnabled()
+    window._cancel_active_operation()
+    assert inventory.cancelled
+    assert window._inventory_token == 0
+    assert window._inventory_pending_key is None
+    assert not window.cancel_button.isEnabled()
+    assert "inventory listing cancelled" in window.log.toPlainText().lower()
+    assert isinstance(window.progress_bar, QProgressBar)
     window.close()
     application.processEvents()
 

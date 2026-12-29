@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
+import time
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Callable, Iterable
@@ -39,10 +41,22 @@ def _parse_time(date: str, time: str) -> str:
     return f"{date}-{time}"
 
 
+class InventoryCancelled(Exception):
+    """Raised when a listing is stopped because its task was cancelled."""
+
+
+def _cancel_kwargs(
+    cancel_event: threading.Event | None,
+) -> dict[str, threading.Event]:
+    return {"cancel_event": cancel_event} if cancel_event is not None else {}
+
+
 def inventory_paths(
     endpoint: Endpoint,
     profile: SyncProfile | None = None,
     progress: Callable[[int], None] | None = None,
+    *,
+    cancel_event: threading.Event | None = None,
 ) -> dict[str, InventoryEntry]:
     operand = endpoint.rsync_operand()
     if not operand.endswith("/"):
@@ -63,42 +77,76 @@ def inventory_paths(
             text=True,
             env=environment,
         )
+        watcher: threading.Thread | None = None
+        if cancel_event is not None:
+            def stop_on_cancel() -> None:
+                while process.poll() is None:
+                    if cancel_event.wait(0.1):
+                        try:
+                            process.terminate()
+                        except OSError:
+                            return
+                        deadline = time.monotonic() + 3.0
+                        while (
+                            process.poll() is None
+                            and time.monotonic() < deadline
+                        ):
+                            time.sleep(0.05)
+                        if process.poll() is None:
+                            try:
+                                process.kill()
+                            except OSError:
+                                pass
+                        return
+
+            watcher = threading.Thread(target=stop_on_cancel, daemon=True)
+            watcher.start()
         paths: dict[str, InventoryEntry] = {}
         assert process.stdout is not None
-        for line in process.stdout:
-            # split(None, 4) keeps the trailing newline inside the last field,
-            # so drop it first; everything else stays a single split call.
-            parts = line.rstrip("\r\n").split(None, 4)
-            if len(parts) < 5:
-                continue
-            mode = parts[0]
-            if mode[0] not in "-dlcpsDL":
-                # "sending ..." / "sent ..." summary lines.
-                continue
-            path = parts[4].rstrip("/")
-            if not path or path in (".", "./"):
-                continue
-            kind = ObjectKind.FILE
-            link_target: str | None = None
-            if mode[0] in "lL":
-                kind = ObjectKind.SYMLINK
-                arrow = path.find(" -> ")
-                if arrow >= 0:
-                    link_target = path[arrow + 4 :]
-                    path = path[:arrow]
-            elif mode[0] in "dD":
-                kind = ObjectKind.DIRECTORY
-            if not path:
-                continue
-            paths[path] = InventoryEntry(
-                kind=kind,
-                size=_parse_size(parts[1]),
-                modified_time=f"{parts[2]}-{parts[3]}",
-                link_target=link_target,
-            )
-            if progress is not None and len(paths) % 500 == 0:
-                progress(len(paths))
-        process.wait()
+        try:
+            for line in process.stdout:
+                if cancel_event is not None and cancel_event.is_set():
+                    break
+                # split(None, 4) keeps the trailing newline inside the last field,
+                # so drop it first; everything else stays a single split call.
+                parts = line.rstrip("\r\n").split(None, 4)
+                if len(parts) < 5:
+                    continue
+                mode = parts[0]
+                if mode[0] not in "-dlcpsDL":
+                    # "sending ..." / "sent ..." summary lines.
+                    continue
+                path = parts[4].rstrip("/")
+                if not path or path in (".", "./"):
+                    continue
+                kind = ObjectKind.FILE
+                link_target: str | None = None
+                if mode[0] in "lL":
+                    kind = ObjectKind.SYMLINK
+                    arrow = path.find(" -> ")
+                    if arrow >= 0:
+                        link_target = path[arrow + 4 :]
+                        path = path[:arrow]
+                elif mode[0] in "dD":
+                    kind = ObjectKind.DIRECTORY
+                if not path:
+                    continue
+                paths[path] = InventoryEntry(
+                    kind=kind,
+                    size=_parse_size(parts[1]),
+                    modified_time=f"{parts[2]}-{parts[3]}",
+                    link_target=link_target,
+                )
+                if progress is not None and len(paths) % 500 == 0:
+                    progress(len(paths))
+        finally:
+            if process.stdout is not None:
+                process.stdout.close()
+            process.wait()
+            if watcher is not None:
+                watcher.join(timeout=0.2)
+        if cancel_event is not None and cancel_event.is_set():
+            raise InventoryCancelled()
     if progress is not None:
         progress(len(paths))
     return paths
@@ -127,6 +175,8 @@ def gather_inventory(
     progress: Callable[[str, int], None] | None = None,
     destination_paths: dict[str, InventoryEntry] | None = None,
     source_paths: dict[str, InventoryEntry] | None = None,
+    *,
+    cancel_event: threading.Event | None = None,
 ) -> InventoryResult:
     """List both trees and report the unchanged objects and the metadata.
 
@@ -160,12 +210,16 @@ def gather_inventory(
     def list_destination():
         with timed("inventory.destination_listing"):
             return inventory_paths(
-                profile.destination, profile, destination_progress
+                profile.destination, profile, destination_progress,
+                **_cancel_kwargs(cancel_event),
             )
 
     def list_source():
         with timed("inventory.source_listing"):
-            return inventory_paths(profile.source, profile, source_progress)
+            return inventory_paths(
+                profile.source, profile, source_progress,
+                **_cancel_kwargs(cancel_event),
+            )
 
     need_destination = destination_paths is None
     need_source = source_paths is None
@@ -246,13 +300,17 @@ def gather_source_paths(
     profile,
     _changed: Iterable[Change] | None = None,
     progress: Callable[[str, int], None] | None = None,
+    *,
+    cancel_event: threading.Event | None = None,
 ) -> InventoryResult:
     """List only the source, to be held until a user asks for unchanged items."""
     callback = (
         (lambda count: progress("Source", count)) if progress is not None else None
     )
     with timed("inventory.source_listing"):
-        paths = inventory_paths(profile.source, profile, callback)
+        paths = inventory_paths(
+            profile.source, profile, callback, **_cancel_kwargs(cancel_event)
+        )
     return InventoryResult(
         unchanged=[],
         destination_metadata={},
@@ -277,6 +335,8 @@ def gather_destination_metadata(
     changed: Iterable[Change],
     progress: Callable[[str, int], None] | None = None,
     two_pass: bool = False,
+    *,
+    cancel_event: threading.Event | None = None,
 ) -> InventoryResult:
     """List the destination only, for the size and date of its objects.
 
@@ -317,7 +377,8 @@ def gather_destination_metadata(
     unfiltered.filters = []
     with timed("inventory.destination_listing"):
         entries = inventory_paths(
-            profile.destination, profile if two_pass else unfiltered, callback
+            profile.destination, profile if two_pass else unfiltered, callback,
+            **_cancel_kwargs(cancel_event),
         )
     metadata = {
         path: (entry.size, entry.modified_time)
@@ -327,7 +388,10 @@ def gather_destination_metadata(
     if two_pass:
         missing = paths - metadata.keys()
         if missing:
-            extra = inventory_paths(profile.destination, unfiltered, callback)
+            extra = inventory_paths(
+                profile.destination, unfiltered, callback,
+                **_cancel_kwargs(cancel_event),
+            )
             for path, entry in extra.items():
                 if path in missing:
                     metadata[path] = (entry.size, entry.modified_time)
