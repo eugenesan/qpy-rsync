@@ -30,6 +30,9 @@ _VERSION_CACHE: dict[str, str] = {}
 _REJECTED_OPTION = re.compile(
     r"--(fuzzy-tree(?:-extended|-link)?): unknown option"
 )
+_BASELINE_FILTER_REFUSAL = re.compile(
+    r"--fuzzy-tree cannot be combined with (?:receiver )?filters"
+)
 
 
 def resolved_program(program: str) -> str:
@@ -124,6 +127,11 @@ def rejected_fuzzy_tree_option(exit_code: int, stderr_text: str) -> str | None:
         return None
     match = _REJECTED_OPTION.search(stderr_text)
     return match.group(1) if match else None
+
+
+def fuzzy_tree_baseline_filter_refused(stderr_text: str) -> bool:
+    """Upstream 3.5.3 baseline --fuzzy-tree rejects receiver filters."""
+    return _BASELINE_FILTER_REFUSAL.search(stderr_text) is not None
 
 
 def is_fuzzy_tree_unknown_option(exit_code: int, stderr_text: str) -> bool:

@@ -955,6 +955,9 @@ editor checkbox while fuzzy-tree is selected), supports the fork's
 `--fuzzy-tree-extended` and opt-in `--fuzzy-tree-link` modes with staged
 remote fallback, compare cancellation covers the metadata and inventory
 listing phases, and the viewer keeps focus and answers Esc after failed runs
-in both apps. qpy counts: legacy suite 719 passed; hybrid suite 714 passed
-with the same five pre-existing failures. qt-rsync keeps 80 core and 195 UI
-cases.
+in both apps. Remote rejection now stops at extended (upstream baseline
+`--fuzzy-tree` is avoided, including its receiver-filter refusal); the
+profile editor hint is fully sized and its dropdown highlights the current
+selection; and cancelled runs no longer journal spurious crash errors. qpy
+counts: legacy suite 720 passed; hybrid suite 715 passed with the same five
+pre-existing failures. qt-rsync keeps 80 core and 196 UI cases.

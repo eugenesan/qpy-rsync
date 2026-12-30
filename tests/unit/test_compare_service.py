@@ -224,16 +224,11 @@ def test_compare_retries_link_then_extended_then_tree_when_remote_rejects() -> N
         ProcessResult(12, "", "rsync: on remote machine: --fuzzy-tree-extended: unknown option")
     )
     assert extended_unavailable == [True]
-    assert "--fuzzy-tree-extended" not in started_specs[2].arguments  # type: ignore[attr-defined]
-    assert "--fuzzy-tree" in started_specs[2].arguments  # type: ignore[attr-defined]
-    assert "--fuzzy-tree-link" not in started_specs[2].arguments  # type: ignore[attr-defined]
-
-    service._finish(
-        ProcessResult(12, "", "rsync: on remote machine: --fuzzy-tree: unknown option")
-    )
     assert tree_unavailable == [True]
-    assert "--fuzzy-tree" not in started_specs[3].arguments  # type: ignore[attr-defined]
-    assert len(started_specs) == 4
+    assert "--fuzzy-tree-extended" not in started_specs[2].arguments  # type: ignore[attr-defined]
+    assert "--fuzzy-tree" not in started_specs[2].arguments  # type: ignore[attr-defined]
+    assert "--fuzzy-tree-link" not in started_specs[2].arguments  # type: ignore[attr-defined]
+    assert len(started_specs) == 3
     # A repeat rejection of an already-downgraded stage does not loop.
     errors: list[str] = []
     service.on_error = errors.append
@@ -241,7 +236,42 @@ def test_compare_retries_link_then_extended_then_tree_when_remote_rejects() -> N
         ProcessResult(12, "", "rsync: on remote machine: --fuzzy-tree: unknown option")
     )
     assert errors
-    assert len(started_specs) == 4
+    assert len(started_specs) == 3
+
+
+def test_compare_drops_tree_when_upstream_baseline_refuses_filters() -> None:
+    from qpy_rsync.core.enums import EndpointKind
+    from qpy_rsync.core.models import Endpoint, SyncProfile
+
+    app()
+    service = CompareService()
+    diagnostics: list[str] = []
+    unavailable: list[bool] = []
+    service.on_diagnostic = diagnostics.append
+    service.on_fuzzy_unavailable = lambda: unavailable.append(True)
+    service.on_log = lambda _t: None
+    service.on_items = lambda _c: None
+    started_specs: list[object] = []
+    service._runner.start = lambda spec: started_specs.append(spec)  # type: ignore[method-assign]
+    profile = SyncProfile(
+        "remote",
+        Endpoint(EndpointKind.LOCAL, "/src/"),
+        Endpoint(EndpointKind.SSH, "/dst/", host="nas"),
+    )
+    profile.transfer.fuzzy_tree = True
+    profile.filters = []
+    service.compare(profile, fuzzy_tree=True, fuzzy_tree_extended=True)
+    assert "--fuzzy-tree-extended" in started_specs[0].arguments  # type: ignore[attr-defined]
+    message = (
+        "rsync: on remote machine: --fuzzy-tree cannot be combined with "
+        "filters, --files-from or directory markers"
+    )
+    service._finish(ProcessResult(12, "", message))
+    assert unavailable == [True]
+    assert len(started_specs) == 2
+    assert "--fuzzy-tree" not in started_specs[1].arguments  # type: ignore[attr-defined]
+    assert "--fuzzy-tree-extended" not in started_specs[1].arguments  # type: ignore[attr-defined]
+    assert any("only has baseline --fuzzy-tree" in line for line in diagnostics)
 
 
 def test_compare_journals_remote_support_on_success() -> None:

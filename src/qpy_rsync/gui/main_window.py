@@ -93,6 +93,7 @@ from qpy_rsync.backend.inventory import (
 from qpy_rsync.backend.process_runner import ProcessState
 from qpy_rsync.backend.rsync_capabilities import (
     clear_cache as clear_rsync_capability_cache,
+    fuzzy_tree_baseline_filter_refused,
     fuzzy_tree_capabilities,
     rejected_fuzzy_tree_option,
     resolved_program,
@@ -5239,6 +5240,8 @@ class MainWindow(QMainWindow):
         exit_code = int(getattr(self._sync_service, "last_exit_code", 0) or 0)
         stderr = str(getattr(self._sync_service, "last_stderr", "") or message)
         stage = rejected_fuzzy_tree_option(exit_code, stderr)
+        if stage is None and fuzzy_tree_baseline_filter_refused(stderr):
+            stage = "fuzzy-tree-baseline-filter"
         if stage is None or stage in self._fuzzy_tree_retried_stages:
             return False
         dry_run = bool(getattr(self, "_sync_retry_dry_run", False))
@@ -5257,23 +5260,43 @@ class MainWindow(QMainWindow):
                 + ("the dry run " if dry_run else "")
                 + "without inode sharing."
             )
+        elif stage == "fuzzy-tree-baseline-filter":
+            self._fuzzy_tree_retried_stages.add(stage)
+            self._fuzzy_tree_requested = False
+            self._fuzzy_tree_extended_requested = False
+            self._fuzzy_tree_link_requested = False
+            self._fuzzy_tree_unavailable = True
+            self._append_log(
+                "Remote rsync only has baseline --fuzzy-tree, which cannot "
+                "be combined with filters; repeating "
+                + ("the dry run " if dry_run else "")
+                + "without tree matching."
+            )
+            self._set_progress_status(
+                "Remote rsync only has baseline --fuzzy-tree; repeating "
+                + ("the dry run " if dry_run else "")
+                + "without tree matching."
+            )
         elif stage == "fuzzy-tree-extended":
             if not self._fuzzy_tree_extended_requested:
                 return False
             self._fuzzy_tree_retried_stages.add(stage)
+            self._fuzzy_tree_requested = False
             self._fuzzy_tree_extended_requested = False
             self._fuzzy_tree_extended_unavailable = True
+            self._fuzzy_tree_unavailable = True
             if self._fuzzy_tree_link_requested:
                 self._fuzzy_tree_link_requested = False
                 self._fuzzy_tree_link_unavailable = True
             self._append_log(
-                "Remote rsync lacks --fuzzy-tree-extended; repeating without "
-                "extended behavior."
+                "Remote rsync lacks --fuzzy-tree-extended; repeating "
+                + ("the dry run " if dry_run else "")
+                + "without tree matching."
             )
             self._set_progress_status(
                 "Remote rsync has no --fuzzy-tree-extended; repeating "
                 + ("the dry run " if dry_run else "")
-                + "without extended behavior."
+                + "without tree matching."
             )
         elif stage == "fuzzy-tree":
             self._fuzzy_tree_retried_stages.add(stage)

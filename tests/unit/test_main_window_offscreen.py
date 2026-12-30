@@ -2725,6 +2725,7 @@ def test_cancel_stops_a_running_compare(monkeypatch, tmp_path) -> None:
         time.sleep(0.01)
     assert window.status_edit.text() == "Comparison cancelled"
     assert "STATE comparison-cancelled" in window.log.toPlainText()
+    assert "Process error" not in window.log.toPlainText()
     assert window.compare_button.isEnabled()
     assert not window.cancel_button.isEnabled()
     assert not window.progress_bar.isVisible()

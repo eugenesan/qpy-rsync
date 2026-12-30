@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from PySide6.QtCore import QUrl, Qt
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QRect, QUrl, Qt
+from PySide6.QtGui import QDesktopServices, QFontMetrics
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -47,6 +48,18 @@ def _rsync_tip(widget, option: str, explanation: str) -> None:
     widget.setToolTip(f"{option}\n{explanation}")
 
 
+class _FuzzyBasisCombo(QComboBox):
+    """Keep the popup highlight on the currently selected fuzzy basis."""
+
+    def showPopup(self) -> None:
+        index = self.currentIndex()
+        if index >= 0:
+            model_index = self.model().index(index, 0)
+            self.view().setCurrentIndex(model_index)
+            self.view().scrollTo(model_index)
+        super().showPopup()
+
+
 class ProfileEditorDialog(QDialog):
     """Edit the settings a profile owns that the main toolbar cannot show."""
 
@@ -67,7 +80,7 @@ class ProfileEditorDialog(QDialog):
         self.checksum = QCheckBox("Compare files by checksum")
         self.partial_dir = QCheckBox("Keep partial files in .rsync-partial")
         self.inplace = QCheckBox("Update files in place")
-        self.fuzzy_combo = QComboBox(self)
+        self.fuzzy_combo = _FuzzyBasisCombo(self)
         self.fuzzy_combo.setObjectName("fuzzy-combo")
         self.fuzzy_combo.addItem("Off", 0)
         self.fuzzy_combo.addItem("--fuzzy (same directory)", 1)
@@ -82,9 +95,13 @@ class ProfileEditorDialog(QDialog):
         fuzzy_index = self.fuzzy_combo.findData(fuzzy_current)
         if fuzzy_index >= 0:
             self.fuzzy_combo.setCurrentIndex(fuzzy_index)
+        self.fuzzy_combo.setMinimumHeight(self.fuzzy_combo.sizeHint().height())
         self.fuzzy_hint = QLabel("", self)
         self.fuzzy_hint.setObjectName("fuzzy-hint")
         self.fuzzy_hint.setWordWrap(True)
+        self.fuzzy_hint.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum
+        )
         self.whole_file = QCheckBox("Use whole-file transfers")
         self.fuzzy_tree_link = QCheckBox(
             "Share inodes for tree matches (--fuzzy-tree-link)"
@@ -329,6 +346,22 @@ class ProfileEditorDialog(QDialog):
                 "No fuzzy basis search. --fuzzy-tree can find moved or "
                 "renamed files and keeps all delete timings."
             )
+        self._fit_fuzzy_hint()
+
+    def _fit_fuzzy_hint(self) -> None:
+        """Reserve the wrapped hint height so the next row never overlaps it."""
+        width = max(200, self.width() - 80)
+        metrics = QFontMetrics(self.fuzzy_hint.font())
+        bounds = metrics.boundingRect(
+            QRect(0, 0, width, 100000),
+            Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft,
+            self.fuzzy_hint.text(),
+        )
+        self.fuzzy_hint.setMinimumHeight(bounds.height() + 2)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._fit_fuzzy_hint()
 
     def _apply_tooltips(self) -> None:
         """Show the rsync option behind every setting that adds one."""

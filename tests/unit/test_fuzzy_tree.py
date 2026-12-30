@@ -214,6 +214,16 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     # Link sharing is opt-in and disabled without tree matching.
     assert dialog.fuzzy_tree_link.isEnabled()
     assert dialog.fuzzy_tree_link.isChecked() is False
+    dialog.show()
+    application.processEvents()
+    assert dialog.fuzzy_hint.geometry().bottom() < dialog.whole_file.geometry().top()
+    assert dialog.fuzzy_hint.height() >= dialog.fuzzy_hint.heightForWidth(
+        dialog.fuzzy_hint.width()
+    )
+    dialog.fuzzy_combo.showPopup()
+    application.processEvents()
+    assert dialog.fuzzy_combo.view().currentIndex().row() == 2
+    dialog.fuzzy_combo.hidePopup()
 
     dialog.fuzzy_combo.setCurrentIndex(dialog.fuzzy_combo.findData(1))
     assert dialog.delete_timing.currentData() == DeleteTiming.AFTER
@@ -357,24 +367,40 @@ def test_remote_unknown_option_retries_once_without_fuzzy_tree(
     assert window._fuzzy_tree_link_unavailable is True
     assert "lacks --fuzzy-tree-link" in window.log.toPlainText()
 
-    # Extended rejection then drops extended and retries with plain tree.
+    # Extended rejection drops all remote tree matching instead of using
+    # upstream baseline --fuzzy-tree (which ignores extended/link or refuses
+    # receiver filters).
     window._sync_service.last_stderr = "rsync: --fuzzy-tree-extended: unknown option"
     window._sync_error("rsync: --fuzzy-tree-extended: unknown option")
-    assert calls[-1]["fuzzy_tree"] is True
-    assert calls[-1]["fuzzy_tree_extended"] is False
-    assert calls[-1]["fuzzy_tree_link"] is False
-    assert window._fuzzy_tree_extended_unavailable is True
-    assert "lacks --fuzzy-tree-extended" in window.log.toPlainText()
-
-    # Plain tree rejection drops all tree matching.
-    window._sync_service.last_stderr = "rsync: --fuzzy-tree: unknown option"
-    window._sync_error("rsync: --fuzzy-tree: unknown option")
     assert calls[-1]["fuzzy_tree"] is False
     assert calls[-1]["fuzzy_tree_extended"] is False
     assert calls[-1]["fuzzy_tree_link"] is False
     assert calls[-1]["dry_run"] is True
+    assert window._fuzzy_tree_extended_unavailable is True
     assert window._fuzzy_tree_unavailable is True
-    assert "repeating the dry run without it" in window.log.toPlainText()
+    assert "lacks --fuzzy-tree-extended" in window.log.toPlainText()
+
+    # An upstream 3.5.3 receiver only has baseline --fuzzy-tree and refuses
+    # receiver filters: drop tree matching and retry without it.
+    window._fuzzy_tree_requested = True
+    window._fuzzy_tree_extended_requested = True
+    window._fuzzy_tree_link_requested = False
+    window._fuzzy_tree_unavailable = False
+    window._fuzzy_tree_extended_unavailable = False
+    window._fuzzy_tree_retried_stages = set()
+    baseline_message = (
+        "rsync: on remote machine: --fuzzy-tree cannot be combined with "
+        "filters, --files-from or directory markers"
+    )
+    window._sync_service.last_exit_code = 12
+    window._sync_service.last_stderr = baseline_message
+    window._sync_error(baseline_message)
+    assert calls[-1]["fuzzy_tree"] is False
+    assert calls[-1]["fuzzy_tree_extended"] is False
+    assert calls[-1]["fuzzy_tree_link"] is False
+    assert window._fuzzy_tree_unavailable is True
+    assert "only has baseline --fuzzy-tree" in window.log.toPlainText()
+    assert "without tree matching" in window.log.toPlainText()
 
     window._baseline_profile = window._profile()
     window.close()

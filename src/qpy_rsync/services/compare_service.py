@@ -11,7 +11,10 @@ from qpy_rsync.backend.process_runner import (
     ProcessState,
     QtProcessRunner,
 )
-from qpy_rsync.backend.rsync_capabilities import rejected_fuzzy_tree_option
+from qpy_rsync.backend.rsync_capabilities import (
+    fuzzy_tree_baseline_filter_refused,
+    rejected_fuzzy_tree_option,
+)
 from qpy_rsync.backend.tree_basis import parse_tree_basis_line
 from qpy_rsync.backend.rsync_command import build_compare_spec
 from qpy_rsync.core.enums import EndpointKind
@@ -154,14 +157,23 @@ class CompareService:
     def _retry_fuzzy_tree_if_rejected(
         self, exit_code: int, stderr_text: str
     ) -> bool:
-        """Step down link -> extended -> plain -> off once per remote stage."""
+        """Step down link -> extended -> off; never use upstream plain tree."""
         if self._compare_profile is None:
             return False
         option = rejected_fuzzy_tree_option(exit_code, stderr_text)
+        if option is None and fuzzy_tree_baseline_filter_refused(stderr_text):
+            option = "fuzzy-tree-baseline-filter"
         if (
             option is None
             or option in self._fuzzy_tree_retried_options
-            or not self._fuzzy_option_active(option)
+            or (
+                option != "fuzzy-tree-baseline-filter"
+                and not self._fuzzy_option_active(option)
+            )
+            or (
+                option == "fuzzy-tree-baseline-filter"
+                and not self._fuzzy_tree_requested
+            )
         ):
             return False
         self._fuzzy_tree_retried_options.add(option)
@@ -172,15 +184,27 @@ class CompareService:
                 "Remote rsync lacks --fuzzy-tree-link; repeating without "
                 "inode sharing."
             )
+        elif option == "fuzzy-tree-baseline-filter":
+            self._fuzzy_tree_requested = False
+            self._fuzzy_tree_extended_requested = False
+            self._fuzzy_tree_link_requested = False
+            self.on_fuzzy_unavailable()
+            self.on_diagnostic(
+                "Remote rsync only has baseline --fuzzy-tree, which cannot "
+                "be combined with filters; repeating the comparison without "
+                "tree matching."
+            )
         elif option == "fuzzy-tree-extended":
+            self._fuzzy_tree_requested = False
             self._fuzzy_tree_extended_requested = False
             if self._fuzzy_tree_link_requested:
                 self._fuzzy_tree_link_requested = False
                 self.on_fuzzy_link_unavailable()
             self.on_fuzzy_extended_unavailable()
+            self.on_fuzzy_unavailable()
             self.on_diagnostic(
-                "Remote rsync lacks --fuzzy-tree-extended; repeating without "
-                "extended behavior."
+                "Remote rsync lacks --fuzzy-tree-extended; repeating the "
+                "comparison without tree matching."
             )
         else:
             self._fuzzy_tree_requested = False

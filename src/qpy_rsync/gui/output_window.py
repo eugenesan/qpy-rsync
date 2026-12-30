@@ -175,6 +175,8 @@ def log_line_format(line: str, palette, action_colours) -> QTextCharFormat:
         )
         or "does not support tree-basis detection" in lowered
         or "lacks --fuzzy-tree" in lowered
+        or "cannot be combined with filters" in lowered
+        or "only has baseline --fuzzy-tree" in lowered
     ):
         set_colour(QColor("#B45309"))
         return fmt

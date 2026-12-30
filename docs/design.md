@@ -424,9 +424,11 @@ extended over plain `--fuzzy-tree`, always adds `--info=copy1`, and passes
 `--no-whole-file` (overriding a profile whole-file choice) because local
 rsync implies `--whole-file` and would otherwise cancel most fuzzy-tree's
 delta/basis search. When a remote receiver rejects a forwarded option the
-run steps down link -> extended -> plain -> off once per stage and remembers
-the peer for the session. Tree-basis advisory lines are aggregated into one
-`Tree basis: ...` journal summary per run.
+run steps down link -> extended and then drops tree matching rather than
+using upstream 3.5.3's limited baseline (which ignores extended/link or
+refuses receiver filters), remembering the peer for the session. Tree-basis
+advisory lines are aggregated into one `Tree basis: ...` journal summary per
+run.
 
 ## 9. Profiles and persistent settings
 
