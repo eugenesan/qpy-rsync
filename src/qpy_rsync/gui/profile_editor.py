@@ -242,6 +242,7 @@ class ProfileEditorDialog(QDialog):
 
         self.fuzzy_combo.currentIndexChanged.connect(self._sync_fuzzy_delete_timing)
         self.fuzzy_tree_link.toggled.connect(self._sync_fuzzy_delete_timing)
+        self.whole_file.toggled.connect(self._sync_fuzzy_delete_timing)
         self._sync_fuzzy_delete_timing()
         self._apply_tooltips()
 
@@ -315,7 +316,6 @@ class ProfileEditorDialog(QDialog):
                 self.delete_timing.setCurrentIndex(index)
         self.delete_timing.setEnabled(not forced)
         tree = self._fuzzy_choice() in (2, 3)
-        self.whole_file.setEnabled(not tree)
         self.fuzzy_tree_link.setEnabled(tree)
         if not tree:
             self.fuzzy_tree_link.setChecked(False)
@@ -327,6 +327,17 @@ class ProfileEditorDialog(QDialog):
                 "backups). Use --fuzzy-tree alone to keep Before/During/Delay."
             )
         elif tree:
+            if self.whole_file.isChecked():
+                whole_note = (
+                    " --whole-file is enabled: files are copied whole instead "
+                    "of using delta transfer, while tree matching still finds "
+                    "moved or renamed files."
+                )
+            else:
+                whole_note = (
+                    " --no-whole-file keeps delta transfer available on local "
+                    "copies; enable whole-file to pass --whole-file instead."
+                )
             link_note = (
                 " --fuzzy-tree-link is enabled: exact extraneous matches can "
                 "be hard-linked with --delete, and same-size/same-second "
@@ -336,10 +347,7 @@ class ProfileEditorDialog(QDialog):
             )
             self.fuzzy_hint.setText(
                 "Basis deletions are deferred; the selected delete timing "
-                "remains in effect. Whole-file transfers are disabled: local "
-                "rsync implies --whole-file, which would cancel the "
-                "--fuzzy-tree delta transfer, so the command uses "
-                "--no-whole-file." + link_note
+                "remains in effect." + whole_note + link_note
             )
         else:
             self.fuzzy_hint.setText(
@@ -413,7 +421,7 @@ class ProfileEditorDialog(QDialog):
                 "Keep interrupted transfers in a side folder so they can resume.",
             ),
             (self.inplace, "--inplace", "Write updated files directly instead of replacing them. With --fuzzy-tree-link, exact matches are not linked in place."),
-            (self.whole_file, "--whole-file / --no-whole-file", "Copy whole files instead of using delta transfer. Local rsync uses whole-file by default; fuzzy-tree disables it with --no-whole-file so the delta/basis search can work."),
+            (self.whole_file, "--whole-file / --no-whole-file", "Copy whole files instead of using delta transfer. Local rsync uses whole-file by default; fuzzy-tree passes --no-whole-file so the delta/basis search can work, but an explicit whole-file choice wins and passes --whole-file."),
             (
                 self.fuzzy_tree_link,
                 "--fuzzy-tree-link",

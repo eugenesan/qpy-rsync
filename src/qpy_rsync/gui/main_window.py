@@ -4705,6 +4705,9 @@ class MainWindow(QMainWindow):
         self._execution_gate.selection_changed(included=summary.included)
 
     def _validate_selected_plan(self) -> None:
+        if self._operation_busy():
+            self._reject_overlapping_operation()
+            return
         self._backup_changed()
         if self._plan_stale:
             with timed("verify.plan_rebuild"):
@@ -4932,6 +4935,13 @@ class MainWindow(QMainWindow):
         return checkbox
 
     def _show_sync_confirmation(self) -> None:
+        if (
+            self._operation_busy()
+            or self._execution_gate.state is ExecutionGateState.CONFIRMING
+            or getattr(self, "_sync_dialog", None) is not None
+        ):
+            self._reject_overlapping_operation()
+            return
         # The backup settings and the plan are checked before the dialog
         # opens, which can take a moment on a large comparison. Show that
         # the button was heard and let the interface repaint.
@@ -5146,6 +5156,27 @@ class MainWindow(QMainWindow):
         self.cancel_button.setEnabled(
             bool(getattr(self, "_operation_active", False))
             or self._background_task_active()
+        )
+
+    def _operation_busy(self) -> bool:
+        """True while a sync, verify, compare or pending cancel is active."""
+        return bool(
+            getattr(self, "_operation_active", False)
+            or getattr(self, "_cancel_requested", False)
+            or self._execution_gate.state
+            in (
+                ExecutionGateState.VERIFYING,
+                ExecutionGateState.EXECUTING,
+            )
+            or self._service.state
+            in (ProcessState.STARTING, ProcessState.RUNNING)
+        )
+
+    def _reject_overlapping_operation(self) -> None:
+        self._set_status(
+            "Another operation is already running; wait for it to finish "
+            "or cancel it first.",
+            "warning",
         )
 
     def _running_service(self) -> object | None:
@@ -5543,6 +5574,17 @@ class MainWindow(QMainWindow):
             self._compare()
 
     def _compare(self) -> None:
+        compare_running = self._service.state in (
+            ProcessState.STARTING,
+            ProcessState.RUNNING,
+        )
+        if (
+            (self._operation_busy() and not compare_running)
+            or self._execution_gate.state is ExecutionGateState.CONFIRMING
+            or getattr(self, "_sync_dialog", None) is not None
+        ):
+            self._reject_overlapping_operation()
+            return
         if not self.preserve_button.isChecked():
             answer = QMessageBox.warning(
                 self,
@@ -5594,8 +5636,6 @@ class MainWindow(QMainWindow):
         # own "STATE comparing" marker below the previous operations.
         self._last_backup_message = None
         self._last_plan_summary = None
-        from qpy_rsync.backend.process_runner import ProcessState
-
         self._compare_generation += 1
         if self._service.state in (ProcessState.STARTING, ProcessState.RUNNING):
             self._service.cancel()

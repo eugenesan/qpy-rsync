@@ -126,15 +126,17 @@ def _common_arguments(
 
     if transfer.copy_links:
         args.append("--copy-links")
-    if fuzzy_tree_effective(
+    if transfer.whole_file:
+        # An explicit whole-file choice wins over fuzzy-tree's default
+        # --no-whole-file (slow disks may prefer whole-file transfers).
+        args.append("--whole-file")
+    elif fuzzy_tree_effective(
         profile, fuzzy_tree, fuzzy_tree_extended, fuzzy_tree_link
     ):
         # Local rsync implies --whole-file, which disables delta transfer and
-        # most fuzzy-tree gains. Say so explicitly; a profile whole-file
-        # request cannot override fuzzy-tree.
+        # most fuzzy-tree gains. Say so explicitly so delta/basis search can
+        # work when whole-file was not requested.
         args.append("--no-whole-file")
-    elif transfer.whole_file:
-        args.append("--whole-file")
     if transfer.relative:
         args.append("--relative")
     args.append("--compress" if transfer.compress else "--no-compress")

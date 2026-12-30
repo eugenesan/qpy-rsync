@@ -421,9 +421,10 @@ local rsync program, its version line and whether each is supported (probed
 from `rsync --OPTION --help`, cached by path, size and mtime). Tree matching
 prefers link (opt-in via the profile's `fuzzy_tree_link` checkbox) over
 extended over plain `--fuzzy-tree`, always adds `--info=copy1`, and passes
-`--no-whole-file` (overriding a profile whole-file choice) because local
-rsync implies `--whole-file` and would otherwise cancel most fuzzy-tree's
-delta/basis search. When a remote receiver rejects a forwarded option the
+`--no-whole-file` unless the profile explicitly selects `--whole-file`, in
+which case the whole-file choice wins (local rsync implies `--whole-file`
+and would otherwise cancel most fuzzy-tree's delta/basis search). When a
+remote receiver rejects a forwarded option the
 run steps down link -> extended and then drops tree matching rather than
 using upstream 3.5.3's limited baseline (which ignores extended/link or
 refuses receiver filters), remembering the peer for the session. Tree-basis

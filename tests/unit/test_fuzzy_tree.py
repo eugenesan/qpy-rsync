@@ -141,20 +141,20 @@ def test_fuzzy_tree_flag_is_sync_only_and_capability_gated() -> None:
     assert "--whole-file" not in plain.arguments
 
 
-def test_fuzzy_tree_overrides_a_profile_whole_file_request() -> None:
+def test_fuzzy_tree_honours_an_explicit_whole_file_request() -> None:
     item = _profile()
     item.transfer.whole_file = True
     sync = build_sync_spec(item, fuzzy_tree=True)
     assert "--fuzzy-tree" in sync.arguments
-    assert "--no-whole-file" in sync.arguments
-    assert "--whole-file" not in sync.arguments
+    assert "--whole-file" in sync.arguments
+    assert "--no-whole-file" not in sync.arguments
 
     compare = build_compare_spec(item, fuzzy_tree=True)
     assert "--fuzzy-tree" in compare.arguments
-    assert "--no-whole-file" in compare.arguments
-    assert "--whole-file" not in compare.arguments
+    assert "--whole-file" in compare.arguments
+    assert "--no-whole-file" not in compare.arguments
 
-    # Without fuzzy-tree the explicit profile choice still applies.
+    # Without fuzzy-tree the explicit choice still applies unchanged.
     plain = build_sync_spec(item, fuzzy_tree=False)
     assert "--whole-file" in plain.arguments
     assert "--no-whole-file" not in plain.arguments
@@ -210,10 +210,17 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     dialog = ProfileEditorDialog(_profile())
     assert dialog.fuzzy_combo.currentData() == 2
     assert dialog.delete_timing.isEnabled()
-    assert not dialog.whole_file.isEnabled()
+    assert dialog.whole_file.isEnabled()
+    assert "--no-whole-file" in dialog.fuzzy_hint.text()
     # Link sharing is opt-in and disabled without tree matching.
     assert dialog.fuzzy_tree_link.isEnabled()
     assert dialog.fuzzy_tree_link.isChecked() is False
+    dialog.whole_file.setChecked(True)
+    assert "--whole-file" in dialog.fuzzy_hint.text()
+    assert "--no-whole-file" not in dialog.fuzzy_hint.text()
+    assert dialog.profile().transfer.whole_file is True
+    dialog.whole_file.setChecked(False)
+    assert "--no-whole-file" in dialog.fuzzy_hint.text()
     dialog.show()
     application.processEvents()
     assert dialog.fuzzy_hint.geometry().bottom() < dialog.whole_file.geometry().top()
@@ -238,7 +245,7 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     assert edited.transfer.delete_timing == DeleteTiming.AFTER
 
     dialog.fuzzy_combo.setCurrentIndex(dialog.fuzzy_combo.findData(3))
-    assert not dialog.whole_file.isEnabled()
+    assert dialog.whole_file.isEnabled()
     assert dialog.fuzzy_tree_link.isEnabled()
     dialog.fuzzy_tree_link.setChecked(True)
     edited = dialog.profile()

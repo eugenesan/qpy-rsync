@@ -3175,6 +3175,50 @@ def test_sync_confirmation_checkbox_value_is_used(monkeypatch) -> None:
     application.processEvents()
 
 
+def test_overlapping_operations_are_rejected(monkeypatch) -> None:
+    from qpy_rsync.core.execution_gate import ExecutionGateState
+    from qpy_rsync.gui import main_window as mw_module
+
+    application = app()
+    app_settings().clear()
+    window = MainWindow()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    _finished_comparison(window)
+    opened: list[bool] = []
+    compared: list[bool] = []
+    verified: list[bool] = []
+
+    class UnexpectedDialog:
+        def __init__(self, *_args, **_kwargs):
+            opened.append(True)
+            raise AssertionError("sync dialog opened during an active operation")
+
+    monkeypatch.setattr(mw_module, "SyncConfirmationDialog", UnexpectedDialog)
+    monkeypatch.setattr(
+        window._service, "compare", lambda *_a, **_k: compared.append(True)
+    )
+    monkeypatch.setattr(
+        window._plan_validation, "validate", lambda *_a, **_k: verified.append(True)
+    )
+    window._operation_active = True
+    window._show_sync_confirmation()
+    window._compare()
+    window._validate_selected_plan()
+    assert not opened
+    assert not compared
+    assert not verified
+    assert "Another operation is already running" in window.log.toPlainText()
+
+    # The execution gate also blocks a new dialog if a sync is already running.
+    window._operation_active = False
+    window._execution_gate._state = ExecutionGateState.EXECUTING
+    window._show_sync_confirmation()
+    assert not opened
+    window.close()
+    application.processEvents()
+
+
 def test_sync_confirmation_adds_enabled_checkbox(monkeypatch) -> None:
     from PySide6.QtWidgets import QCheckBox, QDialog
 
