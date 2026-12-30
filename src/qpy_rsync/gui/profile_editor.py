@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -32,6 +33,41 @@ from .icons import folder_open_icon, open_icon
 from .window_hints import apply_close_only_hints
 
 SECTIONS = ("options", "preservation", "backup", "filters")
+
+_FUZZY_GENERAL_TOOLTIP = (
+    "Choose how rsync finds a similar basis file before transfer. --fuzzy "
+    "looks only in the file's own directory. --fuzzy-tree searches the whole "
+    "destination tree and needs a patched rsync; the startup journal reports "
+    "whether the selected binary supports it and its extended/link variants. "
+    "Both tries the tree first and falls back to --fuzzy; it is rarely needed "
+    "because the tree search also covers the same directory, except when a "
+    "same-directory basis is more than 4x smaller or larger (for example a "
+    "rotating log) or alternate basis trees are configured. Selecting --fuzzy "
+    "or Both forces Delete timing to After so a same-directory basis survives "
+    "until the end; the destination can temporarily hold about twice its data "
+    "(plus backups). --fuzzy-tree alone keeps the selected delete timing and "
+    "defers only deletion of bases it uses. The separate --fuzzy-tree-link "
+    "checkbox opts into inode sharing. The whole-file selector is independent. "
+    "Hover each option for its details."
+)
+_FUZZY_OPTION_TOOLTIPS = (
+    "Off: no fuzzy basis search; no --fuzzy or --fuzzy-tree option is passed.",
+    "--fuzzy: look for a basis file only in the same directory. Forces Delete "
+    "timing to After so the basis survives until the end; the destination can "
+    "temporarily hold about twice its data (plus backups). Does not need a "
+    "patched rsync.",
+    "--fuzzy-tree: search the whole destination tree for a basis and detect "
+    "moved or renamed files. Needs a patched rsync; the startup journal "
+    "reports extended/link support. Keeps the selected Delete timing and "
+    "defers only deletion of bases it uses. The --fuzzy-tree-link checkbox "
+    "can opt into inode sharing.",
+    "Both: try the whole-tree --fuzzy-tree search first and fall back to "
+    "same-directory --fuzzy. Rarely needed because the tree search also "
+    "covers the same directory, except when a same-directory basis is more "
+    "than 4x smaller or larger (for example a rotating log) or alternate "
+    "basis trees are configured. Forces Delete timing to After and can "
+    "temporarily hold about twice the data (plus backups).",
+)
 
 
 def _combo(values, current):
@@ -95,6 +131,10 @@ class ProfileEditorDialog(QDialog):
         fuzzy_index = self.fuzzy_combo.findData(fuzzy_current)
         if fuzzy_index >= 0:
             self.fuzzy_combo.setCurrentIndex(fuzzy_index)
+        for option_index, option_tip in enumerate(_FUZZY_OPTION_TOOLTIPS):
+            self.fuzzy_combo.setItemData(
+                option_index, option_tip, Qt.ItemDataRole.ToolTipRole
+            )
         self.fuzzy_combo.setMinimumHeight(self.fuzzy_combo.sizeHint().height())
         self.fuzzy_hint = QLabel("", self)
         self.fuzzy_hint.setObjectName("fuzzy-hint")
@@ -147,37 +187,43 @@ class ProfileEditorDialog(QDialog):
         options_layout = QVBoxLayout(options_tab)
         from PySide6.QtWidgets import QGroupBox
 
-        transfer_group = QGroupBox("Transfer", options_tab)
-        transfer_layout = QFormLayout(transfer_group)
+        sync_group = QGroupBox("Sync", options_tab)
+        transfer_layout = QFormLayout(sync_group)
         transfer_layout.addRow("Sync mode", self.sync_mode)
         transfer_layout.addRow("Delete timing", self.delete_timing)
-        options_layout.addWidget(transfer_group)
+        options_layout.addWidget(sync_group)
 
         behaviours_group = QGroupBox("Transfer options", options_tab)
         behaviours_layout = QVBoxLayout(behaviours_group)
+        transfer_grid = QGridLayout()
+        transfer_grid.setColumnStretch(0, 1)
+        transfer_grid.setColumnStretch(1, 1)
+        for index, checkbox in enumerate(
+            (
+                self.compress,
+                self.checksum,
+                self.partial_dir,
+                self.inplace,
+                self.one_file_system,
+                self.ignore_times,
+                self.sparse,
+            )
+        ):
+            transfer_grid.addWidget(checkbox, index // 2, index % 2)
+        behaviours_layout.addLayout(transfer_grid)
         fuzzy_row = QHBoxLayout()
-        fuzzy_row.addWidget(QLabel("Fuzzy basis:", options_tab))
+        self.fuzzy_label = QLabel("Fuzzy basis:", options_tab)
+        fuzzy_row.addWidget(self.fuzzy_label)
         fuzzy_row.addWidget(self.fuzzy_combo)
         fuzzy_row.addStretch(1)
         behaviours_layout.addLayout(fuzzy_row)
         behaviours_layout.addWidget(self.fuzzy_hint)
+        behaviours_layout.addWidget(self.fuzzy_tree_link)
         whole_row = QHBoxLayout()
         whole_row.addWidget(QLabel("Whole-file:", options_tab))
         whole_row.addWidget(self.whole_file_mode)
         whole_row.addStretch(1)
         behaviours_layout.addLayout(whole_row)
-        for checkbox in (
-            self.compress,
-            self.checksum,
-            self.partial_dir,
-            self.inplace,
-            self.fuzzy_tree_link,
-            self.copy_links,
-            self.one_file_system,
-            self.ignore_times,
-            self.sparse,
-        ):
-            behaviours_layout.addWidget(checkbox)
         options_layout.addWidget(behaviours_group)
 
         self.archive = QCheckBox("Archive mode")
@@ -198,6 +244,7 @@ class ProfileEditorDialog(QDialog):
         for checkbox in (
             self.archive,
             self.hard_links,
+            self.copy_links,
             self.acls,
             self.xattrs,
             self.numeric_ids,
@@ -223,15 +270,22 @@ class ProfileEditorDialog(QDialog):
         backup_row.addWidget(self.backup_dir, 1)
         backup_row.addWidget(self.backup_browse)
         backup_row.addWidget(self.backup_open)
+        self.disable_backup = QCheckBox(
+            "Disable backups (keep backup directory)"
+        )
+        self.disable_backup.setObjectName("disable-backup")
+        self.disable_backup.setChecked(not self._profile.backup.enabled_flag)
         self.protect_backup = QCheckBox("Protect nested backup directory")
         self.protect_backup.setChecked(self._profile.backup.protect_nested)
         backup_tab = QWidget(self)
         backup_layout = QFormLayout(backup_tab)
+        backup_layout.addRow("", self.disable_backup)
         backup_layout.addRow("Backup directory", backup_row)
         backup_layout.addRow("", self.protect_backup)
         backup_hint = QLabel(
-            "An empty directory disables backups. The same directory is used "
-            "by the backup toolbar button and by the profile."
+            "Uncheck Disable backups to keep using this directory. An empty "
+            "directory also disables backups. The same directory is used by "
+            "the backup toolbar button and by the profile."
         )
         backup_hint.setWordWrap(True)
         backup_layout.addRow("", backup_hint)
@@ -260,10 +314,6 @@ class ProfileEditorDialog(QDialog):
         self.filter_widget.editor.setObjectName("filter-editor")
 
         self.fuzzy_combo.currentIndexChanged.connect(self._sync_fuzzy_delete_timing)
-        self.fuzzy_tree_link.toggled.connect(self._sync_fuzzy_delete_timing)
-        self.whole_file_mode.currentIndexChanged.connect(
-            self._sync_fuzzy_delete_timing
-        )
         self._sync_fuzzy_delete_timing()
         self._apply_tooltips()
 
@@ -330,60 +380,33 @@ class ProfileEditorDialog(QDialog):
     def _fuzzy_choice(self) -> int:
         return int(self.fuzzy_combo.currentData() or 0)
 
-    def _whole_file_note(self) -> str:
-        mode = WholeFileMode(self.whole_file_mode.currentData())
-        if mode is WholeFileMode.WHOLE:
-            return (
-                " --whole-file is selected: files are copied whole instead of "
-                "using delta transfer."
-            )
-        if mode is WholeFileMode.DELTA:
-            return (
-                " --no-whole-file is selected: delta transfer is forced even "
-                "for local copies."
-            )
-        return (
-            " No whole-file flag is added; rsync's defaults (and the selected "
-            "fuzzy-tree mode) apply."
-        )
-
     def _sync_fuzzy_delete_timing(self) -> None:
-        forced = self._fuzzy_choice() in (1, 3)
+        choice = self._fuzzy_choice()
+        forced = choice in (1, 3)
         if forced:
             index = self.delete_timing.findData(DeleteTiming.AFTER)
             if index >= 0:
                 self.delete_timing.setCurrentIndex(index)
         self.delete_timing.setEnabled(not forced)
-        tree = self._fuzzy_choice() in (2, 3)
+        tree = choice in (2, 3)
         self.fuzzy_tree_link.setEnabled(tree)
         if not tree:
             self.fuzzy_tree_link.setChecked(False)
-        whole_note = self._whole_file_note()
-        if forced:
-            self.fuzzy_hint.setText(
-                "Delete timing is forced to After while --fuzzy is enabled: a "
-                "same-directory basis stays until the transfer ends, and the "
-                "destination can temporarily hold roughly twice its data (plus "
-                "backups). Use --fuzzy-tree alone to keep Before/During/Delay."
-                + whole_note
+        if choice == 1:
+            hint = (
+                "Searches the same directory for a basis; delete timing is "
+                "forced to After."
             )
-        elif tree:
-            link_note = (
-                " --fuzzy-tree-link is enabled: exact extraneous matches can "
-                "be hard-linked with --delete, and same-size/same-second "
-                "bases may be verified and linked."
-                if self.fuzzy_tree_link.isChecked()
-                else ""
+        elif choice == 2:
+            hint = (
+                "Searches the whole destination tree for a basis; needs "
+                "patched rsync."
             )
-            self.fuzzy_hint.setText(
-                "Basis deletions are deferred; the selected delete timing "
-                "remains in effect." + whole_note + link_note
-            )
+        elif choice == 3:
+            hint = "Tries the destination tree first, then the same directory."
         else:
-            self.fuzzy_hint.setText(
-                "No fuzzy basis search. --fuzzy-tree can find moved or "
-                "renamed files and keeps all delete timings." + whole_note
-            )
+            hint = "No fuzzy basis search."
+        self.fuzzy_hint.setText(hint)
         self._fit_fuzzy_hint()
 
     def _fit_fuzzy_hint(self) -> None:
@@ -435,25 +458,11 @@ class ProfileEditorDialog(QDialog):
             "Controls what happens when a file changes on both sides between "
             "the comparison and the synchronization.",
         )
+        _rsync_tip(self.fuzzy_label, "Fuzzy basis", _FUZZY_GENERAL_TOOLTIP)
         _rsync_tip(
             self.fuzzy_combo,
             "--fuzzy / --fuzzy-tree / --fuzzy-tree-extended / --fuzzy-tree-link",
-            "--fuzzy looks only in the file's own directory. --fuzzy-tree "
-            "searches the whole destination tree and needs a patched rsync; "
-            "the startup journal reports whether the selected binary "
-            "supports it (and its extended/link variants). Both tries the tree "
-            "first and falls back to --fuzzy. Both is rarely needed: the tree "
-            "search also covers the same directory, except when a "
-            "same-directory basis is more than 4x smaller or larger, or when "
-            "alternate basis trees are configured (qpy-rsync does not set "
-            "those).\n\n"
-            "Selecting --fuzzy or Both forces Delete timing to After. "
-            "--fuzzy-tree alone keeps the selected delete timing and defers "
-            "only the deletion of bases it uses.\n\n"
-            "The separate --fuzzy-tree-link checkbox opts in to inode "
-            "sharing: exact extraneous tree matches may be hard-linked with "
-            "--delete when attributes match (not with --inplace), and "
-            "same-size/same-second delta bases may be verified and linked.",
+            _FUZZY_GENERAL_TOOLTIP,
         )
         for widget, option, explanation in (
             (self.compress, "--compress / --no-compress", "Compress transfer data."),
@@ -491,6 +500,7 @@ class ProfileEditorDialog(QDialog):
             (self.xattrs, "--xattrs", "Preserve extended attributes."),
             (self.numeric_ids, "--numeric-ids", "Keep numeric owner and group IDs."),
             (self.backup_dir, "--backup and --backup-dir=DIRECTORY", "Keep replaced files in a destination-side backup folder."),
+            (self.disable_backup, "--backup and --backup-dir=DIRECTORY", "Keep the backup directory path but disable backups by not passing --backup or --backup-dir."),
             (self.protect_backup, "P /.backup/***", "Protect the nested backup folder from deletion."),
         ):
             _rsync_tip(widget, option, explanation)
@@ -513,7 +523,6 @@ class ProfileEditorDialog(QDialog):
                 self.partial_dir,
                 self.inplace,
                 self.fuzzy_tree_link,
-                self.copy_links,
                 self.one_file_system,
                 self.ignore_times,
                 self.sparse,
@@ -526,9 +535,16 @@ class ProfileEditorDialog(QDialog):
             self._sync_fuzzy_delete_timing()
         elif index == 1:  # Preservation
             self.archive.setChecked(True)
-            for box in (self.hard_links, self.acls, self.xattrs, self.numeric_ids):
+            for box in (
+                self.hard_links,
+                self.copy_links,
+                self.acls,
+                self.xattrs,
+                self.numeric_ids,
+            ):
                 box.setChecked(False)
         elif index == 2:  # Backup
+            self.disable_backup.setChecked(False)
             self.backup_dir.setText("")
             self.protect_backup.setChecked(True)
             self._update_backup_buttons()
@@ -596,6 +612,7 @@ class ProfileEditorDialog(QDialog):
         profile.backup = BackupOptions(
             directory=self.backup_dir.text().strip(),
             protect_nested=self.protect_backup.isChecked(),
+            enabled=not self.disable_backup.isChecked(),
         )
         profile.conflict_policy = self.conflict_policy.currentData()
         profile.inventory_after_compare = self.inventory_after_compare.isChecked()

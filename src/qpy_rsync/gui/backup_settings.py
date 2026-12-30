@@ -10,6 +10,7 @@ def encode_backup(options: BackupOptions) -> str:
         {
             "directory": options.directory,
             "protect_nested": options.protect_nested,
+            "enabled": options.enabled_flag,
         },
         ensure_ascii=False,
     )
@@ -24,4 +25,5 @@ def decode_backup(payload: str) -> BackupOptions:
     return BackupOptions(
         directory=str(raw.get("directory", "")),
         protect_nested=bool(raw.get("protect_nested", True)),
+        enabled=bool(raw.get("enabled", True)),
     )

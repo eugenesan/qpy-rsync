@@ -26,3 +26,14 @@ def test_backup_is_enabled_only_by_nonempty_directory() -> None:
 
 def test_backup_protection_defaults_on() -> None:
     assert BackupOptions(directory="/recovery").protect_nested
+
+
+def test_backup_can_be_disabled_while_keeping_directory() -> None:
+    options = BackupOptions(directory="/recovery", enabled=False)
+    assert options.directory == "/recovery"
+    assert not options.enabled
+    options.enabled = True
+    assert options.enabled
+    options.enabled = False
+    assert options.directory == "/recovery"
+    assert not options.enabled

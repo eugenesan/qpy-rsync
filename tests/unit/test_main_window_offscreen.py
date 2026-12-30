@@ -92,8 +92,15 @@ def test_backup_change_keeps_comparison_fresh() -> None:
     window.backup_edit.setText("/recovery")
     window._backup_changed()
     assert window.comparison.model.decisions_enabled
+    assert not window.comparison.model.stale
     assert window._current_plan is not None
     assert window._current_plan.summary.backup_enabled
+    assert window.validate_plan_button.isEnabled()
+    window.disable_backup.setChecked(True)
+    assert not window.comparison.model.stale
+    assert not window._current_plan.summary.backup_enabled
+    assert window._profile().backup.directory == "/recovery"
+    assert window._profile().backup.enabled is False
     assert window.validate_plan_button.isEnabled()
     window.close()
     application.processEvents()

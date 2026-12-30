@@ -67,14 +67,29 @@ class TransferOptions:
         return SyncMode(self.sync_mode) == SyncMode.NEW_ONLY
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, init=False)
 class BackupOptions:
     directory: str = ""
     protect_nested: bool = True
+    enabled_flag: bool = True
+
+    def __init__(
+        self,
+        directory: str = "",
+        protect_nested: bool = True,
+        enabled: bool = True,
+    ) -> None:
+        self.directory = directory
+        self.protect_nested = protect_nested
+        self.enabled_flag = bool(enabled)
 
     @property
     def enabled(self) -> bool:
-        return bool(self.directory.strip())
+        return self.enabled_flag and bool(self.directory.strip())
+
+    @enabled.setter
+    def enabled(self, value: bool) -> None:
+        self.enabled_flag = bool(value)
 
 
 @dataclass(slots=True)

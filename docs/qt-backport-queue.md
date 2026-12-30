@@ -962,6 +962,13 @@ focus and answers Esc after failed runs in both apps. Remote rejection now
 stops at extended (upstream baseline `--fuzzy-tree` is avoided, including
 its receiver-filter refusal); the profile editor hint is fully sized and its
 dropdown highlights the current
-selection; and cancelled runs no longer journal spurious crash errors. qpy
-counts: legacy suite 722 passed; hybrid suite 717 passed with the same five
-pre-existing failures. qt-rsync keeps 81 core and 197 UI cases.
+selection; and cancelled runs no longer journal spurious crash errors. The
+profile editor Options tab now uses Sync for the first group, places
+transfer checkboxes in a two-column grid at the top, moves Copy symlinks to
+Preservation, and keeps the fuzzy hint short with detailed
+dropdown/per-option tooltips. Backups can be disabled while retaining the
+directory path via the new enabled flag. Compare staleness and plan
+freshness follow only compare-affecting options, so backup and
+transfer-strategy changes keep the comparison current. qpy counts: legacy
+suite 729 passed; hybrid suite 724 passed with the same five pre-existing
+failures. qt-rsync keeps 81 core and 198 UI cases.

@@ -9,6 +9,14 @@ def test_backup_settings_round_trip() -> None:
     assert decode_backup(encode_backup(options)) == options
 
 
+def test_backup_settings_preserve_disabled_flag() -> None:
+    options = BackupOptions(
+        directory="/recovery", protect_nested=False, enabled=False
+    )
+    assert decode_backup(encode_backup(options)) == options
+    assert '"enabled": false' in encode_backup(options)
+
+
 def test_empty_backup_settings_use_safe_defaults() -> None:
     assert decode_backup("") == BackupOptions()
 

@@ -54,6 +54,9 @@ def profile_to_json(profile: SyncProfile) -> str:
         transfer["whole_file"] = (
             transfer.get("whole_file_mode") == WholeFileMode.WHOLE.value
         )
+    backup = data.get("backup")
+    if isinstance(backup, dict):
+        backup["enabled"] = backup.pop("enabled_flag", True)
     for endpoint_key in ("source", "destination"):
         endpoint = data.get(endpoint_key)
         if isinstance(endpoint, dict):
@@ -151,13 +154,16 @@ def _profile_from_dict(raw: dict[str, Any], diagnostic: list[str] | None = None)
     transfer = TransferOptions(**transfer_raw)
     backup_raw = raw.get("backup", {}).copy()
     backup_directory = str(backup_raw.get("directory") or "")
+    backup_enabled = bool(backup_raw.get("enabled", True))
     if "mode" in backup_raw:
         legacy_mode = str(backup_raw.pop("mode"))
         if legacy_mode == "none":
             backup_directory = ""
+            backup_enabled = False
     backup = BackupOptions(
         directory=backup_directory,
         protect_nested=bool(backup_raw.get("protect_nested", True)),
+        enabled=backup_enabled,
     )
     filter_lines = raw.get("filter_lines", [])
     filter_text = "\n".join(str(line) for line in filter_lines) if filter_lines else ""

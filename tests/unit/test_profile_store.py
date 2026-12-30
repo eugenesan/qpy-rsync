@@ -42,6 +42,38 @@ def test_profile_round_trip_preserves_backup_options(tmp_path: Path) -> None:
     assert loaded.backup == profile.backup
 
 
+def test_backup_disabled_flag_round_trips_without_clearing_directory(
+    tmp_path: Path,
+) -> None:
+    profile = SyncProfile(
+        name="backup-off",
+        source=Endpoint(EndpointKind.LOCAL, "/a"),
+        destination=Endpoint(EndpointKind.LOCAL, "/b"),
+        backup=BackupOptions(directory="/recovery", enabled=False),
+    )
+    path = tmp_path / "backup-off.json"
+    save_profile(path, profile)
+    payload = path.read_text(encoding="utf-8")
+    assert '"enabled": false' in payload
+    loaded = load_profile(path)
+    assert not loaded.backup.enabled
+    assert loaded.backup.directory == "/recovery"
+    assert loaded.backup.enabled_flag is False
+
+
+def test_legacy_backup_without_enabled_flag_is_enabled(tmp_path: Path) -> None:
+    path = tmp_path / "legacy-enabled.json"
+    path.write_text(
+        '{"name":"legacy","source":{"kind":"local","path":"/a"},'
+        '"destination":{"kind":"local","path":"/b"},'
+        '"backup":{"directory":"/recovery"}}',
+        encoding="utf-8",
+    )
+    loaded = load_profile(path)
+    assert loaded.backup.enabled
+    assert loaded.backup.directory == "/recovery"
+
+
 def test_legacy_backup_none_disables_backup(tmp_path: Path) -> None:
     path = tmp_path / "legacy-none.json"
     path.write_text(

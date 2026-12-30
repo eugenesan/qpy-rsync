@@ -133,14 +133,43 @@ def patch_plan_items_fingerprint(
 
 
 def profile_fingerprint(profile: SyncProfile) -> str:
-    # Fingerprint synchronization semantics, not profile identity or labels.
-    # Ad-hoc profiles are reconstructed by the GUI and therefore receive a new
-    # UUID each time; including profile_id would make every plan immediately stale.
+    # Fingerprint only the options that affect the compared/planned result.
+    # Backup, transfer-strategy and UI-only settings must not make the plan or
+    # comparison stale: they change how synchronization runs, not its items.
     value = profile.to_dict()
-    for field in ("profile_id", "name", "description", "schema_version"):
-        value.pop(field, None)
-    payload = json.dumps(value, sort_keys=True, separators=(",", ":"))
-    return sha256(payload.encode("utf-8")).hexdigest()
+    transfer_keys = (
+        "sync_mode",
+        "delete",
+        "copy_links",
+        "relative",
+        "checksum",
+        "one_file_system",
+        "ignore_times",
+    )
+    preservation_keys = (
+        "archive",
+        "hard_links",
+        "acls",
+        "xattrs",
+        "numeric_ids",
+    )
+    payload = {
+        "source": value.get("source"),
+        "destination": value.get("destination"),
+        "transfer": {
+            key: value.get("transfer", {}).get(key) for key in transfer_keys
+        },
+        "preservation": {
+            key: value.get("preservation", {}).get(key)
+            for key in preservation_keys
+        },
+        "filters": value.get("filters", []),
+        "filter_text": value.get("filter_text", ""),
+    }
+    return sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+        .encode("utf-8")
+    ).hexdigest()
 
 
 def decision_signature(decisions) -> str:

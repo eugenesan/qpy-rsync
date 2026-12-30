@@ -226,26 +226,46 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     assert dialog.delete_timing.isEnabled()
     assert dialog.whole_file_mode.isEnabled()
     assert dialog.whole_file_mode.currentData() == WholeFileMode.AUTO
-    assert "No whole-file flag" in dialog.fuzzy_hint.text()
-    assert "--whole-file" not in dialog.fuzzy_hint.text()
+    assert dialog.fuzzy_hint.text() == (
+        "Searches the whole destination tree for a basis; needs patched rsync."
+    )
+    general = dialog.fuzzy_combo.toolTip()
+    assert "--fuzzy looks" in general
+    assert "Delete timing to After" in general
+    assert "whole-file selector is independent" in general
+    assert "Choose how rsync" in dialog.fuzzy_label.toolTip()
+    assert "Delete timing to After" in dialog.fuzzy_label.toolTip()
+    from PySide6.QtCore import Qt
+
+    option_tips = [
+        dialog.fuzzy_combo.itemData(index, Qt.ItemDataRole.ToolTipRole)
+        for index in range(dialog.fuzzy_combo.count())
+    ]
+    assert all(isinstance(tip, str) and tip for tip in option_tips)
+    assert "Off: no fuzzy basis" in option_tips[0]
+    assert "same directory" in option_tips[1]
+    assert "Delete timing to After" in option_tips[1]
+    assert "whole destination tree" in option_tips[2]
+    assert "extended/link support" in option_tips[2]
+    assert "Rarely needed" in option_tips[3]
     # Link sharing is opt-in and disabled without tree matching.
     assert dialog.fuzzy_tree_link.isEnabled()
     assert dialog.fuzzy_tree_link.isChecked() is False
     dialog.whole_file_mode.setCurrentIndex(
         dialog.whole_file_mode.findData(WholeFileMode.WHOLE)
     )
-    assert "--whole-file" in dialog.fuzzy_hint.text()
-    assert "--no-whole-file" not in dialog.fuzzy_hint.text()
     assert dialog.profile().transfer.whole_file_mode == WholeFileMode.WHOLE
+    # The whole-file selector is independent of the fuzzy hint.
+    assert dialog.fuzzy_hint.text() == (
+        "Searches the whole destination tree for a basis; needs patched rsync."
+    )
     dialog.whole_file_mode.setCurrentIndex(
         dialog.whole_file_mode.findData(WholeFileMode.DELTA)
     )
-    assert "--no-whole-file" in dialog.fuzzy_hint.text()
     assert dialog.profile().transfer.whole_file_mode == WholeFileMode.DELTA
     dialog.whole_file_mode.setCurrentIndex(
         dialog.whole_file_mode.findData(WholeFileMode.AUTO)
     )
-    assert "No whole-file flag" in dialog.fuzzy_hint.text()
     dialog.show()
     application.processEvents()
     assert (
@@ -266,6 +286,7 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     assert dialog.whole_file_mode.isEnabled()
     assert not dialog.fuzzy_tree_link.isEnabled()
     assert dialog.fuzzy_tree_link.isChecked() is False
+    assert "Searches the same directory" in dialog.fuzzy_hint.text()
     edited = dialog.profile()
     assert edited.transfer.fuzzy is True
     assert edited.transfer.fuzzy_tree is False
@@ -275,6 +296,7 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     dialog.fuzzy_combo.setCurrentIndex(dialog.fuzzy_combo.findData(3))
     assert dialog.whole_file_mode.isEnabled()
     assert dialog.fuzzy_tree_link.isEnabled()
+    assert "Tries the destination tree first" in dialog.fuzzy_hint.text()
     dialog.fuzzy_tree_link.setChecked(True)
     edited = dialog.profile()
     assert edited.transfer.fuzzy is True
@@ -285,6 +307,7 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     assert dialog.whole_file_mode.isEnabled()
     assert not dialog.fuzzy_tree_link.isEnabled()
     assert dialog.fuzzy_tree_link.isChecked() is False
+    assert dialog.fuzzy_hint.text() == "No fuzzy basis search."
     dialog.close()
     application.processEvents()
 

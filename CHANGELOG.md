@@ -18,6 +18,14 @@
   selector; its wrapped fuzzy hint is fully sized and the dropdown popup
   highlights the current selection. Starting Compare, Verify or Synchronize
   is refused while another operation is running or paused.
+- Profile editor Options tab: the first group is named Sync; transfer
+  checkboxes are grouped at the top in two columns, Copy symlinks moved to
+  Preservation, and the fuzzy hint is a short summary with detailed
+  dropdown/per-option tooltips. The Backup tab and backup settings panel add
+  Disable backups (keep backup directory), so backups can be turned off
+  without clearing the saved path. Compare staleness and plan freshness now
+  follow only compare-affecting options; backup, whole-file, fuzzy and other
+  transfer-strategy changes keep the comparison and plan current.
 - Compare runs can be cancelled through the destination metadata and
   unchanged-inventory phases as well as the dry run; cancel stops the
   active listing processes and leaves the comparison usable. Cancelled

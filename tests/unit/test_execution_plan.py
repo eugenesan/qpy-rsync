@@ -50,7 +50,11 @@ def test_plan_freshness_detects_profile_and_comparison_changes() -> None:
     decisions = ChangeDecisions()
     plan = build_execution_plan(item, changes, decisions)
     assert check_plan_freshness(plan, item, changes).fresh
+    # Backup is sync-only and must not make the comparison or plan stale.
     item.backup.directory = "/recovery"
+    item.backup.enabled = False
+    assert check_plan_freshness(plan, item, changes).fresh
+    item.transfer.copy_links = True
     stale_profile = check_plan_freshness(plan, item, changes)
     assert not stale_profile.fresh
     assert "profile options changed" in stale_profile.reasons

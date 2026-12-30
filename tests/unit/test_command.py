@@ -186,6 +186,19 @@ def test_argument_order_matches_qt_rsync() -> None:
     ]
 
 
+def test_disabled_backup_keeps_directory_without_emitting_backup_flags() -> None:
+    item = profile()
+    item.backup = BackupOptions(directory="/dst/.backup", enabled=False)
+    for arguments in (
+        build_compare_spec(item).arguments,
+        build_sync_spec(item).arguments,
+    ):
+        assert "--backup" not in arguments
+        assert not any(arg.startswith("--backup-dir=") for arg in arguments)
+        assert not any("P /.backup/***" == arg for arg in arguments)
+        assert "--filter" not in arguments
+
+
 def test_empty_backup_emits_no_backup_arguments() -> None:
     arguments = build_compare_spec(profile()).arguments
     assert "--backup" not in arguments

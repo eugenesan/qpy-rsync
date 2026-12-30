@@ -43,6 +43,66 @@ def test_rsync_options_have_tooltips_with_the_option() -> None:
     dialog.close()
 
 
+def test_options_tab_layout_groups_and_two_column_grid() -> None:
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QGroupBox
+
+    app()
+    dialog = ProfileEditorDialog(_profile())
+    titles = [group.title() for group in dialog.findChildren(QGroupBox)]
+    assert "Sync" in titles
+    assert "Transfer options" in titles
+    assert "Transfer" not in titles
+    assert dialog.tabs.widget(1).isAncestorOf(dialog.copy_links)
+    assert not dialog.tabs.widget(0).isAncestorOf(dialog.copy_links)
+    dialog.show()
+    app().processEvents()
+
+    def pos(widget):
+        return widget.mapTo(dialog, QPoint(0, 0))
+
+    for left, right in (
+        (dialog.compress, dialog.checksum),
+        (dialog.partial_dir, dialog.inplace),
+        (dialog.one_file_system, dialog.ignore_times),
+    ):
+        assert pos(left).y() == pos(right).y()
+        assert pos(left).x() < pos(right).x()
+    assert pos(dialog.sparse).y() > pos(dialog.one_file_system).y()
+    for box in (
+        dialog.compress,
+        dialog.checksum,
+        dialog.partial_dir,
+        dialog.inplace,
+        dialog.one_file_system,
+        dialog.ignore_times,
+        dialog.sparse,
+    ):
+        assert pos(box).y() < pos(dialog.fuzzy_combo).y()
+    dialog.close()
+    app().processEvents()
+
+
+def test_backup_tab_can_disable_backup_without_clearing_directory() -> None:
+    app()
+    profile = _profile()
+    profile.backup.directory = "/recovery"
+    dialog = ProfileEditorDialog(profile)
+    dialog.show_section("backup")
+    assert dialog.disable_backup.text().startswith("Disable backups")
+    assert dialog.disable_backup.isChecked() is False
+    assert "--backup" in dialog.disable_backup.toolTip()
+    dialog.disable_backup.setChecked(True)
+    edited = dialog.profile()
+    assert edited.backup.directory == "/recovery"
+    assert edited.backup.enabled is False
+    assert edited.backup.enabled_flag is False
+    dialog.disable_backup.setChecked(False)
+    assert dialog.profile().backup.enabled is True
+    dialog.close()
+    app().processEvents()
+
+
 def test_backup_tab_has_browse_and_open_buttons() -> None:
     app()
     dialog = ProfileEditorDialog(_profile())
