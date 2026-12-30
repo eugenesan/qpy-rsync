@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import os
 from pathlib import Path
 import re
+import time
 
 from PySide6.QtCore import QEvent, QPoint, QSize, QTimer, Qt, Signal
 from PySide6.QtGui import (
@@ -85,10 +87,14 @@ def viewer_display_line(raw_line: str) -> str:
 def is_entry_start(line: str) -> bool:
     return (
         line.startswith("$ ")
-        or line.startswith("[qt-rsync:")
+        or (line.startswith("[qt-rsync:") and ":finish]" not in line)
         or line.startswith("[qpy-rsync:")
         or line.startswith("=====")
     )
+
+
+def _run_marker_token(label: str) -> str:
+    return label.lower().replace(" ", "-").replace("(", "").replace(")", "")
 
 
 def action_colour_list() -> list[str]:
@@ -236,6 +242,8 @@ class RsyncOutputWindow(QDialog):
                 )
         self._mode = "tail"
         self._base_title = ""
+        self._run_token = ""
+        self._run_started: float | None = None
         self._log_path = ""
         self._log_offset = 0
         self._entry_blocks: list[int] = []
@@ -532,6 +540,10 @@ class RsyncOutputWindow(QDialog):
         self.status.setText("Running…")
         if command_line:
             self.append_line("$ " + command_line)
+        self._run_token = _run_marker_token(title or "rsync")
+        self._run_started = time.monotonic()
+        timestamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
+        self.append_line(f"[qt-rsync:{self._run_token}:start] {timestamp}")
         self._reset_stale_window_state()
         if not self._embedded:
             self.show()
@@ -1026,8 +1038,16 @@ class RsyncOutputWindow(QDialog):
         self.setWindowTitle(
             f"rsync output — {self._base_title} (finished)"
         )
-        if not self.view.document().isEmpty():
-            self.append_line(f"--- {status} ---")
+        token = getattr(self, "_run_token", "") or _run_marker_token(
+            self._base_title or "rsync"
+        )
+        started = getattr(self, "_run_started", None)
+        elapsed = time.monotonic() - started if started is not None else 0.0
+        timestamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
+        self.append_line(
+            f"[qt-rsync:{token}:finish] {timestamp} "
+            f"[finished in {elapsed:.2f}s]"
+        )
         if self.isVisible():
             # The viewer replaces the comparison or runs as a modeless window;
             # after the run ends it must hold keyboard focus so Esc reaches it

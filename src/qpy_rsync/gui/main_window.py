@@ -583,6 +583,7 @@ class MainWindow(QMainWindow):
         self._rsync_pending: list[str] = []
         self._rsync_run_label = ""
         self._last_rsync_label = ""
+        self._rsync_header_written = False
         self._last_phase_started: float | None = None
         self._rsync_started_at: dict[str, float] = {}
         self._log_buffer: list[str] = []
@@ -1873,12 +1874,12 @@ class MainWindow(QMainWindow):
         handle = self._open_rsync_log() if rsync else self._open_session_log()
         timestamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
         if rsync:
-            # One block header per rsync run; the raw lines stay exactly as
+            # One start header per rsync run; the raw lines stay exactly as
             # rsync printed them (Qt ADR-015).
-            if self._rsync_run_label != self._last_rsync_label:
-                handle.write(
-                    f"[qt-rsync:{self._rsync_run_label or 'rsync'}] {timestamp}\n"
-                )
+            if not self._rsync_header_written:
+                label = self._rsync_run_label or "rsync"
+                handle.write(f"[qt-rsync:{label}:start] {timestamp}\n")
+                self._rsync_header_written = True
                 self._last_rsync_label = self._rsync_run_label
             for line in text.splitlines() or [""]:
                 handle.write(f"{line}\n")
@@ -2709,6 +2710,7 @@ class MainWindow(QMainWindow):
         cleared: list[str] = []
         if journal:
             self._last_rsync_label = ""
+            self._rsync_header_written = False
             name = self._profile_path.stem if self._profile_path else "none"
             self._write_session_log(
                 f"Journal cleared — profile: {name}, "
@@ -2723,6 +2725,7 @@ class MainWindow(QMainWindow):
             cleared.append("journal")
         if rsync:
             self._last_rsync_label = ""
+            self._rsync_header_written = False
             cleared.append("rsync log")
         self._set_status(
             f"Cleared: {', '.join(cleared)}." if cleared else "No logs cleared."
@@ -7742,10 +7745,18 @@ class MainWindow(QMainWindow):
         self._end_bulk_logging()
         QMessageBox.critical(self, "Comparison failed", message)
 
-    def _start_rsync_clock(self, label: str) -> None:
-        self._rsync_run_label = (
+    @staticmethod
+    def _rsync_run_token(label: str) -> str:
+        return (
             label.lower().replace(" ", "-").replace("(", "").replace(")", "")
         )
+
+    def _start_rsync_clock(self, label: str) -> None:
+        # Attribute any buffered raw lines to the run that produced them
+        # before switching to the new run's marker label.
+        self._flush_rsync_pending()
+        self._rsync_run_label = self._rsync_run_token(label)
+        self._rsync_header_written = False
         self._rsync_started_at[label] = (time.monotonic(), datetime.now())
         self._append_log(f"rsync {label} start clock set.")
 
@@ -7753,9 +7764,26 @@ class MainWindow(QMainWindow):
         started = self._rsync_started_at.pop(label, None)
         if started is None:
             return
+        self._flush_rsync_pending()
         monotonic_start, wall_start = started
         elapsed = time.monotonic() - monotonic_start
         wall = (datetime.now() - wall_start).total_seconds()
+        token = self._rsync_run_token(label)
+        if (
+            self._log_file_enabled
+            and self._rsync_header_written
+            and token == self._rsync_run_label
+        ):
+            timestamp = datetime.now().astimezone().isoformat(
+                timespec="milliseconds"
+            )
+            handle = self._open_rsync_log()
+            handle.write(
+                f"[qt-rsync:{token}:finish] {timestamp} "
+                f"[finished in {elapsed:.2f}s]\n"
+            )
+            handle.flush()
+            self._rsync_header_written = False
         self._append_log(
             f"rsync {label} finished in {elapsed:.2f} s "
             f"(wall {wall:.2f} s)."

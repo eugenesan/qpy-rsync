@@ -480,7 +480,10 @@ diagnostics.
 
 Two log files are kept per profile under `$XDG_CACHE_HOME/qpy-rsync`:
 `app-<profile>.log` for application messages and `rsync-<profile>.log` for
-raw rsync output. An unsaved profile uses the name `default`.
+raw rsync output. Each raw rsync run is framed by
+`[qt-rsync:<run>:start] <timestamp>` and
+`[qt-rsync:<run>:finish] <timestamp> [finished in X.XXs]` lines. An unsaved
+profile uses the name `default`.
 
 Profiles are locked by PID-stamped lock files so parallel instances never
 write the same profile. If the profile remembered from the last session is

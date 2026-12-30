@@ -43,9 +43,11 @@ def test_viewer_shows_journal_and_rsync_logs(tmp_path) -> None:
     )
     rsync_log = tmp_path / "rsync.log"
     rsync_log.write_text(
-        "[qt-rsync:synchronization] 2026-12-06T13:00:03.000-07:00\n"
+        "[qt-rsync:synchronization:start] 2026-12-06T13:00:03.000-07:00\n"
         f">f+++++++++{ITEM_SEPARATOR}1{ITEM_SEPARATOR}t{ITEM_SEPARATOR}b.txt\n"
-        "backed up b.txt to b.txt~\n",
+        "backed up b.txt to b.txt~\n"
+        "[qt-rsync:synchronization:finish] 2026-12-06T13:00:14.040-07:00 "
+        "[finished in 11.04s]\n",
         encoding="utf-8",
     )
     viewer = RsyncOutputWindow()
@@ -82,6 +84,8 @@ def test_viewer_shows_journal_and_rsync_logs(tmp_path) -> None:
     viewer.show_log_file("rsync log", str(rsync_log))
     app().processEvents()
     assert ">f+++++++++ b.txt" in viewer.text()
+    assert "[qt-rsync:synchronization:finish]" in viewer.text()
+    assert "[finished in 11.04s]" in viewer.text()
 
     # New lines appended to the file arrive through the poll timer.
     with rsync_log.open("a", encoding="utf-8") as handle:
@@ -190,7 +194,11 @@ def test_live_tail_collapses_progress_and_colours_lines() -> None:
     assert "to-chk=1/2" not in text
     assert "to-chk=0/2" in text
     window.finish_run("Complete")
-    assert "--- Complete ---" in window.text()
+    finished = window.text()
+    assert "[qt-rsync:synchronization:start]" in finished
+    assert "[qt-rsync:synchronization:finish]" in finished
+    assert "[finished in " in finished
+    assert "--- Complete ---" not in finished
 
     document = window.view.document()
 
@@ -224,7 +232,9 @@ def test_live_tail_collapses_progress_and_colours_lines() -> None:
     window.nav_start.click()
     assert "$ rsync" in window.view.textCursor().block().text()
     window.nav_end.click()
-    assert "Complete" in window.view.textCursor().block().text()
+    assert "[qt-rsync:synchronization:finish]" in (
+        window.view.textCursor().block().text()
+    )
     assert colour(">f+++++++++ b.txt") == "#208020"
     assert colour("found tree basis:") != ""
     assert colour("backed up") != ""

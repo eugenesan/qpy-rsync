@@ -204,7 +204,8 @@ update docs/tests. Existing logs are not migrated.
 
 Done in `534ab04`: logs are `<profile>-journal.log` / `<profile>-rsync.log`,
 the editable log path and `--log-file` were removed, and raw rsync output
-carries one `[qt-rsync:<run>]` header per run. Existing logs are not migrated.
+frames each run with `[qt-rsync:<run>:start]` / `:finish` markers. Existing
+logs are not migrated.
 
 ### C10 — PID temp root (Low)
 

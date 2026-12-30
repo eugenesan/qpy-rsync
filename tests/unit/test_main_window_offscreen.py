@@ -3736,14 +3736,19 @@ def test_live_output_docks_in_comparison_area() -> None:
     application.processEvents()
     assert window.log_docked()
     assert window._live_output_window is window._embedded_log_window
-    assert "$ rsync --dry-run src/ dst/" in window._live_output_window.text()
+    live_text = window._live_output_window.text()
+    assert "$ rsync --dry-run src/ dst/" in live_text
+    assert "[qt-rsync:synchronization:start]" in live_text
     window._append_live_line(">f+++++++++ file.txt")
     window._live_output_window._flush_live_batch()
     application.processEvents()
     assert "file.txt" in window._live_output_window.text()
     window._finish_live_output("Complete")
     application.processEvents()
-    assert "--- Complete ---" in window._live_output_window.text()
+    live_text = window._live_output_window.text()
+    assert "[qt-rsync:synchronization:finish]" in live_text
+    assert "[finished in " in live_text
+    assert "--- Complete ---" not in live_text
     # The finished docked pane holds keyboard focus, so Esc closes it and
     # returns to the comparison instead of reaching a hidden pane.
     viewer = window._live_output_window

@@ -226,7 +226,11 @@ def test_compare_diagnostic_reports_real_timings(monkeypatch) -> None:
     assert match.group(3) == "7.00"
 
 
-def test_raw_rsync_log_has_one_block_header_per_run(tmp_path, monkeypatch) -> None:
+def test_raw_rsync_log_has_start_and_finish_markers_per_run(
+    tmp_path, monkeypatch
+) -> None:
+    import re
+
     from qpy_rsync.gui.main_window import MainWindow
     from qpy_rsync.storage.settings import app_settings
 
@@ -242,15 +246,35 @@ def test_raw_rsync_log_has_one_block_header_per_run(tmp_path, monkeypatch) -> No
     window._start_rsync_clock("dry run")
     window._append_log("one|qpy-rsync|record", rsync=True)
     window._append_log("second|qpy-rsync|record", rsync=True)
+    window._log_rsync_elapsed("dry run")
     window._start_rsync_clock("synchronization")
     window._append_log("third|qpy-rsync|record", rsync=True)
-    window._flush_rsync_pending()
+    window._log_rsync_elapsed("synchronization")
+    window._start_rsync_clock("synchronization")
+    window._append_log("fourth|qpy-rsync|record", rsync=True)
+    window._log_rsync_elapsed("synchronization")
 
     text = window._rsync_log_path.read_text(encoding="utf-8")
-    assert text.count("[qt-rsync:dry-run]") == 1
-    assert text.count("[qt-rsync:synchronization]") == 1
+    assert text.count("[qt-rsync:dry-run:start]") == 1
+    assert text.count("[qt-rsync:dry-run:finish]") == 1
+    assert text.count("[qt-rsync:synchronization:start]") == 2
+    assert text.count("[qt-rsync:synchronization:finish]") == 2
     assert "one|qpy-rsync|record\nsecond|qpy-rsync|record" in text
     assert "third|qpy-rsync|record" in text
+    assert "fourth|qpy-rsync|record" in text
+    assert re.search(
+        r"^\[qt-rsync:dry-run:start\] \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:"
+        r"\d{2}\.\d{3}[+-]\d{2}:\d{2}$",
+        text,
+        re.MULTILINE,
+    )
+    finish = re.search(
+        r"^\[qt-rsync:dry-run:finish\] \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:"
+        r"\d{2}\.\d{3}[+-]\d{2}:\d{2} \[finished in \d+\.\d{2}s\]$",
+        text,
+        re.MULTILINE,
+    )
+    assert finish is not None
     window.close()
     application.processEvents()
 
