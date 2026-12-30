@@ -192,3 +192,31 @@ def test_debug_flag_is_one_launch_only() -> None:
     assert options.debug is True
     plain, _ = parse_startup_options(["--dir-pair", "/src/", "/dst/"])
     assert plain.debug is False
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        "--dir-pair",
+        "-d",
+        "-dirpair",
+        "--dirpair",
+        "-dir-par",
+        "--dir-par",
+        "-dirpar",
+    ],
+)
+def test_directory_pair_accepts_common_spellings(flag: str) -> None:
+    options, qt_args = parse_startup_options([flag, "/src/", "/dst/"])
+    assert options.source == "/src/"
+    assert options.destination == "/dst/"
+    assert qt_args == []
+
+
+def test_directory_pair_accepts_equals_form() -> None:
+    options, qt_args = parse_startup_options(
+        ["-dirpair=/src/", "/dst/", "-style", "Fusion"]
+    )
+    assert options.source == "/src/"
+    assert options.destination == "/dst/"
+    assert qt_args == ["-style", "Fusion"]

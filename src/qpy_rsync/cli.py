@@ -37,6 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--dir-pair",
+        "-d",
         nargs=2,
         metavar=("SOURCE", "DESTINATION"),
         required=True,
@@ -171,8 +172,11 @@ def print_result(profile: SyncProfile, parsed, *, as_json: bool) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    from qpy_rsync.app import normalize_startup_arguments
+
     parser = build_parser()
-    args = parser.parse_args(argv)
+    raw_arguments = list(sys.argv[1:] if argv is None else argv)
+    args = parser.parse_args(normalize_startup_arguments(raw_arguments))
     if not args.compare:
         parser.error("no operation selected; add --compare")
     try:

@@ -57,3 +57,12 @@ def test_nonzero_rsync_status_is_returned(monkeypatch) -> None:
         lambda _spec: __import__("subprocess").CompletedProcess([], 23, "", "partial"),
     )
     assert main(["--dir-pair", "/src/", "/dst/", "--compare"]) == 23
+
+
+def test_cli_accepts_dirpair_spelling(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        "qpy_rsync.cli.run_process",
+        lambda _spec: __import__("subprocess").CompletedProcess([], 0, "", ""),
+    )
+    assert main(["-dirpair", "/src/", "/dst/", "--compare"]) == 0
+    assert "Mode:        update" in capsys.readouterr().out

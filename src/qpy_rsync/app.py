@@ -29,6 +29,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--dir-pair",
+        "-d",
         nargs=2,
         metavar=("SOURCE", "DESTINATION"),
         help="populate the one-way Source and Destination fields",
@@ -71,9 +72,34 @@ def build_argument_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def normalize_startup_arguments(argv: Sequence[str]) -> list[str]:
+    """Accept common spellings of the directory-pair option.
+
+    The documented option is --dir-pair (-d). Launchers and users also type
+    single-dash or punctuation-free variants such as -dirpair; forgiving those
+    prevents the option from being forwarded to Qt and silently ignored.
+    """
+    normalized: list[str] = []
+    for argument in argv:
+        option, separator, value = argument.partition("=")
+        if option.startswith("-"):
+            name = (
+                option.lstrip("-").replace("-", "").replace("_", "").lower()
+            )
+            if name in ("dirpair", "dirpar") or option == "-d":
+                normalized.append("--dir-pair")
+                if separator and value:
+                    normalized.append(value)
+                continue
+        normalized.append(argument)
+    return normalized
+
+
 def parse_startup_options(argv: Sequence[str]) -> tuple[StartupOptions, list[str]]:
     parser = build_argument_parser()
-    namespace, qt_arguments = parser.parse_known_args(list(argv))
+    namespace, qt_arguments = parser.parse_known_args(
+        normalize_startup_arguments(list(argv))
+    )
     if namespace.compare and not namespace.dir_pair:
         parser.error("--compare requires --dir-pair SOURCE DESTINATION")
     source = destination = None

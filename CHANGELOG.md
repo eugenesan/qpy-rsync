@@ -4,6 +4,9 @@
 
 ### Backports from qt-rsync
 
+- Startup command lines accept `--dir-pair` and common spellings such as
+  `-d`, `-dirpair`, `-dirpar` and `--dir-pair=SOURCE DESTINATION`, instead of
+  forwarding them to Qt and silently restoring the recent profile.
 - Raw rsync logs now frame each run with `[qt-rsync:<run>:start] <timestamp>`
   and `[qt-rsync:<run>:finish] <timestamp> [finished in X.XXs]` markers. The
   live log viewer shows the same start and finish lines in place of the old
