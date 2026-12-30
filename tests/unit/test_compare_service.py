@@ -185,6 +185,65 @@ def test_compare_retries_without_fuzzy_tree_when_remote_rejects_it() -> None:
     assert "--fuzzy-tree" not in started_specs[1].arguments  # type: ignore[attr-defined]
 
 
+def test_compare_retries_link_then_extended_then_tree_when_remote_rejects() -> None:
+    from qpy_rsync.core.enums import EndpointKind
+    from qpy_rsync.core.models import Endpoint, SyncProfile
+
+    app()
+    service = CompareService()
+    diagnostics: list[str] = []
+    link_unavailable: list[bool] = []
+    extended_unavailable: list[bool] = []
+    tree_unavailable: list[bool] = []
+    service.on_diagnostic = diagnostics.append
+    service.on_fuzzy_link_unavailable = lambda: link_unavailable.append(True)
+    service.on_fuzzy_extended_unavailable = lambda: extended_unavailable.append(True)
+    service.on_fuzzy_unavailable = lambda: tree_unavailable.append(True)
+    service.on_log = lambda _t: None
+    service.on_items = lambda _c: None
+    started_specs: list[object] = []
+    service._runner.start = lambda spec: started_specs.append(spec)  # type: ignore[method-assign]
+    profile = SyncProfile(
+        "remote",
+        Endpoint(EndpointKind.LOCAL, "/src/"),
+        Endpoint(EndpointKind.SSH, "/dst/", host="nas"),
+    )
+    profile.transfer.fuzzy_tree = True
+    profile.transfer.fuzzy_tree_link = True
+    service.compare(profile, fuzzy_tree=True, fuzzy_tree_extended=True, fuzzy_tree_link=True)
+    assert "--fuzzy-tree-link" in started_specs[0].arguments  # type: ignore[attr-defined]
+    service._finish(
+        ProcessResult(12, "", "rsync: on remote machine: --fuzzy-tree-link: unknown option")
+    )
+    assert link_unavailable == [True]
+    assert any("lacks --fuzzy-tree-link" in line for line in diagnostics)
+    assert "--fuzzy-tree-extended" in started_specs[1].arguments  # type: ignore[attr-defined]
+    assert "--fuzzy-tree-link" not in started_specs[1].arguments  # type: ignore[attr-defined]
+
+    service._finish(
+        ProcessResult(12, "", "rsync: on remote machine: --fuzzy-tree-extended: unknown option")
+    )
+    assert extended_unavailable == [True]
+    assert "--fuzzy-tree-extended" not in started_specs[2].arguments  # type: ignore[attr-defined]
+    assert "--fuzzy-tree" in started_specs[2].arguments  # type: ignore[attr-defined]
+    assert "--fuzzy-tree-link" not in started_specs[2].arguments  # type: ignore[attr-defined]
+
+    service._finish(
+        ProcessResult(12, "", "rsync: on remote machine: --fuzzy-tree: unknown option")
+    )
+    assert tree_unavailable == [True]
+    assert "--fuzzy-tree" not in started_specs[3].arguments  # type: ignore[attr-defined]
+    assert len(started_specs) == 4
+    # A repeat rejection of an already-downgraded stage does not loop.
+    errors: list[str] = []
+    service.on_error = errors.append
+    service._finish(
+        ProcessResult(12, "", "rsync: on remote machine: --fuzzy-tree: unknown option")
+    )
+    assert errors
+    assert len(started_specs) == 4
+
+
 def test_compare_journals_remote_support_on_success() -> None:
     from qpy_rsync.core.enums import EndpointKind
     from qpy_rsync.core.models import Endpoint, SyncProfile

@@ -415,17 +415,18 @@ The delete timing can be *before*, *during*, *delay* or *after*. Selecting
 defers deletion of bases it uses. A centralized compatibility validator
 reports the unsafe or contradictory combinations.
 
-`--fuzzy-tree` is an optional patched-rsync feature. The startup journal
-reports the resolved local rsync program, its version line and whether
-`--fuzzy-tree` is supported (probed from `rsync --help`, cached by path, size
-and mtime). The flag and `--info=copy1` are added to compare and
-synchronization commands when the local binary supports them; whenever
-fuzzy-tree is active, the command also passes `--no-whole-file` (overriding a
-profile whole-file choice), because local rsync implies `--whole-file` and
-would otherwise cancel most of fuzzy-tree's delta/basis search. If a remote
-receiver rejects the forwarded flag with an unknown-option error, the run is
-repeated once without it for that session. Tree-basis advisory lines are
-aggregated into one `Tree basis: ...` journal summary per run.
+`--fuzzy-tree`, `--fuzzy-tree-extended` and `--fuzzy-tree-link` are
+optional patched-rsync features. The startup journal reports the resolved
+local rsync program, its version line and whether each is supported (probed
+from `rsync --OPTION --help`, cached by path, size and mtime). Tree matching
+prefers link (opt-in via the profile's `fuzzy_tree_link` checkbox) over
+extended over plain `--fuzzy-tree`, always adds `--info=copy1`, and passes
+`--no-whole-file` (overriding a profile whole-file choice) because local
+rsync implies `--whole-file` and would otherwise cancel most fuzzy-tree's
+delta/basis search. When a remote receiver rejects a forwarded option the
+run steps down link -> extended -> plain -> off once per stage and remembers
+the peer for the session. Tree-basis advisory lines are aggregated into one
+`Tree basis: ...` journal summary per run.
 
 ## 9. Profiles and persistent settings
 

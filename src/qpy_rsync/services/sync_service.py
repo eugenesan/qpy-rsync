@@ -127,6 +127,8 @@ class SyncService:
         filter_path: Path | None = None,
         dry_run: bool = False,
         fuzzy_tree: bool = False,
+        fuzzy_tree_extended: bool = False,
+        fuzzy_tree_link: bool = False,
     ) -> ProcessSpec:
         enforce_execution_boundary(profile)
         if plan.profile_fingerprint != profile_fingerprint(profile):
@@ -152,6 +154,8 @@ class SyncService:
             effective_profile,
             filter_file=filter_path or self._filter_path,
             fuzzy_tree=fuzzy_tree,
+            fuzzy_tree_extended=fuzzy_tree_extended,
+            fuzzy_tree_link=fuzzy_tree_link,
             dry_run=dry_run,
         )
         try:

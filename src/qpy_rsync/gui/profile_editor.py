@@ -86,6 +86,10 @@ class ProfileEditorDialog(QDialog):
         self.fuzzy_hint.setObjectName("fuzzy-hint")
         self.fuzzy_hint.setWordWrap(True)
         self.whole_file = QCheckBox("Use whole-file transfers")
+        self.fuzzy_tree_link = QCheckBox(
+            "Share inodes for tree matches (--fuzzy-tree-link)"
+        )
+        self.fuzzy_tree_link.setObjectName("fuzzy-tree-link")
         self.copy_links = QCheckBox("Copy symlinks as copies")
         self.one_file_system = QCheckBox("Do not cross file-system boundaries")
         self.ignore_times = QCheckBox("Ignore modification times")
@@ -100,6 +104,7 @@ class ProfileEditorDialog(QDialog):
             (self.partial_dir, bool(transfer.partial_dir)),
             (self.inplace, transfer.inplace),
             (self.whole_file, transfer.whole_file),
+            (self.fuzzy_tree_link, transfer.fuzzy_tree_link),
             (self.copy_links, transfer.copy_links),
             (self.one_file_system, transfer.one_file_system),
             (self.ignore_times, transfer.ignore_times),
@@ -130,6 +135,7 @@ class ProfileEditorDialog(QDialog):
             self.partial_dir,
             self.inplace,
             self.whole_file,
+            self.fuzzy_tree_link,
             self.copy_links,
             self.one_file_system,
             self.ignore_times,
@@ -218,6 +224,7 @@ class ProfileEditorDialog(QDialog):
         self.filter_widget.editor.setObjectName("filter-editor")
 
         self.fuzzy_combo.currentIndexChanged.connect(self._sync_fuzzy_delete_timing)
+        self.fuzzy_tree_link.toggled.connect(self._sync_fuzzy_delete_timing)
         self._sync_fuzzy_delete_timing()
         self._apply_tooltips()
 
@@ -292,6 +299,9 @@ class ProfileEditorDialog(QDialog):
         self.delete_timing.setEnabled(not forced)
         tree = self._fuzzy_choice() in (2, 3)
         self.whole_file.setEnabled(not tree)
+        self.fuzzy_tree_link.setEnabled(tree)
+        if not tree:
+            self.fuzzy_tree_link.setChecked(False)
         if forced:
             self.fuzzy_hint.setText(
                 "Delete timing is forced to After while --fuzzy is enabled: a "
@@ -300,12 +310,19 @@ class ProfileEditorDialog(QDialog):
                 "backups). Use --fuzzy-tree alone to keep Before/During/Delay."
             )
         elif tree:
+            link_note = (
+                " --fuzzy-tree-link is enabled: exact extraneous matches can "
+                "be hard-linked with --delete, and same-size/same-second "
+                "bases may be verified and linked."
+                if self.fuzzy_tree_link.isChecked()
+                else ""
+            )
             self.fuzzy_hint.setText(
                 "Basis deletions are deferred; the selected delete timing "
                 "remains in effect. Whole-file transfers are disabled: local "
                 "rsync implies --whole-file, which would cancel the "
                 "--fuzzy-tree delta transfer, so the command uses "
-                "--no-whole-file."
+                "--no-whole-file." + link_note
             )
         else:
             self.fuzzy_hint.setText(
@@ -336,18 +353,23 @@ class ProfileEditorDialog(QDialog):
         )
         _rsync_tip(
             self.fuzzy_combo,
-            "--fuzzy / --fuzzy-tree",
+            "--fuzzy / --fuzzy-tree / --fuzzy-tree-extended / --fuzzy-tree-link",
             "--fuzzy looks only in the file's own directory. --fuzzy-tree "
             "searches the whole destination tree and needs a patched rsync; "
             "the startup journal reports whether the selected binary "
-            "supports it. Both tries the tree first and falls back to "
-            "--fuzzy. Both is rarely needed: the tree search also covers the "
-            "same directory, except when a same-directory basis is more than "
-            "4x smaller or larger, or when alternate basis trees are "
-            "configured (qpy-rsync does not set those).\n\n"
+            "supports it (and its extended/link variants). Both tries the tree "
+            "first and falls back to --fuzzy. Both is rarely needed: the tree "
+            "search also covers the same directory, except when a "
+            "same-directory basis is more than 4x smaller or larger, or when "
+            "alternate basis trees are configured (qpy-rsync does not set "
+            "those).\n\n"
             "Selecting --fuzzy or Both forces Delete timing to After. "
             "--fuzzy-tree alone keeps the selected delete timing and defers "
-            "only the deletion of bases it uses.",
+            "only the deletion of bases it uses.\n\n"
+            "The separate --fuzzy-tree-link checkbox opts in to inode "
+            "sharing: exact extraneous tree matches may be hard-linked with "
+            "--delete when attributes match (not with --inplace), and "
+            "same-size/same-second delta bases may be verified and linked.",
         )
         for widget, option, explanation in (
             (self.compress, "--compress / --no-compress", "Compress transfer data."),
@@ -357,12 +379,24 @@ class ProfileEditorDialog(QDialog):
                 "--partial-dir=.rsync-partial and --partial",
                 "Keep interrupted transfers in a side folder so they can resume.",
             ),
-            (self.inplace, "--inplace", "Write updated files directly instead of replacing them. With --fuzzy-tree, identical files are copied rather than linked and verify-then-link is skipped."),
+            (self.inplace, "--inplace", "Write updated files directly instead of replacing them. With --fuzzy-tree-link, exact matches are not linked in place."),
             (self.whole_file, "--whole-file / --no-whole-file", "Copy whole files instead of using delta transfer. Local rsync uses whole-file by default; fuzzy-tree disables it with --no-whole-file so the delta/basis search can work."),
+            (
+                self.fuzzy_tree_link,
+                "--fuzzy-tree-link",
+                "Opt-in inode sharing for whole-tree fuzzy matching "
+                "(--fuzzy-tree-link implies extended/tree). Exact extraneous "
+                "matches can be hard-linked when --delete is active and "
+                "attributes already match; same-size/same-second delta bases "
+                "may be verified and then linked. Inode sharing is visible in "
+                "the destination, so it is never enabled by default and is not "
+                "applied to --inplace exact matches. Disabled when there is no "
+                "tree-basis search.",
+            ),
             (self.copy_links, "--copy-links", "Copy symlink targets as files or folders."),
             (self.one_file_system, "--one-file-system", "Do not cross mounted file-system boundaries."),
             (self.ignore_times, "--ignore-times", "Transfer files even when size and time match."),
-            (self.sparse, "--sparse", "Store sequences of zeroes efficiently. With --fuzzy-tree this skips reflink cloning and verify-then-link, so only network transfer is saved."),
+            (self.sparse, "--sparse", "Store sequences of zeroes efficiently. With --fuzzy-tree-link this skips reflink cloning and verify-then-link, so only network transfer is saved."),
             (self.archive, "--archive", "Recurse and preserve permissions, times, links and devices."),
             (self.hard_links, "--hard-links", "Preserve hard links between files."),
             (self.acls, "--acls", "Preserve POSIX access control lists."),
@@ -388,6 +422,7 @@ class ProfileEditorDialog(QDialog):
                 self.partial_dir,
                 self.inplace,
                 self.whole_file,
+                self.fuzzy_tree_link,
                 self.copy_links,
                 self.one_file_system,
                 self.ignore_times,
@@ -449,6 +484,10 @@ class ProfileEditorDialog(QDialog):
             inplace=self.inplace.isChecked(),
             fuzzy=self._fuzzy_choice() in (1, 3),
             fuzzy_tree=self._fuzzy_choice() in (2, 3),
+            fuzzy_tree_link=(
+                self._fuzzy_choice() in (2, 3)
+                and self.fuzzy_tree_link.isChecked()
+            ),
             whole_file=self.whole_file.isChecked(),
             copy_links=self.copy_links.isChecked(),
             one_file_system=self.one_file_system.isChecked(),

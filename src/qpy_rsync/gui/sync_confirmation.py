@@ -119,6 +119,8 @@ class SyncConfirmationDialog(QDialog):
         filter_path: Path | None = None,
         verified: bool = False,
         fuzzy_tree: bool = False,
+        fuzzy_tree_extended: bool = False,
+        fuzzy_tree_link: bool = False,
         required: bool = False,
         verify_command: str = "",
         comparison_hidden: bool = False,
@@ -250,7 +252,8 @@ class SyncConfirmationDialog(QDialog):
         self.dry_run_checkbox.setToolTip(
             "Run the synchronization command with --dry-run and stop there. "
             "The journal and raw log show the advisory tree-basis lines, "
-            "mainly useful with --fuzzy-tree; no files are written."
+            "mainly useful with --fuzzy-tree (or its extended/link variants); "
+            "no files are written."
         )
         self.live_output_checkbox = QCheckBox(
             "Show live rsync output", self
@@ -320,6 +323,8 @@ class SyncConfirmationDialog(QDialog):
                     filter_file=filter_path
                     or Path("<temporary decision filter>"),
                     fuzzy_tree=fuzzy_tree,
+                    fuzzy_tree_extended=fuzzy_tree_extended,
+                    fuzzy_tree_link=fuzzy_tree_link,
                 )
             )
         except ValueError as exc:

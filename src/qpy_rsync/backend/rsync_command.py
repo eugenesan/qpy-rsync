@@ -68,20 +68,41 @@ class InvalidProfileError(ValueError):
     pass
 
 
-def _fuzzy_tree_arguments(profile: SyncProfile, fuzzy_tree: bool) -> list[str]:
-    if fuzzy_tree and profile.transfer.fuzzy_tree:
-        return ["--fuzzy-tree", "--info=copy1"]
-    return []
+def _fuzzy_tree_arguments(
+    profile: SyncProfile,
+    fuzzy_tree: bool,
+    fuzzy_tree_extended: bool = False,
+    fuzzy_tree_link: bool = False,
+) -> list[str]:
+    if not (fuzzy_tree and profile.transfer.fuzzy_tree):
+        return []
+    if fuzzy_tree_link and profile.transfer.fuzzy_tree_link:
+        # --fuzzy-tree-link implies --fuzzy-tree-extended and --fuzzy-tree.
+        return ["--fuzzy-tree-link", "--info=copy1"]
+    if fuzzy_tree_extended:
+        return ["--fuzzy-tree-extended", "--info=copy1"]
+    return ["--fuzzy-tree", "--info=copy1"]
 
 
-def fuzzy_tree_effective(profile: SyncProfile, fuzzy_tree: bool) -> bool:
-    """Whether the run uses fuzzy-tree, so whole-file must be overridden."""
-    return bool(fuzzy_tree and profile.transfer.fuzzy_tree)
+def fuzzy_tree_effective(
+    profile: SyncProfile,
+    fuzzy_tree: bool,
+    fuzzy_tree_extended: bool = False,
+    fuzzy_tree_link: bool = False,
+) -> bool:
+    """Whether the run uses any fuzzy-tree mode, so whole-file is overridden."""
+    return bool(
+        _fuzzy_tree_arguments(
+            profile, fuzzy_tree, fuzzy_tree_extended, fuzzy_tree_link
+        )
+    )
 
 
 def _common_arguments(
     profile: SyncProfile, *, filter_file: Path | None = None,
     fuzzy_tree: bool = False,
+    fuzzy_tree_extended: bool = False,
+    fuzzy_tree_link: bool = False,
 ) -> list[str]:
     messages = validate_profile(profile)
     if has_errors(messages):
@@ -105,7 +126,9 @@ def _common_arguments(
 
     if transfer.copy_links:
         args.append("--copy-links")
-    if fuzzy_tree_effective(profile, fuzzy_tree):
+    if fuzzy_tree_effective(
+        profile, fuzzy_tree, fuzzy_tree_extended, fuzzy_tree_link
+    ):
         # Local rsync implies --whole-file, which disables delta transfer and
         # most fuzzy-tree gains. Say so explicitly; a profile whole-file
         # request cannot override fuzzy-tree.
@@ -186,6 +209,8 @@ def _process_spec(profile: SyncProfile, arguments: list[str]) -> ProcessSpec:
 def build_compare_spec(
     profile: SyncProfile, *, filter_file: Path | None = None,
     fuzzy_tree: bool = False,
+    fuzzy_tree_extended: bool = False,
+    fuzzy_tree_link: bool = False,
 ) -> ProcessSpec:
     # Progress is reported on stdout with a carriage return. The compare
     # service splits on both newlines and carriage returns, so a progress
@@ -199,10 +224,18 @@ def build_compare_spec(
     remote_shell = _remote_shell_argument(profile)
     if remote_shell is not None:
         args.extend(("-e", remote_shell))
-    args.extend(_fuzzy_tree_arguments(profile, fuzzy_tree))
+    args.extend(
+        _fuzzy_tree_arguments(
+            profile, fuzzy_tree, fuzzy_tree_extended, fuzzy_tree_link
+        )
+    )
     args.extend(
         _common_arguments(
-            profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree
+            profile,
+            filter_file=filter_file,
+            fuzzy_tree=fuzzy_tree,
+            fuzzy_tree_extended=fuzzy_tree_extended,
+            fuzzy_tree_link=fuzzy_tree_link,
         )
     )
     # A one-way preview must inventory destination-only objects even when the
@@ -245,10 +278,17 @@ def build_inventory_spec(profile: SyncProfile, endpoint: Endpoint) -> ProcessSpe
 
 def build_sync_spec(
     profile: SyncProfile, *, filter_file: Path | None = None,
-    fuzzy_tree: bool = False, dry_run: bool = False,
+    fuzzy_tree: bool = False,
+    fuzzy_tree_extended: bool = False,
+    fuzzy_tree_link: bool = False,
+    dry_run: bool = False,
 ) -> ProcessSpec:
     args = _sync_arguments(
-        profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree,
+        profile,
+        filter_file=filter_file,
+        fuzzy_tree=fuzzy_tree,
+        fuzzy_tree_extended=fuzzy_tree_extended,
+        fuzzy_tree_link=fuzzy_tree_link,
         dry_run=dry_run,
     )
     return _process_spec(profile, args)
@@ -256,7 +296,10 @@ def build_sync_spec(
 
 def _sync_arguments(
     profile: SyncProfile, *, filter_file: Path | None = None,
-    fuzzy_tree: bool = False, dry_run: bool = False,
+    fuzzy_tree: bool = False,
+    fuzzy_tree_extended: bool = False,
+    fuzzy_tree_link: bool = False,
+    dry_run: bool = False,
 ) -> list[str]:
     args: list[str] = []
     if dry_run:
@@ -274,12 +317,20 @@ def _sync_arguments(
         args.extend(("-e", remote_shell))
     if profile.transfer.fuzzy:
         args.append("--fuzzy")
-    args.extend(_fuzzy_tree_arguments(profile, fuzzy_tree))
+    args.extend(
+        _fuzzy_tree_arguments(
+            profile, fuzzy_tree, fuzzy_tree_extended, fuzzy_tree_link
+        )
+    )
     if profile.backup.enabled:
         args.append("--info=backup1")
     args.extend(
         _common_arguments(
-            profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree
+            profile,
+            filter_file=filter_file,
+            fuzzy_tree=fuzzy_tree,
+            fuzzy_tree_extended=fuzzy_tree_extended,
+            fuzzy_tree_link=fuzzy_tree_link,
         )
     )
     args.extend(("--", profile.source.rsync_operand(), profile.destination.rsync_operand()))
@@ -288,11 +339,18 @@ def _sync_arguments(
 
 def build_sync_argv(
     profile: SyncProfile, *, filter_file: Path | None = None,
-    fuzzy_tree: bool = False, dry_run: bool = False,
+    fuzzy_tree: bool = False,
+    fuzzy_tree_extended: bool = False,
+    fuzzy_tree_link: bool = False,
+    dry_run: bool = False,
 ) -> list[str]:
     """Build the command line without requiring the runtime askpass session."""
     args = _sync_arguments(
-        profile, filter_file=filter_file, fuzzy_tree=fuzzy_tree,
+        profile,
+        filter_file=filter_file,
+        fuzzy_tree=fuzzy_tree,
+        fuzzy_tree_extended=fuzzy_tree_extended,
+        fuzzy_tree_link=fuzzy_tree_link,
         dry_run=dry_run,
     )
     program = current_rsync_program()

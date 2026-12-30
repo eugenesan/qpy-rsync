@@ -951,8 +951,10 @@ compare or inventory finishing behind the viewer journals a bold yellow
 close-the-viewer note, and the Sync/Verify dialog shows the same advice
 under its checkboxes while the comparison is hidden. Fuzzy-tree now forces
 `--no-whole-file` (overriding a profile whole-file request and disabling the
-editor checkbox while fuzzy-tree is selected), compare cancellation covers
-the metadata and inventory listing phases, and the viewer keeps focus and
-answers Esc after failed runs in both apps. qpy counts: legacy suite 714
-passed; hybrid suite 709 passed with the same five pre-existing failures.
-qt-rsync keeps 80 core and 194 UI cases.
+editor checkbox while fuzzy-tree is selected), supports the fork's
+`--fuzzy-tree-extended` and opt-in `--fuzzy-tree-link` modes with staged
+remote fallback, compare cancellation covers the metadata and inventory
+listing phases, and the viewer keeps focus and answers Esc after failed runs
+in both apps. qpy counts: legacy suite 719 passed; hybrid suite 714 passed
+with the same five pre-existing failures. qt-rsync keeps 80 core and 195 UI
+cases.

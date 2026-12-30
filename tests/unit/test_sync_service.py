@@ -143,6 +143,19 @@ def test_service_routes_tree_basis_advisories() -> None:
     service.synchronize(item, plan(item), fuzzy_tree=True)
     assert "--fuzzy-tree" in runner.spec.arguments
     assert "--info=copy1" in runner.spec.arguments
+
+    item.transfer.fuzzy_tree_link = True
+    service.synchronize(
+        item,
+        plan(item),
+        fuzzy_tree=True,
+        fuzzy_tree_extended=True,
+        fuzzy_tree_link=True,
+    )
+    assert "--fuzzy-tree-link" in runner.spec.arguments
+    assert "--fuzzy-tree-extended" not in runner.spec.arguments
+    assert "--fuzzy-tree" not in runner.spec.arguments
+    assert "--no-whole-file" in runner.spec.arguments
     runner.on_stdout("found tree basis: old/x => new/x (copy)\n")
     assert len(bases) == 1
     assert bases[0].kind == "copy"

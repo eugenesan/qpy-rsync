@@ -10,13 +10,26 @@ stderr text.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
-_CACHE: dict[str, bool] = {}
+
+@dataclass(frozen=True)
+class FuzzyTreeCapabilities:
+    tree: bool = False
+    extended: bool = False
+    link: bool = False
+
+
+_CACHE: dict[str, FuzzyTreeCapabilities] = {}
 _VERSION_CACHE: dict[str, str] = {}
+_REJECTED_OPTION = re.compile(
+    r"--(fuzzy-tree(?:-extended|-link)?): unknown option"
+)
 
 
 def resolved_program(program: str) -> str:
@@ -54,22 +67,41 @@ def _probe(program: str, *options: str) -> tuple[str, int | None]:
     return result.stdout + result.stderr, result.returncode
 
 
-def supports_fuzzy_tree(program: str) -> bool:
+def _help_lists(option: str, help_text: str) -> bool:
+    """Match the exact option token, never a longer option's prefix."""
+    pattern = rf"(?m)^\s*{re.escape(option)}(?![-\w])"
+    return re.search(pattern, help_text) is not None
+
+
+def fuzzy_tree_capabilities(program: str) -> FuzzyTreeCapabilities:
     key = _cache_key(program)
-    if key in _CACHE:
-        return _CACHE[key]
+    cached = _CACHE.get(key)
+    if cached is not None:
+        return cached
     executable = resolved_program(program)
-    capable = False
-    output, code = _probe(executable, "--fuzzy-tree", "--help")
-    if code == 0 and "Usage:" in output and "unknown option" not in output:
-        capable = True
-    if not capable:
+    help_text: str | None = None
+
+    def supports(option: str) -> bool:
+        nonlocal help_text
+        output, code = _probe(executable, option, "--help")
+        if code == 0 and "Usage:" in output and "unknown option" not in output:
+            return True
         # Fallback for wrappers that reject the option combined with
         # --help but advertise it in the regular help screen.
-        help_text, _code = _probe(executable, "--help")
-        capable = "--fuzzy-tree" in help_text
-    _CACHE[key] = capable
-    return capable
+        if help_text is None:
+            help_text, _code = _probe(executable, "--help")
+        return _help_lists(option, help_text)
+
+    tree = supports("--fuzzy-tree")
+    extended = supports("--fuzzy-tree-extended")
+    link = supports("--fuzzy-tree-link")
+    capabilities = FuzzyTreeCapabilities(tree=tree, extended=extended, link=link)
+    _CACHE[key] = capabilities
+    return capabilities
+
+
+def supports_fuzzy_tree(program: str) -> bool:
+    return fuzzy_tree_capabilities(program).tree
 
 
 def version_line(program: str) -> str:
@@ -87,5 +119,12 @@ def clear_cache() -> None:
     _VERSION_CACHE.clear()
 
 
+def rejected_fuzzy_tree_option(exit_code: int, stderr_text: str) -> str | None:
+    if exit_code not in (4, 12):
+        return None
+    match = _REJECTED_OPTION.search(stderr_text)
+    return match.group(1) if match else None
+
+
 def is_fuzzy_tree_unknown_option(exit_code: int, stderr_text: str) -> bool:
-    return exit_code in (4, 12) and "--fuzzy-tree: unknown option" in stderr_text
+    return rejected_fuzzy_tree_option(exit_code, stderr_text) == "fuzzy-tree"

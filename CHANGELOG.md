@@ -4,6 +4,13 @@
 
 ### Backports from qt-rsync
 
+- Fuzzy-tree supports the fork's `--fuzzy-tree-extended` and opt-in
+  `--fuzzy-tree-link` modes alongside plain `--fuzzy-tree`. Local
+  capabilities are probed and reported separately; commands prefer link
+  over extended over plain (always with `--info=copy1` and
+  `--no-whole-file`), and remote rejection steps down link -> extended ->
+  plain -> off once per stage. The profile editor gains the opt-in inode
+  sharing checkbox, disabled without tree matching.
 - Local fuzzy-tree now passes `--no-whole-file` (overriding a profile
   whole-file choice): local rsync implies whole-file by default, which
   would cancel most of fuzzy-tree's delta/basis gains. The profile editor

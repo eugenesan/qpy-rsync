@@ -45,6 +45,8 @@ class TransferOptions:
     fuzzy: bool = False
     # Patched-rsync whole-tree fuzzy basis (see docs/qt-backport-queue.md C22).
     fuzzy_tree: bool = False
+    # Explicit opt-in inode sharing/verify-then-link (--fuzzy-tree-link).
+    fuzzy_tree_link: bool = False
     copy_links: bool = False
     whole_file: bool = False
     relative: bool = False

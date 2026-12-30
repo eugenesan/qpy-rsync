@@ -444,3 +444,27 @@ def test_large_retained_live_output_formats_visible_blocks_lazily() -> None:
     viewer.set_retain_all(False)
     viewer.close()
     app().processEvents()
+
+
+def test_fuzzy_tree_capability_lines_use_supported_warning_colours() -> None:
+    from PySide6.QtGui import QPalette
+
+    from qpy_rsync.gui.output_window import log_line_format
+
+    app()
+    palette = QPalette()
+    for option in ("--fuzzy-tree", "--fuzzy-tree-extended", "--fuzzy-tree-link"):
+        supported = log_line_format(
+            f"Local rsync {option}: supported", palette, []
+        )
+        assert supported.foreground().color().name().lower() == "#15803d"
+        unsupported = log_line_format(
+            f"Local rsync {option}: not supported", palette, []
+        )
+        assert unsupported.foreground().color().name().lower() == "#b45309"
+    fallback = log_line_format(
+        "Remote rsync lacks --fuzzy-tree-link; repeating without inode sharing.",
+        palette,
+        [],
+    )
+    assert fallback.foreground().color().name().lower() == "#b45309"

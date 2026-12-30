@@ -154,12 +154,27 @@ def log_line_format(line: str, palette, action_colours) -> QTextCharFormat:
         fmt.setFontItalic(True)
         return fmt
     lowered = line.lower()
-    if "--fuzzy-tree: supported" in lowered:
+    if any(
+        f"{option}: supported" in lowered
+        for option in (
+            "--fuzzy-tree",
+            "--fuzzy-tree-extended",
+            "--fuzzy-tree-link",
+        )
+    ):
         set_colour(QColor("#15803D"))
         return fmt
     if (
-        "--fuzzy-tree: not supported" in lowered
+        any(
+            f"{option}: not supported" in lowered
+            for option in (
+                "--fuzzy-tree",
+                "--fuzzy-tree-extended",
+                "--fuzzy-tree-link",
+            )
+        )
         or "does not support tree-basis detection" in lowered
+        or "lacks --fuzzy-tree" in lowered
     ):
         set_colour(QColor("#B45309"))
         return fmt
@@ -1043,7 +1058,7 @@ class RsyncOutputWindow(QDialog):
             and "to-chk=" not in line
             and "ir-chk=" not in line
             and "backup_dir is" not in line
-            and "--fuzzy-tree:" not in line.lower()
+            and "--fuzzy-tree" not in line.lower()
         ):
             space = line.find(" ")
             if space > 0:

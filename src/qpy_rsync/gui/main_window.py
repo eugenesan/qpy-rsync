@@ -93,9 +93,9 @@ from qpy_rsync.backend.inventory import (
 from qpy_rsync.backend.process_runner import ProcessState
 from qpy_rsync.backend.rsync_capabilities import (
     clear_cache as clear_rsync_capability_cache,
-    is_fuzzy_tree_unknown_option,
+    fuzzy_tree_capabilities,
+    rejected_fuzzy_tree_option,
     resolved_program,
-    supports_fuzzy_tree,
     version_line,
 )
 from qpy_rsync.backend.tree_basis import (
@@ -423,6 +423,12 @@ class MainWindow(QMainWindow):
         self._service.on_fuzzy_unavailable = (
             lambda: setattr(self, "_fuzzy_tree_unavailable", True)
         )
+        self._service.on_fuzzy_extended_unavailable = (
+            lambda: setattr(self, "_fuzzy_tree_extended_unavailable", True)
+        )
+        self._service.on_fuzzy_link_unavailable = (
+            lambda: setattr(self, "_fuzzy_tree_link_unavailable", True)
+        )
         self._service.on_tree_basis = self._record_tree_basis
         self._active_profile: SyncProfile | None = None
         self._profile_path: Path | None = None
@@ -501,8 +507,12 @@ class MainWindow(QMainWindow):
         self._last_changed_changes: list[object] = []
         self._tree_basis_summary = TreeBasisSummary()
         self._fuzzy_tree_requested = False
-        self._fuzzy_tree_retried = False
+        self._fuzzy_tree_extended_requested = False
+        self._fuzzy_tree_link_requested = False
+        self._fuzzy_tree_retried_stages: set[str] = set()
         self._fuzzy_tree_unavailable = False
+        self._fuzzy_tree_extended_unavailable = False
+        self._fuzzy_tree_link_unavailable = False
         self._sync_retry_dry_run = False
         self._sync_retry_plan = None
         self._sync_retry_filter_path = None
@@ -1325,30 +1335,59 @@ class MainWindow(QMainWindow):
         version = version_line(program)
         if version:
             self._append_log(f"rsync version: {version}")
-        self._append_log(
-            "Local rsync --fuzzy-tree: "
-            + ("supported" if supports_fuzzy_tree(program) else "not supported")
-        )
+        capabilities = fuzzy_tree_capabilities(program)
+        for label, supported in (
+            ("--fuzzy-tree", capabilities.tree),
+            ("--fuzzy-tree-extended", capabilities.extended),
+            ("--fuzzy-tree-link", capabilities.link),
+        ):
+            self._append_log(
+                f"Local rsync {label}: "
+                + ("supported" if supported else "not supported")
+            )
 
     def _reset_fuzzy_tree_cache(self) -> None:
-        """Forget the cached remote fuzzy-tree answer for this session."""
+        """Forget the cached remote fuzzy-tree answers for this session."""
         self._fuzzy_tree_unavailable = False
+        self._fuzzy_tree_extended_unavailable = False
+        self._fuzzy_tree_link_unavailable = False
         self._fuzzy_tree_requested = False
-        self._fuzzy_tree_retried = False
+        self._fuzzy_tree_extended_requested = False
+        self._fuzzy_tree_link_requested = False
+        self._fuzzy_tree_retried_stages = set()
 
-    def _fuzzy_tree_enabled(self, profile: object | None = None) -> bool:
+    def _fuzzy_tree_flags(
+        self, profile: object | None = None
+    ) -> tuple[bool, bool, bool]:
+        """Resolve (tree, extended, link) for the current local capabilities."""
         candidate = profile if profile is not None else self._active_profile
         if candidate is None:
-            return False
+            return (False, False, False)
         transfer = getattr(candidate, "transfer", None)
         if (
             transfer is None
             or not getattr(transfer, "fuzzy_tree", False)
             or getattr(self, "_fuzzy_tree_unavailable", False)
         ):
-            return False
+            return (False, False, False)
+        capabilities = fuzzy_tree_capabilities(current_rsync_program())
+        if not capabilities.tree:
+            return (False, False, False)
+        extended = bool(
+            capabilities.extended
+            and not getattr(self, "_fuzzy_tree_extended_unavailable", False)
+        )
+        link = bool(
+            getattr(transfer, "fuzzy_tree_link", False)
+            and capabilities.link
+            and not getattr(self, "_fuzzy_tree_link_unavailable", False)
+            and not getattr(self, "_fuzzy_tree_extended_unavailable", False)
+        )
+        return (True, extended, link)
+
+    def _fuzzy_tree_enabled(self, profile: object | None = None) -> bool:
         # Whole-file is overridden by the fuzzy-tree command, not a veto.
-        return supports_fuzzy_tree(current_rsync_program())
+        return self._fuzzy_tree_flags(profile)[0]
 
     def _record_tree_basis(self, basis: TreeBasis) -> None:
         self._tree_basis_summary.record(basis)
@@ -2415,6 +2454,8 @@ class MainWindow(QMainWindow):
         previous = self._profile()
         if (
             previous.transfer.fuzzy_tree != updated.transfer.fuzzy_tree
+            or previous.transfer.fuzzy_tree_link
+            != updated.transfer.fuzzy_tree_link
             or previous.transfer.whole_file != updated.transfer.whole_file
         ):
             self._reset_fuzzy_tree_cache()
@@ -3935,8 +3976,14 @@ class MainWindow(QMainWindow):
             return
         try:
             current = self._profile()
+            fuzzy_tree, fuzzy_tree_extended, fuzzy_tree_link = (
+                self._fuzzy_tree_flags(current)
+            )
             self._compare_spec = build_compare_spec(
-                current, fuzzy_tree=self._fuzzy_tree_enabled(current)
+                current,
+                fuzzy_tree=fuzzy_tree,
+                fuzzy_tree_extended=fuzzy_tree_extended,
+                fuzzy_tree_link=fuzzy_tree_link,
             )
         except ValueError:
             self._compare_spec = None
@@ -3989,16 +4036,20 @@ class MainWindow(QMainWindow):
             # The Verify command can be requested before verification starts.
             try:
                 preview_profile = self._profile()
+                preview_tree, preview_extended, preview_link = (
+                    self._fuzzy_tree_flags(preview_profile)
+                    if not self._preview_verify
+                    else (False, False, False)
+                )
                 spec = build_compare_spec(
                     preview_profile,
                     filter_file=(
                         Path("<temporary decision filter>")
                         if self._preview_verify else None
                     ),
-                    fuzzy_tree=(
-                        not self._preview_verify
-                        and self._fuzzy_tree_enabled(preview_profile)
-                    ),
+                    fuzzy_tree=preview_tree,
+                    fuzzy_tree_extended=preview_extended,
+                    fuzzy_tree_link=preview_link,
                 )
             except (ValueError, OSError):
                 return
@@ -4928,7 +4979,9 @@ class MainWindow(QMainWindow):
         self._dialog_filter_context = filter_context
         started = False
         try:
-            use_fuzzy_tree = self._fuzzy_tree_enabled(self._active_profile)
+            use_fuzzy_tree, use_fuzzy_extended, use_fuzzy_link = (
+                self._fuzzy_tree_flags(self._active_profile)
+            )
             verify_command = ""
             if self._verification_rsync:
                 try:
@@ -4949,6 +5002,8 @@ class MainWindow(QMainWindow):
                 filter_path=filter_path,
                 verified=self._validated_plan is not None,
                 fuzzy_tree=use_fuzzy_tree,
+                fuzzy_tree_extended=use_fuzzy_extended,
+                fuzzy_tree_link=use_fuzzy_link,
                 required=self._verification_enabled,
                 verify_command=verify_command,
                 comparison_hidden=self.log_docked(),
@@ -4976,7 +5031,9 @@ class MainWindow(QMainWindow):
                 self._set_state("Synchronization cancelled.", "warning")
                 return
             self._fuzzy_tree_requested = use_fuzzy_tree
-            self._fuzzy_tree_retried = False
+            self._fuzzy_tree_extended_requested = use_fuzzy_extended
+            self._fuzzy_tree_link_requested = use_fuzzy_link
+            self._fuzzy_tree_retried_stages = set()
             self._sync_retry_dry_run = dry_run
             self._sync_retry_plan = plan
             self._sync_retry_filter_path = filter_path
@@ -4987,6 +5044,8 @@ class MainWindow(QMainWindow):
                     filter_path=filter_path,
                     dry_run=dry_run,
                     fuzzy_tree=use_fuzzy_tree,
+                    fuzzy_tree_extended=use_fuzzy_extended,
+                    fuzzy_tree_link=use_fuzzy_link,
                 )
                 started = True
             except ValueError as exc:
@@ -5168,11 +5227,10 @@ class MainWindow(QMainWindow):
         self._set_operation_controls(busy)
 
     def _retry_without_fuzzy_tree(self, message: str) -> bool:
-        """Repeat once without --fuzzy-tree when a remote rsync rejects it."""
+        """Step down link -> extended -> plain -> off when a remote rejects it."""
         if (
             self._closing
             or not getattr(self, "_fuzzy_tree_requested", False)
-            or getattr(self, "_fuzzy_tree_retried", False)
             or self._active_profile is None
             or getattr(self, "_sync_retry_plan", None) is None
             or self._sync_retry_filter_path is None
@@ -5180,38 +5238,72 @@ class MainWindow(QMainWindow):
             return False
         exit_code = int(getattr(self._sync_service, "last_exit_code", 0) or 0)
         stderr = str(getattr(self._sync_service, "last_stderr", "") or message)
-        if not is_fuzzy_tree_unknown_option(exit_code, stderr):
+        stage = rejected_fuzzy_tree_option(exit_code, stderr)
+        if stage is None or stage in self._fuzzy_tree_retried_stages:
             return False
-        self._fuzzy_tree_retried = True
-        self._fuzzy_tree_unavailable = True
-        self._fuzzy_tree_requested = False
-        if self._sync_retry_dry_run:
+        dry_run = bool(getattr(self, "_sync_retry_dry_run", False))
+        if stage == "fuzzy-tree-link":
+            if not self._fuzzy_tree_link_requested:
+                return False
+            self._fuzzy_tree_retried_stages.add(stage)
+            self._fuzzy_tree_link_requested = False
+            self._fuzzy_tree_link_unavailable = True
             self._append_log(
-                "Remote rsync does not support tree-basis detection; "
-                "repeating the dry run without it."
+                "Remote rsync lacks --fuzzy-tree-link; repeating without "
+                "inode sharing."
             )
             self._set_progress_status(
-                "Remote rsync has no --fuzzy-tree; repeating the dry run "
-                "without it."
+                "Remote rsync has no --fuzzy-tree-link; repeating "
+                + ("the dry run " if dry_run else "")
+                + "without inode sharing."
+            )
+        elif stage == "fuzzy-tree-extended":
+            if not self._fuzzy_tree_extended_requested:
+                return False
+            self._fuzzy_tree_retried_stages.add(stage)
+            self._fuzzy_tree_extended_requested = False
+            self._fuzzy_tree_extended_unavailable = True
+            if self._fuzzy_tree_link_requested:
+                self._fuzzy_tree_link_requested = False
+                self._fuzzy_tree_link_unavailable = True
+            self._append_log(
+                "Remote rsync lacks --fuzzy-tree-extended; repeating without "
+                "extended behavior."
+            )
+            self._set_progress_status(
+                "Remote rsync has no --fuzzy-tree-extended; repeating "
+                + ("the dry run " if dry_run else "")
+                + "without extended behavior."
+            )
+        elif stage == "fuzzy-tree":
+            self._fuzzy_tree_retried_stages.add(stage)
+            self._fuzzy_tree_unavailable = True
+            self._fuzzy_tree_requested = False
+            self._fuzzy_tree_extended_requested = False
+            self._fuzzy_tree_link_requested = False
+            self._append_log(
+                "Remote rsync does not support tree-basis detection; "
+                + ("repeating the dry run without it." if dry_run else "repeating without it.")
+            )
+            self._set_progress_status(
+                "Remote rsync has no --fuzzy-tree; repeating "
+                + ("the dry run " if dry_run else "")
+                + "without it."
             )
         else:
-            self._append_log(
-                "Remote rsync does not support tree-basis detection; "
-                "repeating without it."
-            )
-            self._set_progress_status(
-                "Remote rsync has no --fuzzy-tree; repeating without it."
-            )
+            return False
         try:
             self._sync_service.synchronize(
                 self._active_profile,
                 self._sync_retry_plan,
                 filter_path=self._sync_retry_filter_path,
-                dry_run=self._sync_retry_dry_run,
-                fuzzy_tree=False,
+                dry_run=dry_run,
+                fuzzy_tree=self._fuzzy_tree_requested,
+                fuzzy_tree_extended=self._fuzzy_tree_extended_requested,
+                fuzzy_tree_link=self._fuzzy_tree_link_requested,
             )
         except Exception as exc:  # noqa: BLE001 - fall through to the real error
-            self._append_log(f"Retry without --fuzzy-tree failed: {exc}")
+            self._append_log(f"Retry without fuzzy-tree failed: {exc}")
             return False
         return True
 
@@ -5304,19 +5396,33 @@ class MainWindow(QMainWindow):
         if (
             result.exit_code == 0
             and getattr(self, "_fuzzy_tree_requested", False)
-            and not getattr(self, "_fuzzy_tree_retried", False)
             and self._active_profile is not None
             and EndpointKind.SSH
             in {self._active_profile.source.kind, self._active_profile.destination.kind}
         ):
-            self._append_log("Remote rsync --fuzzy-tree: supported")
+            retried = getattr(self, "_fuzzy_tree_retried_stages", set())
+            if (
+                getattr(self, "_fuzzy_tree_link_requested", False)
+                and "fuzzy-tree-link" not in retried
+            ):
+                self._append_log("Remote rsync --fuzzy-tree-link: supported")
+            elif (
+                getattr(self, "_fuzzy_tree_extended_requested", False)
+                and "fuzzy-tree-extended" not in retried
+            ):
+                self._append_log(
+                    "Remote rsync --fuzzy-tree-extended: supported"
+                )
+            elif "fuzzy-tree" not in retried:
+                self._append_log("Remote rsync --fuzzy-tree: supported")
         omitted_fuzzy_tree = bool(
-            getattr(self, "_fuzzy_tree_retried", False)
-            and getattr(self, "_fuzzy_tree_unavailable", False)
+            getattr(self, "_fuzzy_tree_unavailable", False)
             and self._active_profile is not None
             and getattr(self._active_profile.transfer, "fuzzy_tree", False)
         )
         self._fuzzy_tree_requested = False
+        self._fuzzy_tree_extended_requested = False
+        self._fuzzy_tree_link_requested = False
         self._sync_retry_filter_path = None
         self._sync_retry_plan = None
         self.progress_bar.setValue(100)
@@ -5369,6 +5475,8 @@ class MainWindow(QMainWindow):
             return
         self._finish_live_output("Cancelled" if cancelled else "Failed")
         self._fuzzy_tree_requested = False
+        self._fuzzy_tree_extended_requested = False
+        self._fuzzy_tree_link_requested = False
         self._sync_retry_filter_path = None
         self._sync_retry_plan = None
         self._cleanup_dialog_filter()
@@ -5437,10 +5545,19 @@ class MainWindow(QMainWindow):
                 return
         try:
             profile = self._profile()
-            use_fuzzy_tree = self._fuzzy_tree_enabled(profile)
+            use_fuzzy_tree, use_fuzzy_extended, use_fuzzy_link = (
+                self._fuzzy_tree_flags(profile)
+            )
             self._fuzzy_tree_requested = use_fuzzy_tree
-            self._fuzzy_tree_retried = False
-            spec = build_compare_spec(profile, fuzzy_tree=use_fuzzy_tree)
+            self._fuzzy_tree_extended_requested = use_fuzzy_extended
+            self._fuzzy_tree_link_requested = use_fuzzy_link
+            self._fuzzy_tree_retried_stages = set()
+            spec = build_compare_spec(
+                profile,
+                fuzzy_tree=use_fuzzy_tree,
+                fuzzy_tree_extended=use_fuzzy_extended,
+                fuzzy_tree_link=use_fuzzy_link,
+            )
         except ValueError as exc:
             QMessageBox.warning(self, "Invalid location", str(exc))
             return
@@ -5464,7 +5581,12 @@ class MainWindow(QMainWindow):
         self._set_location_baseline()
         self._prepare_decision_preservation(profile)
         self._append_log("$ " + shlex.join(spec.argv()))
-        self._service.compare(profile, fuzzy_tree=use_fuzzy_tree)
+        self._service.compare(
+            profile,
+            fuzzy_tree=use_fuzzy_tree,
+            fuzzy_tree_extended=use_fuzzy_extended,
+            fuzzy_tree_link=use_fuzzy_link,
+        )
 
     def _comparison_sorted(self, column: int, order: object) -> None:
         """Report the new order of the comparison."""
