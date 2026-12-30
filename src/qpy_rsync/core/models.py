@@ -6,7 +6,7 @@ from os.path import expanduser
 from typing import Any
 from uuid import uuid4
 
-from .enums import ConflictPolicy, DeleteTiming, EndpointKind, FilterRuleType, SyncMode
+from .enums import ConflictPolicy, DeleteTiming, EndpointKind, FilterRuleType, SyncMode, WholeFileMode
 
 
 @dataclass(slots=True, frozen=True)
@@ -48,7 +48,7 @@ class TransferOptions:
     # Explicit opt-in inode sharing/verify-then-link (--fuzzy-tree-link).
     fuzzy_tree_link: bool = False
     copy_links: bool = False
-    whole_file: bool = False
+    whole_file_mode: WholeFileMode = WholeFileMode.AUTO
     relative: bool = False
     compress: bool = False
     checksum: bool = False

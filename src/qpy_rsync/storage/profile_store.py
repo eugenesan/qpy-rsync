@@ -9,7 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from qpy_rsync.backend.rsync_filters import filter_text_to_rules
-from qpy_rsync.core.enums import ConflictPolicy, DeleteTiming, EndpointKind, SyncMode
+from qpy_rsync.core.enums import (
+    ConflictPolicy,
+    DeleteTiming,
+    EndpointKind,
+    SyncMode,
+    WholeFileMode,
+)
 from qpy_rsync.core.models import BackupOptions, Endpoint, PreservationOptions, SyncProfile, TransferOptions
 
 
@@ -44,6 +50,10 @@ def profile_to_json(profile: SyncProfile) -> str:
         # Legacy Boolean, migrated to sync_mode on load; qt-rsync has no
         # such field and a stored false would only churn the file.
         transfer.pop("delete", None)
+        # Keep the old Boolean for older builds; the new mode is authoritative.
+        transfer["whole_file"] = (
+            transfer.get("whole_file_mode") == WholeFileMode.WHOLE.value
+        )
     for endpoint_key in ("source", "destination"):
         endpoint = data.get(endpoint_key)
         if isinstance(endpoint, dict):
@@ -129,6 +139,15 @@ def _profile_from_dict(raw: dict[str, Any], diagnostic: list[str] | None = None)
         )
     # The stored legacy Boolean is consumed by migration and must not override mode.
     transfer_raw["delete"] = False
+    legacy_whole_file = transfer_raw.pop("whole_file", False)
+    if "whole_file_mode" in transfer_raw:
+        transfer_raw["whole_file_mode"] = WholeFileMode(
+            transfer_raw["whole_file_mode"]
+        )
+    else:
+        transfer_raw["whole_file_mode"] = (
+            WholeFileMode.WHOLE if legacy_whole_file else WholeFileMode.AUTO
+        )
     transfer = TransferOptions(**transfer_raw)
     backup_raw = raw.get("backup", {}).copy()
     backup_directory = str(backup_raw.get("directory") or "")

@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qpy_rsync.core.enums import ConflictPolicy, DeleteTiming, SyncMode
+from qpy_rsync.core.enums import ConflictPolicy, DeleteTiming, SyncMode, WholeFileMode
 from qpy_rsync.core.models import FilterRule, PreservationOptions, SyncProfile, TransferOptions
 
 from .filter_editor import FilterEditorWidget
@@ -102,7 +102,23 @@ class ProfileEditorDialog(QDialog):
         self.fuzzy_hint.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum
         )
-        self.whole_file = QCheckBox("Use whole-file transfers")
+        self.whole_file_mode = QComboBox(self)
+        self.whole_file_mode.setObjectName("whole-file-mode")
+        self.whole_file_mode.addItem(
+            "Auto (rsync default, no flag)", WholeFileMode.AUTO
+        )
+        self.whole_file_mode.addItem(
+            "Whole file (--whole-file)", WholeFileMode.WHOLE
+        )
+        self.whole_file_mode.addItem(
+            "Force delta (--no-whole-file)", WholeFileMode.DELTA
+        )
+        whole_index = self.whole_file_mode.findData(transfer.whole_file_mode)
+        if whole_index >= 0:
+            self.whole_file_mode.setCurrentIndex(whole_index)
+        self.whole_file_mode.setMinimumHeight(
+            self.whole_file_mode.sizeHint().height()
+        )
         self.fuzzy_tree_link = QCheckBox(
             "Share inodes for tree matches (--fuzzy-tree-link)"
         )
@@ -120,7 +136,6 @@ class ProfileEditorDialog(QDialog):
             (self.checksum, transfer.checksum),
             (self.partial_dir, bool(transfer.partial_dir)),
             (self.inplace, transfer.inplace),
-            (self.whole_file, transfer.whole_file),
             (self.fuzzy_tree_link, transfer.fuzzy_tree_link),
             (self.copy_links, transfer.copy_links),
             (self.one_file_system, transfer.one_file_system),
@@ -146,12 +161,16 @@ class ProfileEditorDialog(QDialog):
         fuzzy_row.addStretch(1)
         behaviours_layout.addLayout(fuzzy_row)
         behaviours_layout.addWidget(self.fuzzy_hint)
+        whole_row = QHBoxLayout()
+        whole_row.addWidget(QLabel("Whole-file:", options_tab))
+        whole_row.addWidget(self.whole_file_mode)
+        whole_row.addStretch(1)
+        behaviours_layout.addLayout(whole_row)
         for checkbox in (
             self.compress,
             self.checksum,
             self.partial_dir,
             self.inplace,
-            self.whole_file,
             self.fuzzy_tree_link,
             self.copy_links,
             self.one_file_system,
@@ -242,7 +261,9 @@ class ProfileEditorDialog(QDialog):
 
         self.fuzzy_combo.currentIndexChanged.connect(self._sync_fuzzy_delete_timing)
         self.fuzzy_tree_link.toggled.connect(self._sync_fuzzy_delete_timing)
-        self.whole_file.toggled.connect(self._sync_fuzzy_delete_timing)
+        self.whole_file_mode.currentIndexChanged.connect(
+            self._sync_fuzzy_delete_timing
+        )
         self._sync_fuzzy_delete_timing()
         self._apply_tooltips()
 
@@ -277,6 +298,7 @@ class ProfileEditorDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(self.tabs, 1)
         layout.addLayout(button_row)
+        self._fit_fuzzy_hint()
 
     def _backup_path(self) -> Path | None:
         text = self.backup_dir.text().strip()
@@ -308,6 +330,23 @@ class ProfileEditorDialog(QDialog):
     def _fuzzy_choice(self) -> int:
         return int(self.fuzzy_combo.currentData() or 0)
 
+    def _whole_file_note(self) -> str:
+        mode = WholeFileMode(self.whole_file_mode.currentData())
+        if mode is WholeFileMode.WHOLE:
+            return (
+                " --whole-file is selected: files are copied whole instead of "
+                "using delta transfer."
+            )
+        if mode is WholeFileMode.DELTA:
+            return (
+                " --no-whole-file is selected: delta transfer is forced even "
+                "for local copies."
+            )
+        return (
+            " No whole-file flag is added; rsync's defaults (and the selected "
+            "fuzzy-tree mode) apply."
+        )
+
     def _sync_fuzzy_delete_timing(self) -> None:
         forced = self._fuzzy_choice() in (1, 3)
         if forced:
@@ -319,25 +358,16 @@ class ProfileEditorDialog(QDialog):
         self.fuzzy_tree_link.setEnabled(tree)
         if not tree:
             self.fuzzy_tree_link.setChecked(False)
+        whole_note = self._whole_file_note()
         if forced:
             self.fuzzy_hint.setText(
                 "Delete timing is forced to After while --fuzzy is enabled: a "
                 "same-directory basis stays until the transfer ends, and the "
                 "destination can temporarily hold roughly twice its data (plus "
                 "backups). Use --fuzzy-tree alone to keep Before/During/Delay."
+                + whole_note
             )
         elif tree:
-            if self.whole_file.isChecked():
-                whole_note = (
-                    " --whole-file is enabled: files are copied whole instead "
-                    "of using delta transfer, while tree matching still finds "
-                    "moved or renamed files."
-                )
-            else:
-                whole_note = (
-                    " --no-whole-file keeps delta transfer available on local "
-                    "copies; enable whole-file to pass --whole-file instead."
-                )
             link_note = (
                 " --fuzzy-tree-link is enabled: exact extraneous matches can "
                 "be hard-linked with --delete, and same-size/same-second "
@@ -352,7 +382,7 @@ class ProfileEditorDialog(QDialog):
         else:
             self.fuzzy_hint.setText(
                 "No fuzzy basis search. --fuzzy-tree can find moved or "
-                "renamed files and keeps all delete timings."
+                "renamed files and keeps all delete timings." + whole_note
             )
         self._fit_fuzzy_hint()
 
@@ -365,7 +395,20 @@ class ProfileEditorDialog(QDialog):
             Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft,
             self.fuzzy_hint.text(),
         )
-        self.fuzzy_hint.setMinimumHeight(bounds.height() + 2)
+        height = bounds.height() + 2
+        if (
+            self.fuzzy_hint.minimumHeight() != height
+            or self.fuzzy_hint.maximumHeight() != height
+        ):
+            self.fuzzy_hint.setFixedHeight(height)
+            parent = self.fuzzy_hint.parentWidget()
+            layout = parent.layout() if parent is not None else None
+            if layout is not None:
+                layout.invalidate()
+        if self.layout() is not None:
+            required_height = self.layout().sizeHint().height()
+            if required_height > self.minimumHeight():
+                self.setMinimumHeight(required_height)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -421,7 +464,11 @@ class ProfileEditorDialog(QDialog):
                 "Keep interrupted transfers in a side folder so they can resume.",
             ),
             (self.inplace, "--inplace", "Write updated files directly instead of replacing them. With --fuzzy-tree-link, exact matches are not linked in place."),
-            (self.whole_file, "--whole-file / --no-whole-file", "Copy whole files instead of using delta transfer. Local rsync uses whole-file by default; fuzzy-tree passes --no-whole-file so the delta/basis search can work, but an explicit whole-file choice wins and passes --whole-file."),
+            (
+                self.whole_file_mode,
+                "--whole-file / --no-whole-file",
+                "Choose Auto to pass neither flag and leave rsync and fuzzy-tree defaults intact; Whole file passes --whole-file (useful for spinning disks); Force delta passes --no-whole-file (useful for local fuzzy-tree delta transfers).",
+            ),
             (
                 self.fuzzy_tree_link,
                 "--fuzzy-tree-link",
@@ -457,12 +504,14 @@ class ProfileEditorDialog(QDialog):
                 self.delete_timing.findData(DeleteTiming.DURING)
             )
             self.fuzzy_combo.setCurrentIndex(self.fuzzy_combo.findData(0))
+            self.whole_file_mode.setCurrentIndex(
+                self.whole_file_mode.findData(WholeFileMode.AUTO)
+            )
             for box in (
                 self.compress,
                 self.checksum,
                 self.partial_dir,
                 self.inplace,
-                self.whole_file,
                 self.fuzzy_tree_link,
                 self.copy_links,
                 self.one_file_system,
@@ -529,7 +578,7 @@ class ProfileEditorDialog(QDialog):
                 self._fuzzy_choice() in (2, 3)
                 and self.fuzzy_tree_link.isChecked()
             ),
-            whole_file=self.whole_file.isChecked(),
+            whole_file_mode=WholeFileMode(self.whole_file_mode.currentData()),
             copy_links=self.copy_links.isChecked(),
             one_file_system=self.one_file_system.isChecked(),
             ignore_times=self.ignore_times.isChecked(),

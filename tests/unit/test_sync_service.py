@@ -155,7 +155,8 @@ def test_service_routes_tree_basis_advisories() -> None:
     assert "--fuzzy-tree-link" in runner.spec.arguments
     assert "--fuzzy-tree-extended" not in runner.spec.arguments
     assert "--fuzzy-tree" not in runner.spec.arguments
-    assert "--no-whole-file" in runner.spec.arguments
+    assert "--no-whole-file" not in runner.spec.arguments
+    assert "--whole-file" not in runner.spec.arguments
     runner.on_stdout("found tree basis: old/x => new/x (copy)\n")
     assert len(bases) == 1
     assert bases[0].kind == "copy"

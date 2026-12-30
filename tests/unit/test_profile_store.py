@@ -85,6 +85,32 @@ def test_schema_diagnostic_is_returned_without_converting(tmp_path: Path) -> Non
     assert diagnostic == []
 
 
+def test_whole_file_mode_round_trips_and_migrates_legacy_boolean(tmp_path: Path) -> None:
+    from qpy_rsync.core.enums import WholeFileMode
+
+    profile = SyncProfile(name="whole", source=Endpoint(EndpointKind.LOCAL, "/a"), destination=Endpoint(EndpointKind.LOCAL, "/b"))
+    profile.transfer.whole_file_mode = WholeFileMode.DELTA
+    path = tmp_path / "whole.json"
+    save_profile(path, profile)
+    loaded = load_profile(path)
+    assert loaded.transfer.whole_file_mode is WholeFileMode.DELTA
+    assert '"whole_file_mode": "delta"' in path.read_text(encoding="utf-8")
+    assert '"whole_file": false' in path.read_text(encoding="utf-8")
+
+    legacy_true = profile_from_json(
+        '{"source":{"kind":"local","path":"/a"},'
+        '"destination":{"kind":"local","path":"/b"},'
+        '"transfer":{"whole_file":true}}'
+    )
+    assert legacy_true.transfer.whole_file_mode is WholeFileMode.WHOLE
+    legacy_false = profile_from_json(
+        '{"source":{"kind":"local","path":"/a"},'
+        '"destination":{"kind":"local","path":"/b"},'
+        '"transfer":{"whole_file":false}}'
+    )
+    assert legacy_false.transfer.whole_file_mode is WholeFileMode.AUTO
+
+
 def test_parse_diagnostic_is_returned(tmp_path: Path) -> None:
     import pytest
 

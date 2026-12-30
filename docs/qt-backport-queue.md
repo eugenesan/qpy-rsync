@@ -950,10 +950,12 @@ a finished synchronization focuses the docked pane so Esc closes it, a
 compare or inventory finishing behind the viewer journals a bold yellow
 close-the-viewer note, and the Sync/Verify dialog shows the same advice
 under its checkboxes while the comparison is hidden. Fuzzy-tree adds
-`--no-whole-file` by default but an explicit whole-file choice now wins and
-passes `--whole-file` (the profile editor keeps the checkbox enabled with
-tree matching), supports the fork's `--fuzzy-tree-extended` and opt-in
-`--fuzzy-tree-link` modes with staged remote fallback, compare cancellation
+`--no-whole-file` only when the new three-way whole-file selector is set to
+Force delta; Auto adds neither whole-file flag and Whole file passes
+`--whole-file` (the profile editor uses a combo box and migrates legacy
+`whole_file` booleans). Fuzzy-tree supports the fork's
+`--fuzzy-tree-extended` and opt-in `--fuzzy-tree-link` modes with staged
+remote fallback, compare cancellation
 covers the metadata and inventory listing phases, a new operation is refused
 while another sync/verify/compare is running or paused, and the viewer keeps
 focus and answers Esc after failed runs in both apps. Remote rejection now
@@ -961,5 +963,5 @@ stops at extended (upstream baseline `--fuzzy-tree` is avoided, including
 its receiver-filter refusal); the profile editor hint is fully sized and its
 dropdown highlights the current
 selection; and cancelled runs no longer journal spurious crash errors. qpy
-counts: legacy suite 721 passed; hybrid suite 716 passed with the same five
-pre-existing failures. qt-rsync keeps 80 core and 197 UI cases.
+counts: legacy suite 722 passed; hybrid suite 717 passed with the same five
+pre-existing failures. qt-rsync keeps 81 core and 197 UI cases.

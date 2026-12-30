@@ -15,7 +15,7 @@ from qpy_rsync.backend.rsync_command import build_compare_spec, build_sync_spec
 from qpy_rsync.backend.sync_progress import is_rsync_summary_line
 from qpy_rsync.backend.tree_basis import TreeBasisSummary, parse_tree_basis_line
 from qpy_rsync.core.changes import Change, ChangeAction, ChangeDecisions, ObjectKind
-from qpy_rsync.core.enums import DeleteTiming, EndpointKind
+from qpy_rsync.core.enums import DeleteTiming, EndpointKind, WholeFileMode
 from qpy_rsync.core.execution_plan import build_execution_plan
 from qpy_rsync.core.models import Endpoint, SyncProfile
 from qpy_rsync.storage.profile_store import load_profile, save_profile
@@ -131,19 +131,19 @@ def test_fuzzy_tree_flag_is_sync_only_and_capability_gated() -> None:
     enabled = build_sync_spec(item, fuzzy_tree=True)
     index = enabled.arguments.index("--fuzzy-tree")
     assert enabled.arguments[index + 1] == "--info=copy1"
-    # Local rsync implies whole-file; fuzzy-tree must explicitly turn it off.
-    assert "--no-whole-file" in enabled.arguments
+    # Auto adds neither whole-file flag, even with fuzzy-tree active.
+    assert "--no-whole-file" not in enabled.arguments
     assert "--whole-file" not in enabled.arguments
 
-    # With fuzzy-tree off, whole-file is unchanged.
+    # With fuzzy-tree off, whole-file is also left to rsync defaults.
     plain = build_sync_spec(item, fuzzy_tree=False)
     assert "--no-whole-file" not in plain.arguments
     assert "--whole-file" not in plain.arguments
 
 
-def test_fuzzy_tree_honours_an_explicit_whole_file_request() -> None:
+def test_whole_file_mode_selects_flag_with_or_without_tree() -> None:
     item = _profile()
-    item.transfer.whole_file = True
+    item.transfer.whole_file_mode = WholeFileMode.WHOLE
     sync = build_sync_spec(item, fuzzy_tree=True)
     assert "--fuzzy-tree" in sync.arguments
     assert "--whole-file" in sync.arguments
@@ -159,6 +159,18 @@ def test_fuzzy_tree_honours_an_explicit_whole_file_request() -> None:
     assert "--whole-file" in plain.arguments
     assert "--no-whole-file" not in plain.arguments
 
+    item.transfer.whole_file_mode = WholeFileMode.DELTA
+    delta = build_sync_spec(item, fuzzy_tree=True)
+    assert "--fuzzy-tree" in delta.arguments
+    assert "--no-whole-file" in delta.arguments
+    assert "--whole-file" not in delta.arguments
+
+    item.transfer.whole_file_mode = WholeFileMode.AUTO
+    auto = build_sync_spec(item, fuzzy_tree=True)
+    assert "--fuzzy-tree" in auto.arguments
+    assert "--whole-file" not in auto.arguments
+    assert "--no-whole-file" not in auto.arguments
+
 
 def test_fuzzy_tree_mode_precedence_link_extended_plain() -> None:
     item = _profile()
@@ -170,7 +182,8 @@ def test_fuzzy_tree_mode_precedence_link_extended_plain() -> None:
     assert "--fuzzy-tree-extended" not in linked.arguments
     assert "--fuzzy-tree" not in linked.arguments
     assert "--info=copy1" in linked.arguments
-    assert "--no-whole-file" in linked.arguments
+    assert "--no-whole-file" not in linked.arguments
+    assert "--whole-file" not in linked.arguments
 
     extended = build_sync_spec(
         item, fuzzy_tree=True, fuzzy_tree_extended=True, fuzzy_tree_link=False
@@ -184,7 +197,8 @@ def test_fuzzy_tree_mode_precedence_link_extended_plain() -> None:
     assert "--fuzzy-tree" in plain.arguments
     assert "--fuzzy-tree-link" not in plain.arguments
     assert "--fuzzy-tree-extended" not in plain.arguments
-    assert "--no-whole-file" in plain.arguments
+    assert "--no-whole-file" not in plain.arguments
+    assert "--whole-file" not in plain.arguments
 
     # A profile link request without local link support falls back to the
     # caller's resolved extended/plain flags rather than being emitted.
@@ -210,20 +224,34 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     dialog = ProfileEditorDialog(_profile())
     assert dialog.fuzzy_combo.currentData() == 2
     assert dialog.delete_timing.isEnabled()
-    assert dialog.whole_file.isEnabled()
-    assert "--no-whole-file" in dialog.fuzzy_hint.text()
+    assert dialog.whole_file_mode.isEnabled()
+    assert dialog.whole_file_mode.currentData() == WholeFileMode.AUTO
+    assert "No whole-file flag" in dialog.fuzzy_hint.text()
+    assert "--whole-file" not in dialog.fuzzy_hint.text()
     # Link sharing is opt-in and disabled without tree matching.
     assert dialog.fuzzy_tree_link.isEnabled()
     assert dialog.fuzzy_tree_link.isChecked() is False
-    dialog.whole_file.setChecked(True)
+    dialog.whole_file_mode.setCurrentIndex(
+        dialog.whole_file_mode.findData(WholeFileMode.WHOLE)
+    )
     assert "--whole-file" in dialog.fuzzy_hint.text()
     assert "--no-whole-file" not in dialog.fuzzy_hint.text()
-    assert dialog.profile().transfer.whole_file is True
-    dialog.whole_file.setChecked(False)
+    assert dialog.profile().transfer.whole_file_mode == WholeFileMode.WHOLE
+    dialog.whole_file_mode.setCurrentIndex(
+        dialog.whole_file_mode.findData(WholeFileMode.DELTA)
+    )
     assert "--no-whole-file" in dialog.fuzzy_hint.text()
+    assert dialog.profile().transfer.whole_file_mode == WholeFileMode.DELTA
+    dialog.whole_file_mode.setCurrentIndex(
+        dialog.whole_file_mode.findData(WholeFileMode.AUTO)
+    )
+    assert "No whole-file flag" in dialog.fuzzy_hint.text()
     dialog.show()
     application.processEvents()
-    assert dialog.fuzzy_hint.geometry().bottom() < dialog.whole_file.geometry().top()
+    assert (
+        dialog.fuzzy_hint.geometry().bottom()
+        < dialog.whole_file_mode.geometry().top()
+    )
     assert dialog.fuzzy_hint.height() >= dialog.fuzzy_hint.heightForWidth(
         dialog.fuzzy_hint.width()
     )
@@ -235,7 +263,7 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     dialog.fuzzy_combo.setCurrentIndex(dialog.fuzzy_combo.findData(1))
     assert dialog.delete_timing.currentData() == DeleteTiming.AFTER
     assert not dialog.delete_timing.isEnabled()
-    assert dialog.whole_file.isEnabled()
+    assert dialog.whole_file_mode.isEnabled()
     assert not dialog.fuzzy_tree_link.isEnabled()
     assert dialog.fuzzy_tree_link.isChecked() is False
     edited = dialog.profile()
@@ -245,7 +273,7 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     assert edited.transfer.delete_timing == DeleteTiming.AFTER
 
     dialog.fuzzy_combo.setCurrentIndex(dialog.fuzzy_combo.findData(3))
-    assert dialog.whole_file.isEnabled()
+    assert dialog.whole_file_mode.isEnabled()
     assert dialog.fuzzy_tree_link.isEnabled()
     dialog.fuzzy_tree_link.setChecked(True)
     edited = dialog.profile()
@@ -254,7 +282,7 @@ def test_profile_editor_combo_maps_to_fuzzy_flags_and_timing() -> None:
     assert edited.transfer.fuzzy_tree_link is True
 
     dialog.fuzzy_combo.setCurrentIndex(dialog.fuzzy_combo.findData(0))
-    assert dialog.whole_file.isEnabled()
+    assert dialog.whole_file_mode.isEnabled()
     assert not dialog.fuzzy_tree_link.isEnabled()
     assert dialog.fuzzy_tree_link.isChecked() is False
     dialog.close()
@@ -290,10 +318,10 @@ def test_main_window_fuzzy_gate_and_startup_report(tmp_path, monkeypatch) -> Non
     window._fuzzy_tree_unavailable = True
     assert window._fuzzy_tree_enabled(profile) is False
     window._fuzzy_tree_unavailable = False
-    # Whole-file no longer vetoes fuzzy-tree: the command overrides it.
-    profile.transfer.whole_file = True
+    # Whole-file mode never vetoes fuzzy-tree.
+    profile.transfer.whole_file_mode = WholeFileMode.WHOLE
     assert window._fuzzy_tree_enabled(profile) is True
-    profile.transfer.whole_file = False
+    profile.transfer.whole_file_mode = WholeFileMode.AUTO
 
     monkeypatch.setattr(
         "qpy_rsync.gui.main_window.resolved_program", lambda _p: "/fake/rsync"

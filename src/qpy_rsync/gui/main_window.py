@@ -2457,7 +2457,7 @@ class MainWindow(QMainWindow):
             previous.transfer.fuzzy_tree != updated.transfer.fuzzy_tree
             or previous.transfer.fuzzy_tree_link
             != updated.transfer.fuzzy_tree_link
-            or previous.transfer.whole_file != updated.transfer.whole_file
+            or previous.transfer.whole_file_mode != updated.transfer.whole_file_mode
         ):
             self._reset_fuzzy_tree_cache()
         self._profile_transfer = deepcopy(updated.transfer)

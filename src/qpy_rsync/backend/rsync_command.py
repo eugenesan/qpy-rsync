@@ -7,7 +7,7 @@ import shlex
 
 from qpy_rsync.core.backup_paths import backup_protection_arguments, destination_backup_directory
 from qpy_rsync.core.endpoints import Endpoint
-from qpy_rsync.core.enums import DeleteTiming, EndpointKind, SyncMode
+from qpy_rsync.core.enums import DeleteTiming, EndpointKind, SyncMode, WholeFileMode
 from qpy_rsync.core.models import SyncProfile
 from qpy_rsync.core.validation import has_errors, validate_profile
 
@@ -84,25 +84,8 @@ def _fuzzy_tree_arguments(
     return ["--fuzzy-tree", "--info=copy1"]
 
 
-def fuzzy_tree_effective(
-    profile: SyncProfile,
-    fuzzy_tree: bool,
-    fuzzy_tree_extended: bool = False,
-    fuzzy_tree_link: bool = False,
-) -> bool:
-    """Whether the run uses any fuzzy-tree mode, so whole-file is overridden."""
-    return bool(
-        _fuzzy_tree_arguments(
-            profile, fuzzy_tree, fuzzy_tree_extended, fuzzy_tree_link
-        )
-    )
-
-
 def _common_arguments(
     profile: SyncProfile, *, filter_file: Path | None = None,
-    fuzzy_tree: bool = False,
-    fuzzy_tree_extended: bool = False,
-    fuzzy_tree_link: bool = False,
 ) -> list[str]:
     messages = validate_profile(profile)
     if has_errors(messages):
@@ -126,17 +109,11 @@ def _common_arguments(
 
     if transfer.copy_links:
         args.append("--copy-links")
-    if transfer.whole_file:
-        # An explicit whole-file choice wins over fuzzy-tree's default
-        # --no-whole-file (slow disks may prefer whole-file transfers).
+    if transfer.whole_file_mode == WholeFileMode.WHOLE:
         args.append("--whole-file")
-    elif fuzzy_tree_effective(
-        profile, fuzzy_tree, fuzzy_tree_extended, fuzzy_tree_link
-    ):
-        # Local rsync implies --whole-file, which disables delta transfer and
-        # most fuzzy-tree gains. Say so explicitly so delta/basis search can
-        # work when whole-file was not requested.
+    elif transfer.whole_file_mode == WholeFileMode.DELTA:
         args.append("--no-whole-file")
+    # AUTO adds neither flag, leaving rsync and the fuzzy-tree mode defaults.
     if transfer.relative:
         args.append("--relative")
     args.append("--compress" if transfer.compress else "--no-compress")
@@ -235,9 +212,6 @@ def build_compare_spec(
         _common_arguments(
             profile,
             filter_file=filter_file,
-            fuzzy_tree=fuzzy_tree,
-            fuzzy_tree_extended=fuzzy_tree_extended,
-            fuzzy_tree_link=fuzzy_tree_link,
         )
     )
     # A one-way preview must inventory destination-only objects even when the
@@ -330,9 +304,6 @@ def _sync_arguments(
         _common_arguments(
             profile,
             filter_file=filter_file,
-            fuzzy_tree=fuzzy_tree,
-            fuzzy_tree_extended=fuzzy_tree_extended,
-            fuzzy_tree_link=fuzzy_tree_link,
         )
     )
     args.extend(("--", profile.source.rsync_operand(), profile.destination.rsync_operand()))

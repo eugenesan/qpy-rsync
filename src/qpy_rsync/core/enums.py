@@ -27,6 +27,12 @@ class DeleteTiming(StrEnum):
     AFTER = "after"
 
 
+class WholeFileMode(StrEnum):
+    AUTO = "auto"
+    WHOLE = "whole"
+    DELTA = "delta"
+
+
 class FilterRuleType(StrEnum):
     INCLUDE = "include"
     EXCLUDE = "exclude"

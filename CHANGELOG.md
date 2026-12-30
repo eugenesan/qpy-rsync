@@ -7,17 +7,17 @@
 - Fuzzy-tree supports the fork's `--fuzzy-tree-extended` and opt-in
   `--fuzzy-tree-link` modes alongside plain `--fuzzy-tree`. Local
   capabilities are probed and reported separately; commands prefer link
-  over extended over plain (always with `--info=copy1`, and
-  `--no-whole-file` unless the profile explicitly selects `--whole-file`,
-  which now wins), and remote rejection steps down link -> extended and
-  then drops tree matching instead of using upstream 3.5.3's limited
-  baseline (including its receiver-filter refusal). The profile editor
-  gains the opt-in inode sharing checkbox, disabled without tree matching,
-  and keeps the whole-file checkbox enabled (an explicit whole-file choice
-  passes `--whole-file`); its wrapped fuzzy hint is fully sized and the
-  dropdown popup highlights the current selection. Starting Compare,
-  Verify or Synchronize is refused while another operation is running or
-  paused.
+  over extended over plain (always with `--info=copy1`). Whole-file is a
+  three-way profile choice: Auto adds neither flag, Whole file adds
+  `--whole-file`, and Force delta adds `--no-whole-file`; legacy
+  `whole_file` booleans migrate (`true` to Whole file, `false` to Auto).
+  Remote rejection steps down link -> extended and then drops tree matching
+  instead of using upstream 3.5.3's limited baseline (including its
+  receiver-filter refusal). The profile editor gains the opt-in inode
+  sharing checkbox, disabled without tree matching, and the whole-file
+  selector; its wrapped fuzzy hint is fully sized and the dropdown popup
+  highlights the current selection. Starting Compare, Verify or Synchronize
+  is refused while another operation is running or paused.
 - Compare runs can be cancelled through the destination metadata and
   unchanged-inventory phases as well as the dry run; cancel stops the
   active listing processes and leaves the comparison usable. Cancelled
