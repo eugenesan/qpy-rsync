@@ -365,8 +365,8 @@ remove.
 ## 7. Backups and versioning
 
 A non-empty backup directory enables rsync backups for the destination objects
-that rsync alters or removes, unless the profile's Disable backups switch is
-checked; the directory path is retained while disabled. qpy-rsync always uses
+that rsync alters or removes, unless the profile's Enable backups switch is
+unchecked; the directory path is retained while disabled. qpy-rsync always uses
 `--backup` together with `--backup-dir`; clearing the field also disables the
 backups. The naming, the rotation, the retention and the cleanup of the
 backups stay with the user.

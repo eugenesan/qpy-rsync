@@ -729,13 +729,13 @@ class MainWindow(QMainWindow):
         self._backup_panel = QWidget(self._config_holder)
         layout = QFormLayout(self._backup_panel)
         layout.setContentsMargins(8, 8, 8, 8)
-        layout.addRow("", self.disable_backup)
+        layout.addRow("", self.enable_backup)
         layout.addRow("Backup directory", self.backup_edit)
         layout.addRow("", self.backup_browse)
         layout.addRow("", self.protect_backup)
         note = QLabel(
-            "Keep the backup directory path while backups are disabled, or "
-            "clear the directory. The toolbar button opens the configured "
+            "Uncheck Enable backups to disable backups without clearing the "
+            "backup directory. The toolbar button opens the configured "
             "directory."
         )
         note.setWordWrap(True)
@@ -1213,7 +1213,8 @@ class MainWindow(QMainWindow):
         self.backup_edit = QLineEdit()
         self.backup_edit.setPlaceholderText("Empty disables backups")
         self.backup_browse = QPushButton("Browse...")
-        self.disable_backup = QCheckBox("Disable backups (keep backup directory)")
+        self.enable_backup = QCheckBox("Enable backups")
+        self.enable_backup.setChecked(True)
         self.protect_backup = QCheckBox("Protect nested backups")
         self.protect_backup.setChecked(True)
         self._build_backup_panel()
@@ -1275,7 +1276,7 @@ class MainWindow(QMainWindow):
         self.source_edit.textChanged.connect(self._endpoint_text_changed)
         self.destination_edit.textChanged.connect(self._endpoint_text_changed)
         self.backup_edit.editingFinished.connect(self._backup_changed)
-        self.disable_backup.toggled.connect(self._backup_changed)
+        self.enable_backup.toggled.connect(self._backup_changed)
         self.protect_backup.toggled.connect(self._backup_changed)
         self.backup_edit.textChanged.connect(self._update_external_open_states)
         self._update_external_open_states()
@@ -1309,9 +1310,9 @@ class MainWindow(QMainWindow):
         if options.backup is not None:
             self.backup_edit.blockSignals(True)
             self.protect_backup.blockSignals(True)
-            self.disable_backup.blockSignals(True)
+            self.enable_backup.blockSignals(True)
             self.backup_edit.setText(options.backup)
-            self.disable_backup.setChecked(False)
+            self.enable_backup.setChecked(True)
             self._backup = BackupOptions(
                 directory=options.backup.strip(),
                 protect_nested=self.protect_backup.isChecked(),
@@ -1319,7 +1320,7 @@ class MainWindow(QMainWindow):
             )
             self.backup_edit.blockSignals(False)
             self.protect_backup.blockSignals(False)
-            self.disable_backup.blockSignals(False)
+            self.enable_backup.blockSignals(False)
         self._update_backup_browse_state()
         self._update_backup_status()
         self._update_command_preview()
@@ -1944,12 +1945,28 @@ class MainWindow(QMainWindow):
             self.backup_edit.setText(selected)
             self._backup_changed()
 
-    def _update_backup_browse_state(self) -> None:
+    def _update_backup_controls(self) -> None:
+        enabled = self.enable_backup.isChecked()
+        self.backup_edit.setEnabled(enabled)
         try:
             destination = parse_endpoint(self.destination_edit.text())
-            self.backup_browse.setEnabled(destination.kind is EndpointKind.LOCAL)
+            local = destination.kind is EndpointKind.LOCAL
         except ValueError:
-            self.backup_browse.setEnabled(False)
+            local = False
+        self.backup_browse.setEnabled(enabled and local)
+        if enabled:
+            try:
+                self._update_nested_protection_ui(self._profile())
+            except (TypeError, ValueError):
+                self.protect_backup.setEnabled(False)
+        else:
+            self.protect_backup.setEnabled(False)
+            self.protect_backup.setToolTip(
+                "Enable backups to configure nested backup protection."
+            )
+
+    def _update_backup_browse_state(self) -> None:
+        self._update_backup_controls()
 
     def _endpoint_text_changed(self) -> None:
         if not getattr(self, "_suppress_location_stale", False):
@@ -2397,7 +2414,7 @@ class MainWindow(QMainWindow):
             backup=BackupOptions(
                 directory=self.backup_edit.text().strip(),
                 protect_nested=self.protect_backup.isChecked(),
-                enabled=not self.disable_backup.isChecked(),
+                enabled=self.enable_backup.isChecked(),
             ),
             transfer=TransferOptions(
                 **{
@@ -2479,7 +2496,7 @@ class MainWindow(QMainWindow):
         self._update_inventory_button()
         self.backup_edit.setText(updated.backup.directory)
         self.protect_backup.setChecked(updated.backup.protect_nested)
-        self.disable_backup.setChecked(not updated.backup.enabled_flag)
+        self.enable_backup.setChecked(updated.backup.enabled_flag)
         self._backup_changed()
         index = self.sync_mode.findData(updated.transfer.sync_mode)
         if index >= 0:
@@ -3844,7 +3861,7 @@ class MainWindow(QMainWindow):
         if index >= 0:
             self.sync_mode.setCurrentIndex(index)
         self.backup_edit.clear()
-        self.disable_backup.setChecked(False)
+        self.enable_backup.setChecked(True)
         self.protect_backup.setChecked(True)
         self.inventory_after_compare_button.setChecked(False)
         self._backup = BackupOptions(directory="", protect_nested=True, enabled=True)
@@ -3894,7 +3911,7 @@ class MainWindow(QMainWindow):
         self.source_edit.blockSignals(True)
         self.destination_edit.blockSignals(True)
         self.protect_backup.blockSignals(True)
-        self.disable_backup.blockSignals(True)
+        self.enable_backup.blockSignals(True)
         self.backup_edit.blockSignals(True)
         self.source_edit.setText(
             profile.source.rsync_operand()
@@ -3911,7 +3928,7 @@ class MainWindow(QMainWindow):
             self.sync_mode.setCurrentIndex(index)
         self.backup_edit.setText(profile.backup.directory)
         self.protect_backup.setChecked(profile.backup.protect_nested)
-        self.disable_backup.setChecked(not profile.backup.enabled_flag)
+        self.enable_backup.setChecked(profile.backup.enabled_flag)
         self._backup = BackupOptions(
             directory=profile.backup.directory,
             protect_nested=profile.backup.protect_nested,
@@ -3941,7 +3958,7 @@ class MainWindow(QMainWindow):
         self.source_edit.blockSignals(False)
         self.destination_edit.blockSignals(False)
         self.protect_backup.blockSignals(False)
-        self.disable_backup.blockSignals(False)
+        self.enable_backup.blockSignals(False)
         self.backup_edit.blockSignals(False)
         self._endpoint_text_changed()
 
@@ -3969,12 +3986,13 @@ class MainWindow(QMainWindow):
         updated = BackupOptions(
             directory=self.backup_edit.text().strip(),
             protect_nested=self.protect_backup.isChecked(),
-            enabled=not self.disable_backup.isChecked(),
+            enabled=self.enable_backup.isChecked(),
         )
         if updated == self._backup:
             self._update_backup_status()
             return
         self._backup = updated
+        self._update_backup_controls()
         self._update_external_open_states()
         self._save_recent_profile()
         self._update_backup_status()
@@ -5295,10 +5313,13 @@ class MainWindow(QMainWindow):
         self.sync_mode.setEnabled(not busy)
         self.source_edit.setEnabled(not busy)
         self.destination_edit.setEnabled(not busy)
-        self.backup_edit.setEnabled(not busy)
-        self.disable_backup.setEnabled(not busy)
-        self.backup_browse.setEnabled(not busy and self.backup_browse.isEnabled())
-        self.protect_backup.setEnabled(not busy and self.protect_backup.isEnabled())
+        self.enable_backup.setEnabled(not busy)
+        if busy:
+            self.backup_edit.setEnabled(False)
+            self.backup_browse.setEnabled(False)
+            self.protect_backup.setEnabled(False)
+        else:
+            self._update_backup_controls()
         self._set_operation_controls(busy)
 
     def _retry_without_fuzzy_tree(self, message: str) -> bool:
@@ -8052,7 +8073,7 @@ class MainWindow(QMainWindow):
             self._append_log("Stored backup settings were invalid and have been ignored.")
         self.backup_edit.setText(self._backup.directory)
         self.protect_backup.setChecked(self._backup.protect_nested)
-        self.disable_backup.setChecked(not self._backup.enabled_flag)
+        self.enable_backup.setChecked(self._backup.enabled_flag)
         self._update_backup_browse_state()
         self._update_backup_status()
         self._update_command_preview()

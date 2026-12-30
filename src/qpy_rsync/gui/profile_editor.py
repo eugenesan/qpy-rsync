@@ -188,9 +188,13 @@ class ProfileEditorDialog(QDialog):
         from PySide6.QtWidgets import QGroupBox
 
         sync_group = QGroupBox("Sync", options_tab)
-        transfer_layout = QFormLayout(sync_group)
-        transfer_layout.addRow("Sync mode", self.sync_mode)
-        transfer_layout.addRow("Delete timing", self.delete_timing)
+        sync_layout = QHBoxLayout(sync_group)
+        sync_layout.addWidget(QLabel("Sync mode", sync_group))
+        sync_layout.addWidget(self.sync_mode)
+        sync_layout.addSpacing(12)
+        sync_layout.addWidget(QLabel("Delete timing", sync_group))
+        sync_layout.addWidget(self.delete_timing)
+        sync_layout.addStretch(1)
         options_layout.addWidget(sync_group)
 
         behaviours_group = QGroupBox("Transfer options", options_tab)
@@ -270,25 +274,25 @@ class ProfileEditorDialog(QDialog):
         backup_row.addWidget(self.backup_dir, 1)
         backup_row.addWidget(self.backup_browse)
         backup_row.addWidget(self.backup_open)
-        self.disable_backup = QCheckBox(
-            "Disable backups (keep backup directory)"
-        )
-        self.disable_backup.setObjectName("disable-backup")
-        self.disable_backup.setChecked(not self._profile.backup.enabled_flag)
+        self.enable_backup = QCheckBox("Enable backups")
+        self.enable_backup.setObjectName("enable-backup")
+        self.enable_backup.setChecked(self._profile.backup.enabled_flag)
+        self.enable_backup.toggled.connect(self._update_backup_controls)
         self.protect_backup = QCheckBox("Protect nested backup directory")
         self.protect_backup.setChecked(self._profile.backup.protect_nested)
         backup_tab = QWidget(self)
         backup_layout = QFormLayout(backup_tab)
-        backup_layout.addRow("", self.disable_backup)
+        backup_layout.addRow("", self.enable_backup)
         backup_layout.addRow("Backup directory", backup_row)
         backup_layout.addRow("", self.protect_backup)
         backup_hint = QLabel(
-            "Uncheck Disable backups to keep using this directory. An empty "
-            "directory also disables backups. The same directory is used by "
-            "the backup toolbar button and by the profile."
+            "Uncheck Enable backups to disable backups without clearing the "
+            "directory. An empty directory also disables backups. The same "
+            "directory is used by the backup toolbar button and by the profile."
         )
         backup_hint.setWordWrap(True)
         backup_layout.addRow("", backup_hint)
+        self._update_backup_controls()
         self._update_backup_buttons()
 
         self.conflict_policy = _combo(ConflictPolicy, self._profile.conflict_policy)
@@ -357,6 +361,18 @@ class ProfileEditorDialog(QDialog):
         from pathlib import Path
 
         return Path(text).expanduser()
+
+    def _update_backup_controls(self) -> None:
+        enabled = self.enable_backup.isChecked()
+        self.backup_dir.setEnabled(enabled)
+        self.backup_browse.setEnabled(enabled)
+        self.protect_backup.setEnabled(enabled)
+        self.protect_backup.setToolTip(
+            "Exclude the nested backup directory from synchronization and "
+            "protect it from deletion."
+            if enabled
+            else "Enable backups to configure nested backup protection."
+        )
 
     def _update_backup_buttons(self) -> None:
         path = self._backup_path()
@@ -500,7 +516,7 @@ class ProfileEditorDialog(QDialog):
             (self.xattrs, "--xattrs", "Preserve extended attributes."),
             (self.numeric_ids, "--numeric-ids", "Keep numeric owner and group IDs."),
             (self.backup_dir, "--backup and --backup-dir=DIRECTORY", "Keep replaced files in a destination-side backup folder."),
-            (self.disable_backup, "--backup and --backup-dir=DIRECTORY", "Keep the backup directory path but disable backups by not passing --backup or --backup-dir."),
+            (self.enable_backup, "--backup and --backup-dir=DIRECTORY", "Enable backups using the backup directory; unchecking keeps the path but omits --backup and --backup-dir."),
             (self.protect_backup, "P /.backup/***", "Protect the nested backup folder from deletion."),
         ):
             _rsync_tip(widget, option, explanation)
@@ -544,9 +560,10 @@ class ProfileEditorDialog(QDialog):
             ):
                 box.setChecked(False)
         elif index == 2:  # Backup
-            self.disable_backup.setChecked(False)
+            self.enable_backup.setChecked(True)
             self.backup_dir.setText("")
             self.protect_backup.setChecked(True)
+            self._update_backup_controls()
             self._update_backup_buttons()
         elif index == 3:  # Filters
             self.filter_widget.set_text("")
@@ -612,7 +629,7 @@ class ProfileEditorDialog(QDialog):
         profile.backup = BackupOptions(
             directory=self.backup_dir.text().strip(),
             protect_nested=self.protect_backup.isChecked(),
-            enabled=not self.disable_backup.isChecked(),
+            enabled=self.enable_backup.isChecked(),
         )
         profile.conflict_policy = self.conflict_policy.currentData()
         profile.inventory_after_compare = self.inventory_after_compare.isChecked()

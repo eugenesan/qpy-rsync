@@ -22,8 +22,9 @@
   checkboxes are grouped at the top in two columns, Copy symlinks moved to
   Preservation, and the fuzzy hint is a short summary with detailed
   dropdown/per-option tooltips. The Backup tab and backup settings panel add
-  Disable backups (keep backup directory), so backups can be turned off
-  without clearing the saved path. Compare staleness and plan freshness now
+  Enable backups checkbox (unchecked to disable while keeping the directory
+  path); backups can be turned off without clearing the saved path and the
+  path/protection controls gray out while disabled. Compare staleness and plan freshness now
   follow only compare-affecting options; backup, whole-file, fuzzy and other
   transfer-strategy changes keep the comparison and plan current.
 - Compare runs can be cancelled through the destination metadata and

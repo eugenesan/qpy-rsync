@@ -61,6 +61,8 @@ def test_options_tab_layout_groups_and_two_column_grid() -> None:
     def pos(widget):
         return widget.mapTo(dialog, QPoint(0, 0))
 
+    assert pos(dialog.sync_mode).y() == pos(dialog.delete_timing).y()
+    assert pos(dialog.sync_mode).x() < pos(dialog.delete_timing).x()
     for left, right in (
         (dialog.compress, dialog.checksum),
         (dialog.partial_dir, dialog.inplace),
@@ -89,16 +91,25 @@ def test_backup_tab_can_disable_backup_without_clearing_directory() -> None:
     profile.backup.directory = "/recovery"
     dialog = ProfileEditorDialog(profile)
     dialog.show_section("backup")
-    assert dialog.disable_backup.text().startswith("Disable backups")
-    assert dialog.disable_backup.isChecked() is False
-    assert "--backup" in dialog.disable_backup.toolTip()
-    dialog.disable_backup.setChecked(True)
+    assert dialog.enable_backup.text() == "Enable backups"
+    assert dialog.enable_backup.isChecked() is True
+    assert "--backup" in dialog.enable_backup.toolTip()
+    assert dialog.backup_dir.isEnabled()
+    assert dialog.backup_browse.isEnabled()
+    assert dialog.protect_backup.isEnabled()
+    dialog.enable_backup.setChecked(False)
     edited = dialog.profile()
     assert edited.backup.directory == "/recovery"
     assert edited.backup.enabled is False
     assert edited.backup.enabled_flag is False
-    dialog.disable_backup.setChecked(False)
+    assert not dialog.backup_dir.isEnabled()
+    assert not dialog.backup_browse.isEnabled()
+    assert not dialog.protect_backup.isEnabled()
+    dialog.enable_backup.setChecked(True)
     assert dialog.profile().backup.enabled is True
+    assert dialog.backup_dir.isEnabled()
+    assert dialog.backup_browse.isEnabled()
+    assert dialog.protect_backup.isEnabled()
     dialog.close()
     app().processEvents()
 
