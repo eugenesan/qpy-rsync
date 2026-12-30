@@ -591,6 +591,14 @@ class RsyncOutputWindow(QDialog):
             and not self.view.document().isEmpty()
         )
 
+    def holds_only_copy(self) -> bool:
+        """Whether this live-output window is the only copy of its run."""
+        return self._only_copy()
+
+    def confirm_discard(self) -> None:
+        """Record that the user accepted discarding this run output."""
+        self._discard_confirmed = True
+
     def closeEvent(self, event) -> None:  # noqa: N802
         if self._only_copy():
             answer = QMessageBox.question(

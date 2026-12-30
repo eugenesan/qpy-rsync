@@ -4,6 +4,9 @@
 
 ### Backports from qt-rsync
 
+- Closing the main application while live rsync output is shown now warns
+  that the viewer holds the only copy of the run when raw rsync logging is
+  disabled, and cancelling the prompt keeps the app open.
 - Help → How-To (F1) and `-h` / `-help` / `--help` now show a scrollable
   Markdown How-To dialog with basic headers, command-line usage at the top,
   updated workflow/button coverage and the full shortcut reference.

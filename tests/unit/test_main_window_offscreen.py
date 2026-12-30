@@ -4601,3 +4601,62 @@ def test_profile_option_uses_base_profile_and_overrides(
     window.close()
     application.processEvents()
     assert not temp.exists()
+
+
+def test_closing_app_warns_when_live_output_is_only_copy(
+    tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtGui import QCloseEvent
+    from PySide6.QtWidgets import QMessageBox
+
+    application = app()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    app_settings().clear()
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+
+    class Spec:
+        def argv(self):
+            return ["rsync", "--dry-run", "src/", "dst/"]
+
+    window._live_output_requested = True
+    window._rsync_output_logging = False
+    window._sync_spec(Spec())
+    window._append_live_line(">f+++++++++ file.txt")
+    window._live_output_window._flush_live_batch()
+    application.processEvents()
+    live = window._live_output_window
+    assert live is not None and live.holds_only_copy()
+    monkeypatch.setattr(
+        window, "_save_profile_on_exit_if_modified", lambda *_args: False
+    )
+    prompts: list[object] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(
+            lambda *args, **_kwargs: prompts.append(args[0] if args else "")
+            or QMessageBox.StandardButton.No
+        ),
+    )
+    event = QCloseEvent()
+    event.setAccepted(True)
+    window.closeEvent(event)
+    assert not event.isAccepted()
+    assert prompts
+    assert live.holds_only_copy()
+    assert window.isVisible()
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "question",
+        staticmethod(lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes),
+    )
+    event = QCloseEvent()
+    event.setAccepted(True)
+    window.closeEvent(event)
+    assert event.isAccepted()
+    assert not live.isVisible()
+    application.processEvents()

@@ -8484,6 +8484,23 @@ class MainWindow(QMainWindow):
                 return
         except Exception:  # noqa: BLE001
             pass
+        live = getattr(self, "_live_output_window", None)
+        if live is not None and live.holds_only_copy():
+            answer = QMessageBox.question(
+                self,
+                "Close live rsync output?",
+                "The live rsync output contains the only copy of this run "
+                "because raw rsync logging is disabled.\n\n"
+                "Close the app and discard the output?",
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                event.ignore()  # type: ignore[attr-defined]
+                return
+            live.confirm_discard()
+            live.close()
         # Stop the running rsync processes first. They are owned by the window,
         # so a process that is still running would be destroyed with it.
         self._closing = True
