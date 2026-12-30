@@ -178,3 +178,16 @@ def test_leaving_filters_tab_is_blocked_while_rules_are_invalid(monkeypatch) -> 
     dialog.tabs.setCurrentIndex(0)
     assert dialog.tabs.currentIndex() == 0
     dialog.close()
+
+def test_empty_backup_profile_starts_disabled() -> None:
+    app()
+    dialog = ProfileEditorDialog(_profile())
+    dialog.show_section("backup")
+    assert dialog.enable_backup.isChecked() is False
+    assert not dialog.backup_dir.isEnabled()
+    assert not dialog.backup_browse.isEnabled()
+    assert not dialog.protect_backup.isEnabled()
+    assert dialog.profile().backup.enabled is False
+    assert dialog.profile().backup.enabled_flag is False
+    dialog.close()
+    app().processEvents()

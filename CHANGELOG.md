@@ -4,6 +4,14 @@
 
 ### Backports from qt-rsync
 
+- Help → How-To (F1) and `-h` / `-help` / `--help` now show a scrollable
+  Markdown How-To dialog with basic headers, command-line usage at the top,
+  updated workflow/button coverage and the full shortcut reference.
+  `--profile` / `-profile` / `-p` selects a base profile for launch whose
+  values can be overridden by `--dir-pair`, `--backup`, `--mode` and other
+  options in an isolated temporary copy; Profiles → Default profile loads or
+  creates `default.json`. Empty backup paths now load and save with backups
+  disabled, and new/reset profiles keep backups disabled until enabled.
 - Startup command lines accept `--dir-pair` and common spellings such as
   `-d`, `-dirpair`, `-dirpar` and `--dir-pair=SOURCE DESTINATION`, instead of
   forwarding them to Qt and silently restoring the recent profile.

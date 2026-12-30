@@ -220,3 +220,26 @@ def test_directory_pair_accepts_equals_form() -> None:
     assert options.source == "/src/"
     assert options.destination == "/dst/"
     assert qt_args == ["-style", "Fusion"]
+
+@pytest.mark.parametrize("flag", ["--profile", "-profile", "-p"])
+def test_profile_startup_option_accepts_aliases(flag: str) -> None:
+    options, qt_args = parse_startup_options(
+        [flag, "azsan", "--dir-pair", "/src/", "/dst/"]
+    )
+    assert options.profile == "azsan"
+    assert options.source == "/src/"
+    assert options.destination == "/dst/"
+    assert qt_args == []
+
+
+@pytest.mark.parametrize("flag", ["--help", "-help", "-h"])
+def test_help_startup_options_request_the_how_to(flag: str) -> None:
+    options, qt_args = parse_startup_options([flag])
+    assert options.help is True
+    assert qt_args == []
+
+
+def test_compare_is_allowed_with_profile_without_dir_pair() -> None:
+    options, _ = parse_startup_options(["--profile", "azsan", "--compare"])
+    assert options.profile == "azsan"
+    assert options.compare is True

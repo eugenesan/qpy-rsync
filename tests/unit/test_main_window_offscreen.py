@@ -89,6 +89,7 @@ def test_backup_change_keeps_comparison_fresh() -> None:
     window._comparison_finished(result)
     assert window.comparison.model.decisions_enabled
     assert window._current_plan is not None
+    window.enable_backup.setChecked(True)
     window.backup_edit.setText("/recovery")
     window._backup_changed()
     assert window.comparison.model.decisions_enabled
@@ -1159,6 +1160,7 @@ def test_backup_warning_is_logged_once_without_status_prefix(tmp_path) -> None:
     window = MainWindow()
     window.source_edit.setText(str(source) + "/")
     window.destination_edit.setText(str(destination) + "/")
+    window.enable_backup.setChecked(True)
     window.backup_edit.setText(str(destination / "backup"))
     window._set_state("Ready for compare")
     window.log.clear()
@@ -4490,3 +4492,112 @@ def test_a_disabled_external_tool_is_not_launched(monkeypatch) -> None:
     assert called == []
     window.close()
     application.processEvents()
+
+def test_empty_profile_starts_with_backup_disabled(
+    tmp_path, monkeypatch
+) -> None:
+    application = app()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    app_settings().clear()
+    window = MainWindow()
+    assert window.enable_backup.isChecked() is False
+    assert not window.backup_edit.isEnabled()
+    window.source_edit.setText("/src/")
+    window.destination_edit.setText("/dst/")
+    assert window._profile().backup.enabled is False
+    window.close()
+    application.processEvents()
+
+
+def test_default_profile_menu_creates_and_loads_default_json(
+    tmp_path, monkeypatch
+) -> None:
+    from qpy_rsync.storage.settings import profiles_directory
+
+    application = app()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    app_settings().clear()
+    window = MainWindow()
+    window.profile_menu.aboutToShow.emit()
+    labels = [action.text() for action in window.profile_menu.actions()]
+    assert "Default profile\tD" in labels
+    window._open_default_profile()
+    path = profiles_directory() / "default.json"
+    assert path.is_file()
+    assert window._profile_path == path
+    assert window.enable_backup.isChecked() is False
+    assert "Profile loaded:" in window.log.toPlainText()
+    window.close()
+    application.processEvents()
+
+
+def test_profile_option_uses_base_profile_and_overrides(
+    tmp_path, monkeypatch
+) -> None:
+    from qpy_rsync.app import parse_startup_options
+    from qpy_rsync.core.enums import EndpointKind, SyncMode
+    from qpy_rsync.core.models import BackupOptions, Endpoint, SyncProfile, TransferOptions
+    from qpy_rsync.storage.profile_store import save_profile
+    from qpy_rsync.storage.settings import profiles_directory
+
+    application = app()
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    app_settings().clear()
+    directory = profiles_directory()
+    base = directory / "azsan.json"
+    save_profile(
+        base,
+        SyncProfile(
+            "azsan",
+            Endpoint(EndpointKind.LOCAL, "/base-src/"),
+            Endpoint(EndpointKind.LOCAL, "/base-dst/"),
+            transfer=TransferOptions(compress=True, sync_mode=SyncMode.MIRROR),
+            backup=BackupOptions(directory="/base-backup/"),
+        ),
+    )
+    recent = directory / "recent.json"
+    save_profile(
+        recent,
+        SyncProfile(
+            "recent",
+            Endpoint(EndpointKind.LOCAL, "/recent-src/"),
+            Endpoint(EndpointKind.LOCAL, "/recent-dst/"),
+        ),
+    )
+    app_settings().setValue("profile/current_path", str(recent))
+    app_settings().sync()
+    options, _ = parse_startup_options(
+        [
+            "--profile",
+            "azsan",
+            "-dirpair",
+            "/cli-src/",
+            "/cli-dst/",
+            "--backup",
+            "/cli-backup/",
+            "--mode",
+            "new-only",
+        ]
+    )
+    window = MainWindow(options)
+    window.apply_startup_options(options)
+    assert window.source_edit.text() == "/cli-src/"
+    assert window.destination_edit.text() == "/cli-dst/"
+    assert window.backup_edit.text() == "/cli-backup/"
+    assert window.enable_backup.isChecked() is True
+    assert SyncMode(window.sync_mode.currentData()) is SyncMode.NEW_ONLY
+    assert window._temp_profile
+    assert window._profile_path != base
+    assert window._profile().transfer.compress is True
+    assert window._profile().backup.enabled is True
+    assert not Path(str(base) + ".lock").exists()
+    assert app_settings().value("profile/current_path") == str(recent)
+    temp = window._temp_profile_path
+    assert temp is not None and temp.exists()
+    window._baseline_profile = window._profile()
+    window.close()
+    application.processEvents()
+    assert not temp.exists()

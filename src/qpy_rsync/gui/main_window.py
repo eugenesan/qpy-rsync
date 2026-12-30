@@ -296,7 +296,7 @@ from qpy_rsync.core.enums import (
     Severity,
     SyncMode,
 )
-from qpy_rsync.core.backup_paths import resolve_backup
+from qpy_rsync.core.backup_paths import resolve_backup, resolved_backup_path
 from qpy_rsync.core.execution_gate import ExecutionGate, ExecutionGateState
 from qpy_rsync.core.temp_paths import acquire_temp_root, release_temp_root
 from qpy_rsync.core.units import (
@@ -316,6 +316,7 @@ from qpy_rsync.core.execution_plan import (
 )
 from qpy_rsync.core.models import (
     BackupOptions,
+    Endpoint,
     FilterRule,
     PreservationOptions,
     SyncProfile,
@@ -399,12 +400,28 @@ class MainWindow(QMainWindow):
     def __init__(self, startup_options: "StartupOptions | None" = None) -> None:
         super().__init__()
         apply_size_format_settings()
-        # Command-line locations get a private profile based on defaults; the
-        # restored recent profile is neither locked nor modified (Qt C19).
-        self._cli_temp_profile = bool(
+        # Command-line locations or overrides on a selected --profile get a
+        # private profile based on the chosen base; the restored recent profile
+        # and the base profile are neither locked nor modified (Qt C19).
+        startup_profile = (
+            str(getattr(startup_options, "profile", "") or "").strip()
+            if startup_options is not None
+            else ""
+        )
+        has_dir_pair = bool(
             startup_options is not None
             and startup_options.source is not None
             and startup_options.destination is not None
+        )
+        has_profile_overrides = bool(
+            startup_options is not None
+            and (
+                startup_options.backup is not None
+                or startup_options.mode is not None
+            )
+        )
+        self._cli_temp_profile = bool(
+            has_dir_pair or (startup_profile and has_profile_overrides)
         )
         self._startup_debug = bool(
             startup_options is not None and getattr(startup_options, "debug", False)
@@ -693,11 +710,18 @@ class MainWindow(QMainWindow):
         if self._hybrid_enabled:
             self._enable_hybrid_view()
         self._restore_window_state()
-        profile_loaded = False if self._cli_temp_profile else self._restore_recent_profile()
+        auto_loaded = False
+        if self._cli_temp_profile:
+            profile_loaded = False
+        elif startup_profile:
+            profile_loaded = self._restore_named_profile(startup_profile)
+        else:
+            profile_loaded = self._restore_recent_profile()
+            auto_loaded = profile_loaded
         if not profile_loaded:
             self._restore_backup()
         self._restore_logging_settings()
-        if profile_loaded:
+        if auto_loaded:
             self._append_log(
                 f"Profile loaded automatically: {self._profile_name()}",
                 severity="info",
@@ -1215,7 +1239,7 @@ class MainWindow(QMainWindow):
         self.backup_edit.setPlaceholderText("Empty disables backups")
         self.backup_browse = QPushButton("Browse...")
         self.enable_backup = QCheckBox("Enable backups")
-        self.enable_backup.setChecked(True)
+        self.enable_backup.setChecked(False)
         self.protect_backup = QCheckBox("Protect nested backups")
         self.protect_backup.setChecked(True)
         self._build_backup_panel()
@@ -1313,11 +1337,11 @@ class MainWindow(QMainWindow):
             self.protect_backup.blockSignals(True)
             self.enable_backup.blockSignals(True)
             self.backup_edit.setText(options.backup)
-            self.enable_backup.setChecked(True)
+            self.enable_backup.setChecked(bool(options.backup.strip()))
             self._backup = BackupOptions(
                 directory=options.backup.strip(),
                 protect_nested=self.protect_backup.isChecked(),
-                enabled=True,
+                enabled=bool(options.backup.strip()),
             )
             self.backup_edit.blockSignals(False)
             self.protect_backup.blockSignals(False)
@@ -1662,13 +1686,11 @@ class MainWindow(QMainWindow):
                 "warning",
             )
             return
-        resolved = resolve_backup(profile)
-        if resolved is None:
+        directory = resolved_backup_path(profile)
+        if not directory:
             self._set_status("No backup directory is configured.", "warning")
             return
-        self._open_path(
-            Path(resolved.directory).expanduser(), "backup directory"
-        )
+        self._open_path(Path(directory).expanduser(), "backup directory")
 
     def _open_profiles_directory(self) -> None:
         self._open_path(profiles_directory(), "profiles directory")
@@ -2415,7 +2437,8 @@ class MainWindow(QMainWindow):
             backup=BackupOptions(
                 directory=self.backup_edit.text().strip(),
                 protect_nested=self.protect_backup.isChecked(),
-                enabled=self.enable_backup.isChecked(),
+                enabled=self.enable_backup.isChecked()
+                and bool(self.backup_edit.text().strip()),
             ),
             transfer=TransferOptions(
                 **{
@@ -3472,29 +3495,105 @@ class MainWindow(QMainWindow):
             return ("temp", None, dialog.edit.text().strip())
         return ("quit", None, "")
 
+    def _resolve_named_profile(self, value: str) -> Path | None:
+        """Resolve --profile PROFILE as a path or a name in the profile folder."""
+        text = value.strip()
+        if not text:
+            return None
+        candidate = Path(text).expanduser()
+        if candidate.is_file():
+            return candidate
+        name = text if text.endswith(".json") else f"{text}.json"
+        candidate = profiles_directory() / name
+        return candidate if candidate.is_file() else None
+
+    def _restore_named_profile(self, value: str) -> bool:
+        path = self._resolve_named_profile(value)
+        if path is None:
+            self._append_log(
+                f"Profile not found: {value}; using defaults.", severity="warning"
+            )
+            return False
+        diagnostic: list[str] = []
+        try:
+            profile = load_profile(path, diagnostic)
+        except (OSError, ValueError, KeyError, TypeError):
+            self._journal_profile_diagnostic(diagnostic)
+            return False
+        self._journal_profile_diagnostic(diagnostic)
+        if self._use_profile_path(profile, path, startup=True):
+            self._apply_profile(profile)
+            self._append_log(f"Profile loaded: {path}")
+            return True
+        return False
+
+    def _open_default_profile(self) -> None:
+        """Load default.json, creating it when missing, for editing."""
+        path = profiles_directory() / "default.json"
+        if not path.is_file():
+            profile = SyncProfile(
+                "default",
+                Endpoint(EndpointKind.LOCAL, ""),
+                Endpoint(EndpointKind.LOCAL, ""),
+            )
+            try:
+                save_profile(path, profile)
+            except OSError as exc:
+                QMessageBox.warning(self, "Load profile", str(exc))
+                return
+        self._open_recent_profile(path)
+
     def _open_startup_temporary_profile(self, options: "StartupOptions") -> None:
-        """Use an isolated temp profile for CLI locations, never the recent one."""
+        """Use an isolated temp profile for CLI options, never the recent/base one."""
         from qpy_rsync.core.endpoints import parse_endpoint
 
-        source = parse_endpoint(str(options.source))
-        destination = parse_endpoint(str(options.destination))
-        original = profiles_directory() / "default.json"
+        base_value = str(getattr(options, "profile", "") or "").strip()
+        original: Path | None = None
+        if base_value:
+            original = self._resolve_named_profile(base_value)
+            if original is None and base_value not in ("default", "default.json"):
+                self._append_log(
+                    f"Profile not found: {base_value}; using defaults.",
+                    severity="warning",
+                )
+        if original is None:
+            original = profiles_directory() / "default.json"
+        profile: SyncProfile | None = None
         if original.is_file():
+            diagnostic: list[str] = []
             try:
-                profile = load_profile(original)
+                profile = load_profile(original, diagnostic)
             except (OSError, ValueError, KeyError, TypeError):
-                profile = SyncProfile("default", source, destination)
-        else:
-            profile = SyncProfile("default", source, destination)
-        profile.source = source
-        profile.destination = destination
-        target = self._make_temp_profile(profile, original, "default~tmp")
+                self._journal_profile_diagnostic(diagnostic)
+            else:
+                self._journal_profile_diagnostic(diagnostic)
+        if profile is None:
+            profile = SyncProfile(
+                "default",
+                Endpoint(EndpointKind.LOCAL, ""),
+                Endpoint(EndpointKind.LOCAL, ""),
+            )
+        if options.source is not None and options.destination is not None:
+            profile.source = parse_endpoint(str(options.source))
+            profile.destination = parse_endpoint(str(options.destination))
+        if options.backup is not None:
+            backup_directory = options.backup.strip()
+            profile.backup = BackupOptions(
+                directory=backup_directory,
+                protect_nested=profile.backup.protect_nested,
+                enabled=bool(backup_directory),
+            )
+        if options.mode is not None:
+            profile.transfer.sync_mode = options.mode
+        temp_name = f"{original.stem or 'default'}~tmp"
+        target = self._make_temp_profile(profile, original, temp_name)
         if target is None:
             return
         self._apply_profile(profile)
         self._remember_profile_path(target)
         self._append_log(
-            f"Command-line locations use temporary profile {target.name}."
+            f"Command-line options use temporary profile {target.name} "
+            f"based on {original.name}."
         )
         self._set_status(f"Using temporary profile: {target.name}")
 
@@ -3668,7 +3767,19 @@ class MainWindow(QMainWindow):
         add_keyed("Edit...", "E").triggered.connect(self._edit_profile)
         add_keyed("Filters...", "F").triggered.connect(self._edit_filters)
         menu.addSeparator()
-        recent = self._recent_profile_paths()
+        default_path = profiles_directory() / "default.json"
+        default_action = add_keyed("Default profile", "D")
+        default_action.setToolTip(str(default_path))
+        default_action.setCheckable(True)
+        default_action.setChecked(default_path == self._profile_path)
+        default_action.triggered.connect(
+            lambda _checked=False: self._open_default_profile()
+        )
+        recent = [
+            path
+            for path in self._recent_profile_paths()
+            if path.name != "default.json"
+        ]
         if recent:
             for index, path in enumerate(recent):
                 if index < 9 and isinstance(menu, _KeyedMenu):
@@ -3765,7 +3876,10 @@ class MainWindow(QMainWindow):
         self._journal_profile_diagnostic(diagnostic)
         if self._use_profile_path(profile, Path(path)):
             self._apply_profile(profile)
-            self._baseline_profile = self._profile()
+            try:
+                self._baseline_profile = self._profile()
+            except ValueError:
+                self._baseline_profile = None
             self._refresh_profile_marker()
             self._append_log(f"Profile loaded: {path}")
 
@@ -3864,10 +3978,10 @@ class MainWindow(QMainWindow):
         if index >= 0:
             self.sync_mode.setCurrentIndex(index)
         self.backup_edit.clear()
-        self.enable_backup.setChecked(True)
+        self.enable_backup.setChecked(False)
         self.protect_backup.setChecked(True)
         self.inventory_after_compare_button.setChecked(False)
-        self._backup = BackupOptions(directory="", protect_nested=True, enabled=True)
+        self._backup = BackupOptions(directory="", protect_nested=True, enabled=False)
         self._filters = []
         self._filters_text = ""
         self._update_filter_summary(stale=False)
@@ -3931,11 +4045,12 @@ class MainWindow(QMainWindow):
             self.sync_mode.setCurrentIndex(index)
         self.backup_edit.setText(profile.backup.directory)
         self.protect_backup.setChecked(profile.backup.protect_nested)
-        self.enable_backup.setChecked(profile.backup.enabled_flag)
+        backup_enabled = profile.backup.enabled
+        self.enable_backup.setChecked(backup_enabled)
         self._backup = BackupOptions(
             directory=profile.backup.directory,
             protect_nested=profile.backup.protect_nested,
-            enabled=profile.backup.enabled_flag,
+            enabled=backup_enabled,
         )
         self._filters_text = profile.filter_text
         self._filters = filter_text_to_rules(self._filters_text)
@@ -3986,16 +4101,17 @@ class MainWindow(QMainWindow):
         self.filters_button.setToolTip(with_shortcut(tooltip, "F2"))
 
     def _backup_changed(self) -> None:
+        self._update_backup_controls()
+        directory = self.backup_edit.text().strip()
         updated = BackupOptions(
-            directory=self.backup_edit.text().strip(),
+            directory=directory,
             protect_nested=self.protect_backup.isChecked(),
-            enabled=self.enable_backup.isChecked(),
+            enabled=self.enable_backup.isChecked() and bool(directory),
         )
         if updated == self._backup:
             self._update_backup_status()
             return
         self._backup = updated
-        self._update_backup_controls()
         self._update_external_open_states()
         self._save_recent_profile()
         self._update_backup_status()

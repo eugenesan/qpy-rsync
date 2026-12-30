@@ -276,7 +276,7 @@ class ProfileEditorDialog(QDialog):
         backup_row.addWidget(self.backup_open)
         self.enable_backup = QCheckBox("Enable backups")
         self.enable_backup.setObjectName("enable-backup")
-        self.enable_backup.setChecked(self._profile.backup.enabled_flag)
+        self.enable_backup.setChecked(self._profile.backup.enabled)
         self.enable_backup.toggled.connect(self._update_backup_controls)
         self.protect_backup = QCheckBox("Protect nested backup directory")
         self.protect_backup.setChecked(self._profile.backup.protect_nested)
@@ -560,7 +560,7 @@ class ProfileEditorDialog(QDialog):
             ):
                 box.setChecked(False)
         elif index == 2:  # Backup
-            self.enable_backup.setChecked(True)
+            self.enable_backup.setChecked(False)
             self.backup_dir.setText("")
             self.protect_backup.setChecked(True)
             self._update_backup_controls()
@@ -626,10 +626,11 @@ class ProfileEditorDialog(QDialog):
         )
         from qpy_rsync.core.models import BackupOptions
 
+        backup_directory = self.backup_dir.text().strip()
         profile.backup = BackupOptions(
-            directory=self.backup_dir.text().strip(),
+            directory=backup_directory,
             protect_nested=self.protect_backup.isChecked(),
-            enabled=self.enable_backup.isChecked(),
+            enabled=self.enable_backup.isChecked() and bool(backup_directory),
         )
         profile.conflict_policy = self.conflict_policy.currentData()
         profile.inventory_after_compare = self.inventory_after_compare.isChecked()

@@ -56,7 +56,10 @@ def profile_to_json(profile: SyncProfile) -> str:
         )
     backup = data.get("backup")
     if isinstance(backup, dict):
-        backup["enabled"] = backup.pop("enabled_flag", True)
+        enabled = backup.pop("enabled_flag", True)
+        directory = str(backup.get("directory") or "")
+        # A profile with no backup path cannot have backups enabled.
+        backup["enabled"] = bool(enabled) and bool(directory.strip())
     for endpoint_key in ("source", "destination"):
         endpoint = data.get(endpoint_key)
         if isinstance(endpoint, dict):
@@ -154,7 +157,9 @@ def _profile_from_dict(raw: dict[str, Any], diagnostic: list[str] | None = None)
     transfer = TransferOptions(**transfer_raw)
     backup_raw = raw.get("backup", {}).copy()
     backup_directory = str(backup_raw.get("directory") or "")
-    backup_enabled = bool(backup_raw.get("enabled", True))
+    backup_enabled = bool(backup_raw.get("enabled", True)) and bool(
+        backup_directory.strip()
+    )
     if "mode" in backup_raw:
         legacy_mode = str(backup_raw.pop("mode"))
         if legacy_mode == "none":

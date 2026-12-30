@@ -158,10 +158,14 @@ only and Compare with overview.
   matching rsync rule wins, and the rules apply to the comparison and to the
   execution.
 - The **backup directory** turns on rsync's `--backup` for everything that is
-  changed or removed on the destination. When the backup folder lies inside
-  the compared tree, it is protected automatically.
+  changed or removed on the destination, unless **Enable backups** is
+  unchecked (the path is kept and the controls gray out). A profile with an
+  empty backup path starts and saves with backups disabled. When the backup
+  folder lies inside the compared tree, it is protected automatically.
 - **Save Profile** and **Load Profile** (Profiles menu, F3) store the
-  endpoints, the method, the rules and the backup settings.
+  endpoints, the method, the rules and the backup settings. **Default
+  profile** (D) loads or creates `default.json` for editing and as the base
+  profile for command-line launches.
 
 ### External tools
 
@@ -218,6 +222,30 @@ flags apply wherever the diff action is offered, including the overview.
 | Left / Right | fold and unfold a folder |
 | Ctrl+click | invert the decision filter |
 | Ctrl+Q | quit |
+
+### Command line
+
+```text
+qpy-rsync [options]
+```
+
+| Option | Meaning |
+|---|---|
+| `--dir-pair SOURCE DESTINATION`, `-d` | Fill Source and Destination. Also accepted: `-dirpair`, `-dirpar`. |
+| `--profile PROFILE`, `-profile`, `-p` | Use PROFILE (name or JSON path, or `default.json`) as the base profile for this launch. |
+| `--backup DIRECTORY` | Override the backup directory. |
+| `--mode MODE` | `update`, `mirror` or `new-only`; overrides the base profile. |
+| `--compare` | Start a comparison once the event loop starts. |
+| `--no-log-file` | Disable the journal and raw rsync log for this launch. |
+| `--debug` | Include diagnostics in the session log without changing the setting. |
+| `--rsync-path PATH` | Use PATH as the local rsync executable for this launch. |
+| `--version` | Print the version and build, then exit. |
+| `--help`, `-help`, `-h` | Show the Markdown How-To dialog and exit. |
+
+`--profile` and `--dir-pair`/`--backup`/`--mode` overrides run in an isolated
+temporary copy and never modify the base profile. Without `--profile`,
+`--dir-pair` uses `default.json` (or built-in defaults) as its base. The log
+paths follow the current profile name and cannot be overridden.
 
 ## Requirements
 

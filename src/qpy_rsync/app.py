@@ -20,12 +20,22 @@ class StartupOptions:
     rsync_program: str | None = None
     debug: bool = False
     version: bool = False
+    profile: str | None = None
+    help: bool = False
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="qpy-rsync",
+        add_help=False,
         description="Launch the qpy-rsync GUI with optional comparison settings.",
+    )
+    parser.add_argument(
+        "--help",
+        "-h",
+        "-help",
+        action="store_true",
+        help="show the How-To dialog and exit",
     )
     parser.add_argument(
         "--dir-pair",
@@ -33,6 +43,13 @@ def build_argument_parser() -> argparse.ArgumentParser:
         nargs=2,
         metavar=("SOURCE", "DESTINATION"),
         help="populate the one-way Source and Destination fields",
+    )
+    parser.add_argument(
+        "--profile",
+        "-p",
+        "-profile",
+        metavar="PROFILE",
+        help="use PROFILE as the base profile for this launch",
     )
     parser.add_argument(
         "--backup",
@@ -100,8 +117,8 @@ def parse_startup_options(argv: Sequence[str]) -> tuple[StartupOptions, list[str
     namespace, qt_arguments = parser.parse_known_args(
         normalize_startup_arguments(list(argv))
     )
-    if namespace.compare and not namespace.dir_pair:
-        parser.error("--compare requires --dir-pair SOURCE DESTINATION")
+    if namespace.compare and not namespace.dir_pair and not namespace.profile:
+        parser.error("--compare requires --dir-pair SOURCE DESTINATION or --profile PROFILE")
     source = destination = None
     if namespace.dir_pair:
         source, destination = namespace.dir_pair
@@ -119,6 +136,8 @@ def parse_startup_options(argv: Sequence[str]) -> tuple[StartupOptions, list[str
             namespace.rsync_path,
             namespace.debug,
             namespace.version,
+            namespace.profile,
+            namespace.help,
         ),
         qt_arguments,
     )
@@ -282,6 +301,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             icon = QIcon(str(icon_path))
     if not icon.isNull():
         app.setWindowIcon(icon)
+    if options.help:
+        from qpy_rsync.gui.help_dialog import show_how_to
+
+        show_how_to()
+        return 0
     window = MainWindow(options)
     if getattr(window, "_startup_abort", False):
         # The user chose to quit when the profile was locked; nothing was

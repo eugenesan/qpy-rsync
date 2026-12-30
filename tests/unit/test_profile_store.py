@@ -197,3 +197,19 @@ def test_qt_shaped_file_round_trips(tmp_path: Path) -> None:
     assert loaded.transfer.sync_mode.value == "mirror"
     assert not loaded.transfer.delete
     assert [rule.rule for rule in loaded.filters] == ["- *.tmp"]
+
+def test_empty_backup_directory_is_saved_and_loaded_disabled(tmp_path: Path) -> None:
+    from qpy_rsync.core.models import BackupOptions, SyncProfile
+
+    profile = SyncProfile(
+        name="empty-backup",
+        source=Endpoint(EndpointKind.LOCAL, "/a"),
+        destination=Endpoint(EndpointKind.LOCAL, "/b"),
+        backup=BackupOptions(directory="", enabled=True),
+    )
+    path = tmp_path / "empty-backup.json"
+    save_profile(path, profile)
+    assert '"enabled": false' in path.read_text(encoding="utf-8")
+    loaded = load_profile(path)
+    assert loaded.backup.enabled is False
+    assert loaded.backup.enabled_flag is False

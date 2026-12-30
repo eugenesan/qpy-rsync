@@ -18,7 +18,16 @@ def test_backup_settings_preserve_disabled_flag() -> None:
 
 
 def test_empty_backup_settings_use_safe_defaults() -> None:
-    assert decode_backup("") == BackupOptions()
+    options = decode_backup("")
+    assert options.directory == ""
+    assert options.enabled is False
+    assert options.enabled_flag is False
+
+
+def test_empty_directory_disables_stored_enabled_flag() -> None:
+    options = decode_backup('{"directory": "", "enabled": true}')
+    assert options.enabled is False
+    assert options.enabled_flag is False
 
 
 def test_backup_settings_reject_non_object() -> None:

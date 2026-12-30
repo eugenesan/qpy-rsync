@@ -7,7 +7,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QDialog, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QTextBrowser, QWidget
 
 from qpy_rsync.core.enums import EndpointKind
 from qpy_rsync.core.models import Endpoint, SyncProfile
@@ -84,4 +84,21 @@ def test_dialog_classes_offer_close_button_only() -> None:
     holder.close()
     log_panel.close()
     backup_panel.close()
+    application.processEvents()
+
+def test_how_to_dialog_is_scrollable_markdown_with_headers_and_cli() -> None:
+    application = app()
+    dialog = HowToDialog()
+    viewer = dialog.findChild(QTextBrowser, "howto-text")
+    assert viewer is not None
+    text = viewer.toPlainText()
+    html = viewer.toHtml()
+    assert "<h1" in html and "<h2" in html
+    assert "Command line" in text
+    assert "--dir-pair" in text and "-dirpair" in text
+    assert "--profile" in text and "-profile" in text and "-p" in text
+    assert "--help" in text and "-h" in text
+    assert "Default profile" in text
+    assert "F12" in text and "Ctrl+Tab" in text and "Shift (hold 400 ms)" in text
+    dialog.close()
     application.processEvents()
