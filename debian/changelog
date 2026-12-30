@@ -1,3 +1,36 @@
+qpy-rsync (0.4.5-0) resolute; urgency=medium
+
+  * 0.4.5: fuzzy-tree, profile editor and logging release. Adds
+    --fuzzy-tree-extended and opt-in --fuzzy-tree-link with staged remote
+    fallback, three-way whole-file selection with legacy boolean migration,
+    an overlapping-operation guard, compare cancellation through metadata and
+    inventory listing phases, and docked live-output focus/prompt fixes.
+  * Redesigned profile editor Options tab: Sync mode and Delete timing sit
+    side by side in the Sync group, transfer checkboxes use two columns, Copy
+    symlinks moved to Preservation, and fuzzy help uses a short hint with
+    detailed dropdown/per-option tooltips. Backup settings gain an Enable
+    backups checkbox that keeps the directory path while disabling the path
+    and protection controls, and compare/plan freshness ignores non-compare
+    options.
+  * Live rsync output gains Save (with a target-naming tooltip) to append the
+    output to the profile's raw rsync log; the only-copy close dialogs offer
+    Save, Discard and Cancel.
+  * Closing the application while the live rsync output is shown warns before
+    discarding the only copy when raw rsync logging is disabled.
+  * Raw rsync logs frame each run with start/finish markers and elapsed time;
+    the live log viewer shows the same start and finish lines in place of the
+    old Complete line. Directory-pair parsing also accepts -d and tolerant
+    -dirpair/-dirpar spellings instead of silently restoring the recent
+    profile. -h/-help/--help opens a scrollable Markdown How-To with headers,
+    command-line usage and all shortcuts; --profile/-profile/-p selects a
+    base profile overridden by launch options in a temporary copy, and
+    Profiles -> Default profile loads/edits default.json. Empty backup paths
+    now load/save disabled and new/reset profiles keep backups disabled.
+    Legacy suite 755 passed; hybrid suite 750 passed with the same five
+    pre-existing focus/hidden-mirror failures.
+
+ -- Eugene San (eugenesan) <eugenesan@gmail.com>  Wed, 30 Dec 2026 12:00:00 -0700
+
 qpy-rsync (0.4.4-0) resolute; urgency=medium
 
   * 0.4.4: Qt 0.4.3 parity and stability release. Adds the docked log and

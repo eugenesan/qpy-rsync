@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.5 — 2026-12-30
 
 ### Backports from qt-rsync
 
@@ -40,14 +40,15 @@
   selector; its wrapped fuzzy hint is fully sized and the dropdown popup
   highlights the current selection. Starting Compare, Verify or Synchronize
   is refused while another operation is running or paused.
-- Profile editor Options tab: the first group is named Sync; transfer
-  checkboxes are grouped at the top in two columns, Copy symlinks moved to
-  Preservation, and the fuzzy hint is a short summary with detailed
-  dropdown/per-option tooltips. The Backup tab and backup settings panel add
-  Enable backups checkbox (unchecked to disable while keeping the directory
-  path); backups can be turned off without clearing the saved path and the
-  path/protection controls gray out while disabled. Compare staleness and plan freshness now
-  follow only compare-affecting options; backup, whole-file, fuzzy and other
+- Profile editor Options tab: the first group is named Sync with Sync mode
+  and Delete timing side by side; transfer checkboxes are grouped at the top
+  in two columns, Copy symlinks moved to Preservation, and the fuzzy hint is
+  a short summary with detailed dropdown/per-option tooltips. The Backup tab
+  and backup settings panel add an Enable backups checkbox (unchecked to
+  disable while keeping the directory path); backups can be turned off
+  without clearing the saved path and the path/protection controls gray out
+  while disabled. Compare staleness and plan freshness now follow only
+  compare-affecting options; backup, whole-file, fuzzy and other
   transfer-strategy changes keep the comparison and plan current.
 - Compare runs can be cancelled through the destination metadata and
   unchanged-inventory phases as well as the dry run; cancel stops the

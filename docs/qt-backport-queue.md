@@ -946,7 +946,7 @@ key migration was removed. Final qpy counts: legacy suite 710 passed;
 hybrid suite 705 passed with the same five pre-existing focus/hidden-mirror
 failures.
 
-For the next release, docked-log-viewer prompts were aligned in both apps:
+For 0.4.5, docked-log-viewer prompts were aligned in both apps:
 a finished synchronization focuses the docked pane so Esc closes it, a
 compare or inventory finishing behind the viewer journals a bold yellow
 close-the-viewer note, and the Sync/Verify dialog shows the same advice
@@ -973,3 +973,20 @@ freshness follow only compare-affecting options, so backup and
 transfer-strategy changes keep the comparison current. qpy counts: legacy
 suite 729 passed; hybrid suite 724 passed with the same five pre-existing
 failures. qt-rsync keeps 81 core and 198 UI cases.
+
+Final 0.4.5 polish reversed the backup switch to Enable backups (keeping the
+saved directory while graying out the path and protection controls), placed
+Sync mode and Delete timing side by side in the Sync group, and added
+`[qt-rsync:<run>:start]` / `:finish` markers with elapsed time to raw logs and
+the live log viewer, replacing the old `--- Complete ---` line.
+Directory-pair parsing now accepts `-d` and tolerant `-dirpair`/`-dirpar`
+spellings, and Qt journals automatic profile loading once. The How-To is now a
+scrollable Markdown dialog opened by F1 and `-h`/`-help`/`--help`, with
+command-line usage and refreshed shortcuts/buttons; `--profile` `/` `-profile`
+`/` `-p` selects a base profile overridden by other launch options in an
+isolated copy; Profiles -> Default profile loads/edits `default.json`; and
+empty backup paths load/save disabled, including new/reset profiles. Final
+Closing the main app while live rsync output is shown also runs the
+only-copy warning and keeps the app open on No. Final qpy counts: legacy
+suite 755 passed; hybrid suite 750 passed with the same five pre-existing
+focus/hidden-mirror failures. qt-rsync keeps 81 core and 204 UI cases.

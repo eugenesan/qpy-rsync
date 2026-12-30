@@ -137,12 +137,12 @@ def test_gui_and_cli_report_the_launcher_or_embedded_stamp(monkeypatch) -> None:
     monkeypatch.setenv("QPY_RSYNC_APP_PATH", "/opt/qpy-rsync")
     assert _build_stamp() == "abc1234"
     assert MainWindow._app_identity() == (
-        "qpy-rsync 0.4.4 (abc1234): /opt/qpy-rsync"
+        "qpy-rsync 0.4.5 (abc1234): /opt/qpy-rsync"
     )
 
     monkeypatch.delenv("QPY_RSYNC_GIT_COMMIT", raising=False)
     monkeypatch.setattr("qpy_rsync.gui.about.build_stamp", lambda: "")
-    assert MainWindow._app_identity() == "qpy-rsync 0.4.4: /opt/qpy-rsync"
+    assert MainWindow._app_identity() == "qpy-rsync 0.4.5: /opt/qpy-rsync"
 
 
 def test_build_stamp_uses_the_embedded_build_commit_module(monkeypatch, tmp_path) -> None:
