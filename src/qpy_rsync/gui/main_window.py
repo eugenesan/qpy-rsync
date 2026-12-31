@@ -1809,6 +1809,9 @@ class MainWindow(QMainWindow):
         self._close_rsync_log()
         self._log_file_path = app_path
         self._rsync_log_path = rsync_path
+        live = getattr(self, "_live_output_window", None)
+        if live is not None:
+            live.set_save_target(self._rsync_log_path)
         self._log_size_warned = False
         self._refresh_journal_header()
 
@@ -5589,6 +5592,7 @@ class MainWindow(QMainWindow):
                 and self._rsync_log_synchronization
             )
         )
+        self._live_output_window.set_save_target(self._rsync_log_path)
         self._live_output_window.begin_run(
             title, shlex.join([str(item) for item in argv])
         )
@@ -8486,20 +8490,9 @@ class MainWindow(QMainWindow):
             pass
         live = getattr(self, "_live_output_window", None)
         if live is not None and live.holds_only_copy():
-            answer = QMessageBox.question(
-                self,
-                "Close live rsync output?",
-                "The live rsync output contains the only copy of this run "
-                "because raw rsync logging is disabled.\n\n"
-                "Close the app and discard the output?",
-                QMessageBox.StandardButton.Yes
-                | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
+            if not live.prompt_close_only_copy(self):
                 event.ignore()  # type: ignore[attr-defined]
                 return
-            live.confirm_discard()
             live.close()
         # Stop the running rsync processes first. They are owned by the window,
         # so a process that is still running would be destroyed with it.

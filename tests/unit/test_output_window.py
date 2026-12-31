@@ -28,6 +28,36 @@ def _wait_for(predicate, timeout: float = 3.0) -> None:
     assert predicate()
 
 
+def _answer_modal_button(
+    text: str,
+    seen: list[str] | None = None,
+    tooltips: list[str] | None = None,
+):
+    """Click a button in the next modal QMessageBox when it appears."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMessageBox
+
+    def poll() -> None:
+        for widget in QApplication.topLevelWidgets():
+            if not isinstance(widget, QMessageBox) or not widget.isVisible():
+                continue
+            for button in widget.buttons():
+                if button.text().replace("&", "") == text:
+                    if seen is not None:
+                        seen.append(button.text().replace("&", ""))
+                    if tooltips is not None:
+                        tooltips.append(button.toolTip())
+                    timer.stop()
+                    button.click()
+                    return
+
+    timer = QTimer()
+    timer.setInterval(10)
+    timer.timeout.connect(poll)
+    timer.start()
+    return timer
+
+
 def test_viewer_shows_journal_and_rsync_logs(tmp_path) -> None:
     from qpy_rsync.backend.rsync_command import ITEM_SEPARATOR
 
@@ -340,9 +370,7 @@ def test_retain_all_keeps_every_live_line() -> None:
     app().processEvents()
 
 
-def test_closing_only_copy_viewer_asks_for_confirmation(monkeypatch) -> None:
-    from PySide6.QtWidgets import QMessageBox
-
+def test_closing_only_copy_viewer_asks_for_confirmation() -> None:
     app()
     viewer = RsyncOutputWindow()
     viewer.set_retain_all(True)
@@ -351,25 +379,70 @@ def test_closing_only_copy_viewer_asks_for_confirmation(monkeypatch) -> None:
     viewer.show()
     app().processEvents()
 
-    answers = iter([QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes])
-    monkeypatch.setattr(
-        QMessageBox,
-        "question",
-        staticmethod(lambda *_a, **_k: next(answers)),
-    )
+    seen: list[str] = []
+    _answer_modal_button("Cancel", seen)
     viewer.close()
     app().processEvents()
     assert viewer.isVisible()
     assert "some output" in viewer.text()
+    _answer_modal_button("Discard", seen)
     viewer.close()
     app().processEvents()
     assert not viewer.isVisible()
+    assert seen == ["Cancel", "Discard"]
 
 
-def test_closing_embedded_only_copy_keeps_comparison_until_confirmed(
-    monkeypatch,
-) -> None:
-    from PySide6.QtWidgets import QMessageBox, QStackedWidget, QWidget
+def test_closing_only_copy_viewer_can_save_to_profile_log(tmp_path) -> None:
+    app()
+    log_path = tmp_path / "profile-rsync.log"
+    viewer = RsyncOutputWindow()
+    viewer.set_retain_all(True)
+    viewer.set_save_target(log_path)
+    viewer.begin_run("synchronization", "rsync src/ dst/")
+    viewer.append_line("some output")
+    viewer.show()
+    app().processEvents()
+
+    seen: list[str] = []
+    tooltips: list[str] = []
+    _answer_modal_button("Save", seen, tooltips)
+    viewer.close()
+    app().processEvents()
+    assert not viewer.isVisible()
+    assert seen == ["Save"]
+    assert "profile's rsync log" in tooltips[0]
+    assert str(log_path) in tooltips[0]
+    assert "some output" in log_path.read_text(encoding="utf-8")
+    assert not viewer.holds_only_copy()
+
+
+def test_live_output_save_button_appends_to_profile_log(tmp_path) -> None:
+    app()
+    log_path = tmp_path / "profile-rsync.log"
+    log_path.write_text("earlier block\n", encoding="utf-8")
+    viewer = RsyncOutputWindow()
+    viewer.set_retain_all(True)
+    viewer.set_save_target(log_path)
+    viewer.begin_run("synchronization", "rsync src/ dst/")
+    viewer.append_line("some output")
+    viewer.show()
+    app().processEvents()
+
+    assert "profile's rsync log" in viewer.save_button.toolTip()
+    assert str(log_path) in viewer.save_button.toolTip()
+    viewer.save_button.click()
+    app().processEvents()
+    content = log_path.read_text(encoding="utf-8")
+    assert content.startswith("earlier block\n\n")
+    assert "[qt-rsync:synchronization:start]" in content
+    assert "some output" in content
+    assert not viewer.holds_only_copy()
+    viewer.close()
+    app().processEvents()
+
+
+def test_closing_embedded_only_copy_keeps_comparison_until_confirmed() -> None:
+    from PySide6.QtWidgets import QStackedWidget, QWidget
 
     app()
     stack = QStackedWidget()
@@ -385,21 +458,13 @@ def test_closing_embedded_only_copy_keeps_comparison_until_confirmed(
     stack.show()
     app().processEvents()
 
-    monkeypatch.setattr(
-        QMessageBox,
-        "question",
-        staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.No),
-    )
+    _answer_modal_button("Cancel")
     viewer.close_button.click()
     app().processEvents()
     assert closed == []
     assert stack.currentWidget() is viewer
 
-    monkeypatch.setattr(
-        QMessageBox,
-        "question",
-        staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.Yes),
-    )
+    _answer_modal_button("Discard")
     viewer.close_button.click()
     app().processEvents()
     assert closed == [True]

@@ -137,6 +137,10 @@ advanced options. Logs follow the current profile name under
   suspends and resumes.
 - **Profiles**: Load, Save, Edit, Filters, Default profile, recent profiles,
   Save As, Open profiles directory, Backups/Open backup location, New.
+- **Save** (live rsync output): append the finished output to the profile's
+  raw rsync log file. Closing a live-output window or the app while it holds
+  the only copy offers Save, Discard or Cancel; the Save tooltip names the
+  profile log it writes to.
 - **Edit Profile**, **Filters**, **Compare layout**, **Logs**, **Backup
   location**, **Settings**, and **Help → How-To**.
 

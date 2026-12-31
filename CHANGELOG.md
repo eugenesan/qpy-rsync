@@ -4,6 +4,10 @@
 
 ### Backports from qt-rsync
 
+- Live rsync output gains a **Save** button with a tooltip naming the target;
+  it appends the output to the profile's raw rsync log file. Closing the live
+  window or the main app while it holds the only copy offers **Save**,
+  **Discard** and **Cancel**.
 - Closing the main application while live rsync output is shown now warns
   that the viewer holds the only copy of the run when raw rsync logging is
   disabled, and cancelling the prompt keeps the app open.

@@ -4607,7 +4607,6 @@ def test_closing_app_warns_when_live_output_is_only_copy(
     tmp_path, monkeypatch
 ) -> None:
     from PySide6.QtGui import QCloseEvent
-    from PySide6.QtWidgets import QMessageBox
 
     application = app()
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -4634,29 +4633,28 @@ def test_closing_app_warns_when_live_output_is_only_copy(
     )
     prompts: list[object] = []
     monkeypatch.setattr(
-        QMessageBox,
-        "question",
-        staticmethod(
-            lambda *args, **_kwargs: prompts.append(args[0] if args else "")
-            or QMessageBox.StandardButton.No
-        ),
+        live,
+        "prompt_close_only_copy",
+        lambda parent=None: prompts.append(parent) or False,
     )
     event = QCloseEvent()
     event.setAccepted(True)
     window.closeEvent(event)
     assert not event.isAccepted()
-    assert prompts
+    assert prompts == [window]
     assert live.holds_only_copy()
     assert window.isVisible()
 
-    monkeypatch.setattr(
-        QMessageBox,
-        "question",
-        staticmethod(lambda *_args, **_kwargs: QMessageBox.StandardButton.Yes),
-    )
+    def confirm_and_allow(parent=None):
+        prompts.append(parent)
+        live.confirm_discard()
+        return True
+
+    monkeypatch.setattr(live, "prompt_close_only_copy", confirm_and_allow)
     event = QCloseEvent()
     event.setAccepted(True)
     window.closeEvent(event)
     assert event.isAccepted()
+    assert prompts == [window, window]
     assert not live.isVisible()
     application.processEvents()

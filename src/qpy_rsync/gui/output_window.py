@@ -254,6 +254,7 @@ class RsyncOutputWindow(QDialog):
         self._live_lines: list[str] = []
         self._retain_all = False
         self._discard_confirmed = False
+        self._save_target: Path | None = None
         self._formatted_blocks: list[bool] = []
         self._formatting_visible = False
         self._format_cache: dict[str, QTextCharFormat] = {}
@@ -419,6 +420,12 @@ class RsyncOutputWindow(QDialog):
             else None
         )
         top.addWidget(self.copy_button)
+        self.save_button = QPushButton("Save", self)
+        self.save_button.setObjectName("rsync-output-save")
+        self.save_button.setAccessibleName("Save live rsync output")
+        self.save_button.setFixedHeight(bar_height)
+        self.save_button.clicked.connect(self.save_live_output)
+        top.addWidget(self.save_button)
         self.close_button = QPushButton("Close", self)
         self.close_button.setObjectName("rsync-output-close")
         self.close_button.setFixedHeight(bar_height)
@@ -475,6 +482,95 @@ class RsyncOutputWindow(QDialog):
         self._flush_timer.setInterval(0)
         self._flush_timer.timeout.connect(self._flush_live_batch)
 
+    def _save_tooltip(self) -> str:
+        if self._save_target is None:
+            return (
+                "Save this live rsync output to the profile's rsync log file."
+            )
+        return (
+            "Save this live rsync output to the profile's rsync log:\n"
+            f"{self._save_target}"
+        )
+
+    def set_save_target(self, path: object | None) -> None:
+        """Set the profile rsync log that the Save button appends to."""
+        self._save_target = Path(path) if path else None
+        button = getattr(self, "save_button", None)
+        if button is not None:
+            button.setToolTip(self._save_tooltip())
+
+    def save_live_output(self) -> bool:
+        """Append the displayed live output to the profile's rsync log."""
+        if self._save_target is None:
+            QMessageBox.warning(
+                self,
+                "Save rsync output",
+                "This window is not attached to a profile's rsync log.",
+            )
+            return False
+        text = self.view.toPlainText().rstrip("\n")
+        if not text:
+            return True
+        path = self._save_target
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            prefix = ""
+            if path.exists() and path.stat().st_size > 0:
+                with path.open("rb") as handle:
+                    handle.seek(max(0, path.stat().st_size - 2))
+                    tail = handle.read()
+                if tail.endswith(b"\n\n"):
+                    prefix = ""
+                elif tail.endswith(b"\n"):
+                    prefix = "\n"
+                else:
+                    prefix = "\n\n"
+            with path.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write(prefix + text + "\n")
+        except OSError as exc:
+            QMessageBox.warning(
+                self,
+                "Save rsync output",
+                f"Could not save the output to {path}: {exc}",
+            )
+            return False
+        self._discard_confirmed = True
+        self.status.setText(f"Saved to {path.name}")
+        self.status.setToolTip(str(path))
+        self.status.show()
+        return True
+
+    def prompt_close_only_copy(self, parent: QWidget | None = None) -> bool:
+        """Ask Save / Discard / Cancel before closing the only-copy output."""
+        if not self._only_copy():
+            return True
+        box = QMessageBox(parent if parent is not None else self)
+        apply_close_only_hints(box)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Close live rsync output?")
+        box.setText(
+            "This window contains the only copy of the rsync output "
+            "because raw rsync logging is disabled.\n\n"
+            "Save it to the profile's rsync log before closing?"
+        )
+        save = box.addButton("Save", QMessageBox.ButtonRole.AcceptRole)
+        save.setToolTip(self._save_tooltip())
+        discard = box.addButton(
+            "Discard", QMessageBox.ButtonRole.DestructiveRole
+        )
+        discard.setToolTip("Close and discard this output.")
+        cancel = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is save:
+            return self.save_live_output()
+        if clicked is discard:
+            self._discard_confirmed = True
+            return True
+        return False
+
     def _nav_button(self, name, tip, icon, slot):
         button = QToolButton(self)
         button.setObjectName(name)
@@ -528,6 +624,7 @@ class RsyncOutputWindow(QDialog):
             button.setVisible(True)
         self.reload_button.setVisible(False)
         self.follow_checkbox.setVisible(True)
+        self.save_button.setVisible(True)
         self._base_title = title
         self.setWindowTitle(f"rsync output — {title}")
         self.view.clear()
@@ -561,6 +658,7 @@ class RsyncOutputWindow(QDialog):
         self.follow_checkbox.setVisible(True)
         self.follow_checkbox.setChecked(False)
         self.reload_button.setVisible(True)
+        self.save_button.setVisible(False)
         self.path_label.setText(f"Log: {Path(path).name}")
         self.path_label.setToolTip(str(Path(path)))
         self.path_label.show()
@@ -600,21 +698,9 @@ class RsyncOutputWindow(QDialog):
         self._discard_confirmed = True
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        if self._only_copy():
-            answer = QMessageBox.question(
-                self,
-                "Close live rsync output?",
-                "This window contains the only copy of the rsync output "
-                "because raw rsync logging is disabled.\n\n"
-                "Close it and discard the output?",
-                QMessageBox.StandardButton.Yes
-                | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                event.ignore()
-                return
-            self._discard_confirmed = True
+        if self._only_copy() and not self.prompt_close_only_copy(self):
+            event.ignore()
+            return
         super().closeEvent(event)
         if self._embedded:
             self.closed.emit()
@@ -894,6 +980,7 @@ class RsyncOutputWindow(QDialog):
     def append_lines(self, lines: list[str]) -> None:
         if not lines:
             return
+        self._discard_confirmed = False
         if (
             self._mode == "tail"
             and len(lines) > MAX_LIVE_BURST
